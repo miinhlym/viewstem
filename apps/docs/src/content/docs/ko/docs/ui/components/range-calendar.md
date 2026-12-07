@@ -11,9 +11,11 @@ sidebar:
 
 ## JSON 레퍼런스
 
-입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 입력을 생략하면 렌더러의 기본 동작이 적용됩니다.
+입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 필수로 표시한 입력은 반드시 전달하세요. 생략한 선택 입력에는 렌더러의 기본 동작이 적용됩니다.
 
 ### `shadcn.RangeCalendar.Root`
+
+`value.start`, `value.end`, `placeholder`, `minValue`, `maxValue`의 날짜 문자열은 실제 달력 날짜를 `YYYY-MM-DD` 형식으로 지정합니다. 이벤트가 반환하는 날짜도 같은 형식입니다. 잘못된 형식이나 존재하지 않는 날짜는 날짜 선택·제한·탐색에 사용되지 않습니다.
 
 | 입력 | JSON 타입 |
 | --- | --- |
@@ -80,4 +82,12 @@ sidebar:
 | `endValueChange`, `startValueChange` | `{ value: string \| null }` <span class="reference-constraints">추가 필드 금지</span> |
 | `placeholderChange` | `{ value: string }` <span class="reference-constraints">추가 필드 금지</span> |
 | `valueChange` | `{ value: { start?: string \| null, end?: string \| null } }` <span class="reference-constraints">추가 필드 금지 · `value` 추가 필드 금지</span> |
+
+<details>
+<summary>공통 DOM 이벤트</summary>
+
+| 이벤트 | JSON 페이로드 |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>

@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON 레퍼런스
 
-입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 입력을 생략하면 렌더러의 기본 동작이 적용됩니다.
+입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 필수로 표시한 입력은 반드시 전달하세요. 생략한 선택 입력에는 렌더러의 기본 동작이 적용됩니다.
 
 ### `shadcn.Sonner`
 
@@ -63,9 +63,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Notifications`
 
@@ -74,7 +79,7 @@ sidebar:
 | `closeButton` | `boolean` |
 | `closeButtonAriaLabel` | `string` |
 | `containerAriaLabel` | `string` |
-| `notifications` | `Array<{ id: string, title: string, description?: string, kind?: "default" \| "success" \| "info" \| "warning" \| "error", duration?: number }>` <span class="reference-constraints">`[]` 추가 필드 금지 · `[].duration` 최솟값 0</span> |
+| `notifications` | `Array<{ id: string, title: string, description?: string, kind?: "default" \| "success" \| "info" \| "warning" \| "error", duration?: number }>` <span class="reference-constraints">배열의 각 객체 원소에 추가 필드를 넣을 수 없습니다 · `[].duration` 최솟값 0</span> |
 | `position` | `"top-left" \| "top-center" \| "top-right" \| "bottom-left" \| "bottom-center" \| "bottom-right"` |
 
 **이벤트**

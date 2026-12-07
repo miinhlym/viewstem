@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON 레퍼런스
 
-입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 입력을 생략하면 렌더러의 기본 동작이 적용됩니다.
+입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 필수로 표시한 입력은 반드시 전달하세요. 생략한 선택 입력에는 렌더러의 기본 동작이 적용됩니다.
 
 ### `shadcn.Select.Root`
 
@@ -20,7 +20,7 @@ sidebar:
 | `type` | `"single" \| "multiple"` <span class="reference-constraints">**필수**</span> |
 | `autocomplete` | `string` |
 | `disabled` | `boolean` |
-| `items` | `Array<{ disabled?: boolean, label: string, value: string }>` <span class="reference-constraints">`[]` 추가 필드 금지</span> |
+| `items` | `Array<{ disabled?: boolean, label: string, value: string }>` <span class="reference-constraints">배열의 각 객체 원소에 추가 필드를 넣을 수 없습니다</span> |
 | `name` | `string` |
 | `required` | `boolean` |
 | `text` | `string` |
@@ -98,9 +98,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Value`
 
@@ -148,9 +153,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Content`
 
@@ -198,9 +208,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Group`
 
@@ -248,9 +263,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.GroupHeading`
 
@@ -298,9 +318,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Item`
 
@@ -354,7 +379,15 @@ sidebar:
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `highlight`, `unhighlight` | `{ value: null }` <span class="reference-constraints">추가 필드 금지</span> |
+
+<details>
+<summary>공통 DOM 이벤트</summary>
+
+| 이벤트 | JSON 페이로드 |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Label`
 
@@ -402,9 +435,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.Portal`
 
@@ -476,9 +514,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.ScrollUpButton`
 
@@ -519,9 +562,14 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>
 
 ### `shadcn.Select.ScrollDownButton`
 
@@ -562,6 +610,11 @@ sidebar:
 
 **이벤트**
 
+<details>
+<summary>공통 DOM 이벤트</summary>
+
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">추가 필드 금지</span> |
+
+</details>

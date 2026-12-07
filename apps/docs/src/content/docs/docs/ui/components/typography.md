@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.Typography`
 

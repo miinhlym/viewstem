@@ -11,13 +11,13 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.DataTable`
 
 | Input | JSON type |
 | --- | --- |
-| `columns` | `Array<{ id: string, accessorKey: string, label: string, sortable?: boolean, filterable?: boolean }>` <span class="reference-constraints">`[]` no extra fields</span> |
+| `columns` | `Array<{ id: string, accessorKey: string, label: string, sortable?: boolean, filterable?: boolean }>` <span class="reference-constraints">each object in the array accepts only the listed fields</span> |
 | `data` | `Array<object>` |
 | `filter` | `string` |
 | `labels` | `{ filter?: string, select?: string, selectRow?: string, noRows?: string, previous?: string, next?: string, page?: string, rowsPerPage?: string }` <span class="reference-constraints">no extra fields</span> |
@@ -25,13 +25,13 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | `pageSize` | `integer` <span class="reference-constraints">minimum 1</span> |
 | `rowId` | `string` |
 | `selectedIds` | `Array<string>` |
-| `sorting` | `Array<{ id: string, desc: boolean }>` <span class="reference-constraints">`[]` no extra fields</span> |
+| `sorting` | `Array<{ id: string, desc: boolean }>` <span class="reference-constraints">each object in the array accepts only the listed fields</span> |
 
 **Events**
 
 | Events | JSON payload |
 | --- | --- |
-| `sortingChange` | `{ value: Array<{ id: string, desc: boolean }> }` <span class="reference-constraints">no extra fields · `value[]` no extra fields</span> |
+| `sortingChange` | `{ value: Array<{ id: string, desc: boolean }> }` <span class="reference-constraints">no extra fields · `value` each object in the array accepts only the listed fields</span> |
 | `pageIndexChange`, `pageSizeChange` | `{ value: number }` <span class="reference-constraints">no extra fields</span> |
 | `filterChange` | `{ value: string }` <span class="reference-constraints">no extra fields</span> |
 | `selectedIdsChange` | `{ value: Array<string> }` <span class="reference-constraints">no extra fields</span> |

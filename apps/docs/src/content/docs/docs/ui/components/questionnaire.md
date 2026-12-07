@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.Questionnaire.Root`
 
@@ -20,7 +20,7 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | `autocomplete` | `string` |
 | `defaultItem` | `string` |
 | `item` | `string` |
-| `items` | `Array<{ choices?: Array<{ disabled?: boolean, value: string }>, disabled?: boolean, name: string, required?: boolean }>` <span class="reference-constraints">`[]` no extra fields · `[].choices[]` no extra fields</span> |
+| `items` | `Array<{ choices?: Array<{ disabled?: boolean, value: string }>, disabled?: boolean, name: string, required?: boolean }>` <span class="reference-constraints">each object in the array accepts only the listed fields · `[].choices` each object in the array accepts only the listed fields</span> |
 | `name` | `null \| string` |
 | `novalidate` | `null \| boolean` |
 | `noValidate` | `boolean` |
@@ -72,7 +72,15 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | Events | JSON payload |
 | --- | --- |
 | `itemChange` | `{ value: string }` <span class="reference-constraints">no extra fields</span> |
+
+<details>
+<summary>Common DOM events</summary>
+
+| Events | JSON payload |
+| --- | --- |
 | `reset`, `submit`, `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `scroll`, `select` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Actions`
 
@@ -120,9 +128,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Choice`
 
@@ -175,9 +188,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `change`, `beforeInput`, `blur`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.ChoiceDescription`
 
@@ -225,9 +243,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Choices`
 
@@ -275,9 +298,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Description`
 
@@ -325,9 +353,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Error`
 
@@ -375,9 +408,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Input`
 
@@ -438,9 +476,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `change`, `beforeInput`, `blur`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Item`
 
@@ -496,7 +539,15 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | Events | JSON payload |
 | --- | --- |
 | `statusChange` | `{ value: "unanswered" \| "answered" \| "skipped" }` <span class="reference-constraints">no extra fields</span> |
+
+<details>
+<summary>Common DOM events</summary>
+
+| Events | JSON payload |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Next`
 
@@ -550,9 +601,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Previous`
 
@@ -606,9 +662,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Progress`
 
@@ -656,9 +717,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Skip`
 
@@ -712,9 +778,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Submit`
 
@@ -768,9 +839,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Questionnaire.Title`
 
@@ -818,6 +894,11 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>

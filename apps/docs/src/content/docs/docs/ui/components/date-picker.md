@@ -11,9 +11,11 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.DatePicker`
+
+Date strings in `value`, `range.start`, `range.end`, `min`, `max` use valid calendar dates in `YYYY-MM-DD` format. Events return dates in the same format. Invalid formats and nonexistent dates are ignored for selection, limits, and navigation.
 
 | Input | JSON type |
 | --- | --- |

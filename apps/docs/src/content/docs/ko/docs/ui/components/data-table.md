@@ -11,13 +11,13 @@ sidebar:
 
 ## JSON 레퍼런스
 
-입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 입력을 생략하면 렌더러의 기본 동작이 적용됩니다.
+입력·슬롯·이벤트는 `@viewstem/ui/support.json`을 기준으로 합니다. 필수로 표시한 입력은 반드시 전달하세요. 생략한 선택 입력에는 렌더러의 기본 동작이 적용됩니다.
 
 ### `shadcn.DataTable`
 
 | 입력 | JSON 타입 |
 | --- | --- |
-| `columns` | `Array<{ id: string, accessorKey: string, label: string, sortable?: boolean, filterable?: boolean }>` <span class="reference-constraints">`[]` 추가 필드 금지</span> |
+| `columns` | `Array<{ id: string, accessorKey: string, label: string, sortable?: boolean, filterable?: boolean }>` <span class="reference-constraints">배열의 각 객체 원소에 추가 필드를 넣을 수 없습니다</span> |
 | `data` | `Array<object>` |
 | `filter` | `string` |
 | `labels` | `{ filter?: string, select?: string, selectRow?: string, noRows?: string, previous?: string, next?: string, page?: string, rowsPerPage?: string }` <span class="reference-constraints">추가 필드 금지</span> |
@@ -25,13 +25,13 @@ sidebar:
 | `pageSize` | `integer` <span class="reference-constraints">최솟값 1</span> |
 | `rowId` | `string` |
 | `selectedIds` | `Array<string>` |
-| `sorting` | `Array<{ id: string, desc: boolean }>` <span class="reference-constraints">`[]` 추가 필드 금지</span> |
+| `sorting` | `Array<{ id: string, desc: boolean }>` <span class="reference-constraints">배열의 각 객체 원소에 추가 필드를 넣을 수 없습니다</span> |
 
 **이벤트**
 
 | 이벤트 | JSON 페이로드 |
 | --- | --- |
-| `sortingChange` | `{ value: Array<{ id: string, desc: boolean }> }` <span class="reference-constraints">추가 필드 금지 · `value[]` 추가 필드 금지</span> |
+| `sortingChange` | `{ value: Array<{ id: string, desc: boolean }> }` <span class="reference-constraints">추가 필드 금지 · `value` 배열의 각 객체 원소에 추가 필드를 넣을 수 없습니다</span> |
 | `pageIndexChange`, `pageSizeChange` | `{ value: number }` <span class="reference-constraints">추가 필드 금지</span> |
 | `filterChange` | `{ value: string }` <span class="reference-constraints">추가 필드 금지</span> |
 | `selectedIdsChange` | `{ value: Array<string> }` <span class="reference-constraints">추가 필드 금지</span> |
