@@ -5,6 +5,6 @@
 </script>
 
 <!-- Enhance Astro's existing code/table DOM without copying its HTML or listeners. -->
-<ScrollRegion orientation="both" class="content-scroll" {label}>
+<ScrollRegion orientation="both" class="content-scroll" {label} focusOnlyWhenOverflow>
   <div {@attach adopt}></div>
 </ScrollRegion>
