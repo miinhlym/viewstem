@@ -27,7 +27,7 @@ test('npm metadata is insufficient until the version archive is publicly availab
         assert.equal(url, npmArchive);
         return new Response(null, { status });
       }
-      assert.equal(url, 'https://registry.npmjs.org/@viewstem%2fcore');
+      assert.equal(url, 'https://registry.npmjs.org/%40viewstem%2Fcore');
       return npmMetadata('0.1.0');
     };
     assert.equal(await isPublicRelease(npm, request), status === 200);
