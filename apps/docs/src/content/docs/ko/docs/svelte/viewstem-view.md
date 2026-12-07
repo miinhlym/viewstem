@@ -17,7 +17,7 @@ sidebar:
 
 ## ViewstemViewProps
 
-`ViewstemViewProps`는 기존 View 대여의 prop 타입입니다. `ViewstemSourceProps`는 렌더러를 전달하는 생성 방식의 타입입니다. 독립 화면까지 포함한 전체 prop 타입은 `ViewstemViewComponentProps` 또는 `ComponentProps<typeof ViewstemView>`입니다.
+`ViewstemViewProps`는 기존 View를 표시할 때의 prop 타입입니다. `ViewstemSourceProps`는 전달받은 렌더러로 View를 생성할 때의 타입입니다. 독립 화면까지 포함한 전체 prop 타입은 `ViewstemViewComponentProps` 또는 `ComponentProps<typeof ViewstemView>`입니다.
 
 `view`와 `source` 중 하나를 전달하세요. `view`는 `renderer`를 요구하며 `resourceSets`는 외부 렌더러 없이 `source`를 생성할 때 사용합니다. 잘못된 조합은 `INVALID_DEFINITION`입니다. `onError`는 화면 진단을 관찰하고 `fallback`은 개별 노드 오류를 표시합니다.
 
@@ -33,19 +33,20 @@ Query가 요청 실행기에 도달하기 전에 닫으면 요청을 시작하�
 
 ## whenRendered
 
-`bind:this`로 얻은 인스턴스에서 `whenRendered()`는 DOM 반영을 기다립니다. `source` 준비 중에 호출하면 생성과 첫 DOM 반영을 기다립니다. 준비 실패는 해당 공개 오류로, 정리는 `CANCELLED`로 거절됩니다. 노드 렌더 오류는 이후 투영에서 복구할 수 있습니다.
+`bind:this`로 얻은 인스턴스에서 `whenRendered()`는 DOM 반영을 기다립니다. `source` 준비 중에 호출하면 생성과 첫 DOM 반영을 기다립니다. 준비에 실패하면 해당 공개 오류가 전달되고, 연결을 정리하면 `CANCELLED`로 대기가 끝납니다. 이후 Core가 새 렌더링 데이터를 전달하면 노드 렌더링 오류에서 복구할 수 있습니다.
 
 초기 Query 보고나 View 직접 제어가 필요하면 호스트가 View를 만들고 전달합니다. 인스턴스에서 `whenSettled(view.initial)`을 호출하면 Query 보고와 DOM 반영을 기다립니다. 기존 연결에서 시작한 대기는 연결을 교체하거나 닫으면 `CANCELLED`로 거절됩니다. `view`를 교체한 뒤에는 새 View의 적용 토큰을 전달하세요. 다른 View의 토큰은 `INVALID_DEFINITION`입니다. 닫힌 연결에서는 이전 성공 보고도 다시 읽을 수 없습니다.
 
 <a id="borrowing-a-view"></a>
+<a id="기존-view-빌리기"></a>
 
-## 기존 View 빌리기
+## 기존 View 표시하기
 
-빌린 `view`나 `renderer`가 바뀌면 연결을 교체합니다. 컴포넌트 제거는 연결과 구독을 해제하며 View와 주입 Runtime은 호스트가 폐기합니다.
+전달한 `view`나 `renderer`가 바뀌면 연결을 교체합니다. 컴포넌트를 제거하면 연결과 구독을 해제합니다. View와 주입한 Runtime은 호스트가 폐기합니다.
 
 View와 렌더러가 같은 Runtime을 사용하면 동일한 Registry를 참조합니다. 호스트가 소유한 Runtime을 공유하려면 `createRenderer({ runtime })`으로 렌더러를 생성하세요.
 
-다른 Runtime의 View를 빌릴 때는 View를 생성하는 Runtime에 컴포넌트를 등록하세요. 렌더러는 View에 연결된 구현을 사용하고 그 구현을 표시할 연결자를 공급합니다. 예를 들어 `svelteComponent()`로 등록된 구현은 렌더러의 기본 Svelte 연결자로 표시할 수 있습니다. 외부 연결자가 필요한 경우 렌더러를 생성할 때 전달하세요.
+다른 Runtime의 View를 표시할 때는 View를 생성하는 Runtime에 컴포넌트를 등록하세요. 렌더러는 View에 바인딩된 구현에 맞는 `ComponentConnector`를 사용합니다. 예를 들어 `svelteComponent()`로 등록한 구현은 렌더러에 내장된 Svelte 커넥터로 표시할 수 있습니다. 사용자 정의 `ComponentConnector`가 필요하면 렌더러를 만들 때 `connectors`에 전달하세요.
 
 같은 규칙이 [`renderer.attach`](../renderer/#attach)에도 적용됩니다. Svelte 앱의 자식 컴포넌트로 렌더링하려면 `ViewstemView`를, DOM 요소에 렌더러가 관리하는 루트를 만들려면 `attach`를 사용하세요.
 

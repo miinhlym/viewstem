@@ -29,6 +29,8 @@ A `ValueExpression` is a JSON value in a field that supports evaluation. The eva
 
 In dynamic fields, prefix an actual `@` data key with one extra `@`. The evaluator removes one leading `@` and leaves returned data alone. Unrecognized single-`@` keys, including `@literal`, and expressions mixed with extra keys fail with `INVALID_EXPRESSION`. Schema objects, port defaults, reaction values, reference IDs, and CEL source strings are taken as authored.
 
+<a id="inputexpressions"></a>
+
 `InputExpressions` accepts a map of input names to expressions or a single `@path` or `@call` expression that returns the whole input object. For example, `"inputs": {"@path": "/ports/notice"}` supplies both the `text` and `variant` keys from a Value port containing that object. Core checks the result’s keys and values against the receiving ports after evaluation. For a [State or Query port](/docs/dsl/state-and-ports/#ports), bind the input by name to a direct capability path. Host JS inputs are already evaluated values or handles.
 
 This View body takes a notice from its host. Mount it with an input such as `{"notice":{"text":"Trail open","variant":"default"}}`. See the runnable lesson to change both keys.

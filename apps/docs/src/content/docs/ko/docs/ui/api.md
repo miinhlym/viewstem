@@ -3,7 +3,7 @@ title: 브라우저 UI API
 description: 카탈로그 등록, 기존 View 연결, 스타일과 지원 메타데이터 import를 설명합니다.
 ---
 
-`@viewstem/ui`의 `ui` 셋을 `runtime.registry.registerResourceSet(ui)`로 등록하고 View를 생성합니다. `@viewstem/dom`의 `createRenderer`에 `{ runtime }`을 전달합니다. Vite 같은 브라우저 번들러는 셋과 함께 기본 스타일을 불러옵니다. 리소스 ID가 충돌하면 기존 Registry가 유지됩니다.
+`@viewstem/ui`가 제공하는 `ResourceSet`인 `ui`를 `runtime.registry.registerResourceSet(ui)`로 등록하고 View를 생성합니다. `@viewstem/dom`의 `createRenderer`에 `{ runtime }`을 전달합니다. Vite 같은 브라우저 번들러는 `ui`와 함께 기본 스타일을 불러옵니다. 리소스 ID가 충돌하면 기존 Registry가 유지됩니다.
 
 ## 새 View 마운트
 
@@ -11,21 +11,22 @@ description: 카탈로그 등록, 기존 View 연결, 스타일과 지원 메타
 
 | 대기 | 결과 |
 |---|---|
-| `await screen.ready` | View 준비와 표시 연결 성립 뒤의 View |
-| `await screen.whenRendered()` | 첫 렌더나 State 갱신에 따른 해당 표시 연결의 DOM 반영 |
-| `await screen.whenSettled(application)` | 해당 적용의 최초 Query 보고와 표시 연결의 DOM 반영. `queryErrors`를 확인합니다. |
+| `await screen.ready` | 준비를 마치고 렌더러에 연결된 View |
+| `await screen.whenRendered()` | 첫 렌더링이나 State 갱신이 DOM에 반영될 때까지 대기 |
+| `await screen.whenSettled(application)` | 해당 적용의 최초 Query 보고서와 DOM 반영을 기다립니다. 보고서의 `queryErrors`를 확인합니다. |
 
 최초 적용은 `view.initial`로 관찰합니다. 이후에는 `setInputs()`, `updateDefinition()`, `applyResourceSets()`, `replace()`가 반환한 적용 핸들을 사용합니다. [View 연산](../../core/view/)을 참고하세요.
 
 `await screen.unmount()`는 준비 중인 작업을 취소하고 소유 View와 DOM의 정리를 기다립니다. Query가 요청 실행기에 도달하기 전에 닫으면 요청을 시작하지 않습니다. 이미 시작한 요청에는 중단 신호를 보내고 늦게 도착한 결과는 폐기합니다.
 
 <a id="attach"></a>
+<a id="기존-view-대여-연결"></a>
 
-## 기존 View 대여 연결
+## 기존 View 연결
 
-`renderer.attach(view, target, { onError }?)`는 `whenRendered()`, `whenSettled(application)`, `detach()`가 있는 연결을 반환합니다. `await attachment.detach()`는 DOM과 구독을 정리합니다. 빌린 View는 소유자가 폐기합니다.
+`renderer.attach(view, target, { onError }?)`는 `whenRendered()`, `whenSettled(application)`, `detach()`를 제공하는 `RenderAttachment`를 반환합니다. `await attachment.detach()`는 해당 연결의 DOM과 구독을 정리합니다. View는 소유자가 폐기합니다.
 
-두 경로 모두 문서에 연결된 미예약 HTML 요소가 필요합니다. 정리가 끝난 뒤 대상을 재사용하세요. `await renderer.dispose()`는 렌더러가 만든 화면과 대여 연결을 정리합니다. 주입한 Runtime을 소유한 앱은 이어서 `runtime.dispose()`를 기다립니다.
+`mount()`와 `attach()` 모두 문서에 연결되어 있고 아직 다른 마운트나 연결에서 사용 중이지 않은 HTML 요소를 받습니다. 정리가 끝난 뒤 대상을 재사용하세요. `await renderer.dispose()`는 렌더러가 마운트한 화면과 기존 View에 설정한 연결을 정리합니다. 주입한 Runtime을 소유한 앱은 이어서 `runtime.dispose()`를 기다립니다.
 
 ## 오류와 진단
 
@@ -33,7 +34,7 @@ description: 카탈로그 등록, 기존 View 연결, 스타일과 지원 메타
 | --- | --- |
 | 대상이 없거나 연결되지 않았거나 이미 예약됨 | `mount()` 또는 `attach()`의 동기 예외 |
 | View 준비 실패 | `screen.ready`가 정리 후 거절하고 `onError`에서 `prepare` 진단을 받습니다. |
-| 컴포넌트 렌더 실패 | 해당 표시 연결의 `whenRendered()`가 거절하고 `onError`에서 `render` 진단을 받습니다. |
+| 컴포넌트 렌더링 실패 | 해당 연결의 `whenRendered()`가 반환한 Promise가 거부되고 `onError`에서 `render` 진단을 받습니다. |
 | 화면 갱신 중 노드 정리 실패 | `onError`에서 실패한 `nodeId`가 담긴 `dispose` 진단을 받습니다. 다른 노드는 계속 렌더링합니다. |
 | 이후 노드·Query·UI 이벤트 Action·URL·렌더 오류 | `onError` 진단. 최초 Query 실패는 `whenSettled()`의 `queryErrors`에도 기록 |
 | 직접 실행한 `view.invokeAction()` 또는 View 변경 실패 | 해당 호출의 Promise 거절 |

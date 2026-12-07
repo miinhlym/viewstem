@@ -24,6 +24,8 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 Each JSON object is a standalone resource. Register the `ui` resource set providing `shadcn.Badge` first. A View is an execution target; another node can use the Component via `componentRef`.
 
+### View JSON example
+
 ```json title="view-resource.json"
 {
   "kind": "View",
@@ -40,6 +42,8 @@ Each JSON object is a standalone resource. Register the `ui` resource set provid
 }
 ```
 
+
+### Component JSON example
 
 ```json title="component-resource.json"
 {
@@ -78,7 +82,7 @@ A native Component registers a `ComponentContract`, a Component resource whose `
 | --- | --- |
 | `id` | Required nonempty string. Unique across the node declarations of the authoring View or Component, including nested slot content. |
 | `componentRef` / `component` | Exactly one. A registered Component ID or an inline declarative ComponentSpec. |
-| `inputs` | Optional expressions that supply the target’s declared ports. Default is an empty object. |
+| `inputs` | An optional map of named expressions or a single `@path` or `@call` that returns the whole input object. The default is an empty object. Bind State and Query ports by name using direct paths. See [input expressions](../values/#inputexpressions). |
 | `slots` | Optional map from target slot name to a node array or a slot forwarding path. |
 | `on` | Optional map from target event name to an [Action call](/docs/dsl/actions/#actioncall) or an emit binding. |
 | `when` | Optional strict boolean expression, default true. |

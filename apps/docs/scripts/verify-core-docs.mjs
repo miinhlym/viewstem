@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { inventory } from './core-docs-inventory.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const content = path.join(root, 'apps/docs/src/content/docs');
+const publicBindings = inventory();
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const expected = {
   'run-view.mjs': ['Hello','Updated'],
@@ -34,11 +35,16 @@ try {
     assert.deepEqual(names.sort(),Object.keys(expected).sort(),`${locale}: example coverage`);
   }
   if(!process.argv.includes('--examples-only')) {
-    for(const item of inventory())for(const locale of ['','ko/']) {
-      const route=locale+item.route.slice(1);
-      const file=path.join(content,route.replace(/\/$/,'.md'));
-      assert.ok(fs.existsSync(file)||fs.existsSync(path.join(content,route,'index.md')),`Missing reference for ${item.name}: ${route}`);
+    for (const locale of ['', 'ko/']) {
+      const typeIndex = fs.readFileSync(path.join(content, locale, 'docs/core/types.md'), 'utf8');
+      const indexedNames = new Set([...typeIndex.matchAll(/^\| <a id="[^"]+"><\/a>\x60(\w+)(?=[<\x60])/gm)].map(match => match[1]));
+      for (const item of publicBindings) {
+        const route = locale + item.route.slice(1);
+        const file = path.join(content, route.replace(/\/$/, '.md'));
+        assert.ok(fs.existsSync(file) || fs.existsSync(path.join(content, route, 'index.md')), `Missing reference for ${item.name}: ${route}`);
+        assert.ok(indexedNames.has(item.name), `Missing export in ${locale}docs/core/types: ${item.name}`);
+      }
     }
   }
-  console.log(JSON.stringify({examples:runs.length,publicBindings:inventory().length,runs},null,2));
+  console.log(JSON.stringify({examples:runs.length,publicBindings:publicBindings.length,runs},null,2));
 } finally { fs.rmSync(temp,{recursive:true,force:true}); }

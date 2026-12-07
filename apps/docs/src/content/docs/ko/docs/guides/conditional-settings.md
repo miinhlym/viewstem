@@ -68,6 +68,6 @@ const screen = renderer.mount({ target, source });
 await screen.ready;
 ```
 
-**이메일 알림**를 켜면 `checkedChange`가 새 값을 Action에 전달합니다. `SetState`가 값을 기록하면 `when` 조건이 충족되어 **주간 요약: 매주 월요일**가 표시됩니다. 스위치를 끄면 이 문구가 사라집니다.
+**이메일 알림**을 켜면 `checkedChange`가 새 값을 Action에 전달합니다. `SetState`가 값을 기록하면 `when` 조건이 충족되어 주간 요약 안내(**주간 요약: 매주 월요일**)가 표시됩니다. 스위치를 끄면 이 문구가 사라집니다.
 
 State 포트와 `SetState`의 상세 규칙은 [Action 명세](../../dsl/actions/)를 참고하세요.

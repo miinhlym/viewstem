@@ -1,6 +1,6 @@
 ---
 title: Svelte 렌더러 타입
-description: 렌더러가 정의하는 공개 타입과 Svelte 패키지가 재노출하는 공용 Core 계약을 찾습니다.
+description: 렌더러의 공개 타입과 Svelte 패키지에서 다시 내보내는 Core 타입을 찾습니다.
 sidebar:
   order: 6
 ---
@@ -27,4 +27,4 @@ sidebar:
 
 `ComponentBinding`은 `@viewstem/core`에서 가져옵니다. `svelteComponent()`는 계약과 구현을 담은 이 타입을 반환합니다. [컴포넌트 바인딩 레퍼런스](../adapters/#componentbinding)
 
-Svelte 패키지는 리소스 정의와 호스트 연결에 사용하는 `ViewSpec`, `ComponentContract`, `ViewOptions`, `NodeSnapshot`, `View`, `Registry`, `Runtime`, `StateHandle`, `QueryHandle`, `PublicError` 등의 Core 타입을 재노출합니다. 각 타입의 계약은 [Core 타입 레퍼런스](/ko/docs/core/types/)에서 확인하세요. 정확한 재노출 목록은 [Svelte 패키지 진입점](https://github.com/miinhlym/viewstem/blob/main/packages/svelte/src/lib/index.ts)에 있습니다.
+Svelte 패키지는 리소스 정의와 호스트 연결에 사용하는 `ViewSpec`, `ComponentContract`, `ViewOptions`, `NodeSnapshot`, `View`, `Registry`, `Runtime`, `StateHandle`, `QueryHandle`, `PublicError` 등의 Core 타입을 다시 내보냅니다. 각 타입의 계약은 [Core 타입 레퍼런스](/ko/docs/core/types/)에서 확인하세요. 전체 목록은 [Svelte 패키지 진입점](https://github.com/miinhlym/viewstem/blob/main/packages/svelte/src/lib/index.ts)에 있습니다.

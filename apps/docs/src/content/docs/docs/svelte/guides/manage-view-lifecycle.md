@@ -39,6 +39,7 @@ const spec: ViewSpec = {
 };
 const mounted = renderer.mount({ target, source: spec });
 const view = await mounted.ready;
+await mounted.whenRendered();
 console.log(target.textContent?.trim()); // New draft
 
 view.getState('message').write('Saved draft');

@@ -23,7 +23,7 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 | `caller` | `unknown`, undefined | 권한과 비밀값 해석에 전달하는 신뢰할 수 있는 호스트 신원·문맥입니다. |
 | `authorize` | `({ caller, destination }) => Awaitable<boolean>`, 없으면 공개 요청 허용 | 비밀값 사용 전과 query 파라미터 평가 뒤 목적지를 검사합니다. secret/Login 계획에는 필수입니다. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | 이름으로 참조한 비밀값을 해석합니다. 기본은 `EXECUTION_BLOCKED`이며 신뢰하는 서버에 둡니다. |
-| `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | 제한 시간용 시계입니다. 기본은 performance 시간과 시스템 타이머이며 Runtime의 TimerClock과 메서드 이름이 다릅니다. |
+| `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | 제한 시간용 시계입니다. 기본은 performance 시간과 시스템 타이머이며 Runtime의 `TimerClock`과 메서드 이름이 다릅니다. |
 
 `now()`와 타이머는 함께 전진하는 단조 시계의 밀리초 값을 기준으로 동작해야 합니다. `now()`와 `set()`에서 발생한 예외는 HTTP 오류 규칙을 적용합니다. `clear()`에서 예외가 발생해도 확정한 실행 결과를 반환합니다.
 
@@ -43,7 +43,7 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 
 ## 응답과 요청 동작
 
-`HttpResponse`는 `status: number`, `headers: Readonly<Record<string, string>>`, `body: JsonValue`입니다. Query source 표현식은 응답 본문을 읽고, Login 토큰 추출은 응답 외피를 읽을 수 있습니다.
+`HttpResponse`는 `status: number`, `headers: Readonly<Record<string, string>>`, `body: JsonValue`입니다. Query의 소스 표현식은 응답 본문을 읽습니다. Login 토큰을 추출하는 표현식은 본문을 포함한 응답 객체 전체를 읽을 수 있습니다.
 
 기본 실행기는 GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS를 받습니다. `credentials: 'omit'`, `redirect: 'manual'`로 요청합니다. 2xx 외 응답·잘못된 JSON·지원하지 않는 응답 content-type·잘못된 Login 토큰은 `HTTP_ERROR`입니다. JSON 미디어 타입은 JSON으로, `text/*`는 문자열로 파싱하고 HEAD/204/205의 본문은 `null`입니다. 헤더·파라미터 병합, 본문 표현식, Login 필드는 [DSL Datasource](../../dsl/datasources/)에서 설명합니다.
 

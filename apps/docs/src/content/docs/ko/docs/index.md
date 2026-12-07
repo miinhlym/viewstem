@@ -13,7 +13,7 @@ Viewstem은 프레임워크에 독립적인 선언형 UI 런타임입니다. JSO
 
 ## 핵심 개념 살펴보기
 
-[View와 Component](./concepts/view-and-component/)부터 시작해 값과 입력, State, 계산된 값, 이벤트와 Action, 데이터 조회 순으로 읽으세요. 이어서 조건과 목록, Component 재사용, 리소스와 타입을 다룹니다. 각 페이지는 JSON과 예상 결과로 개념을 설명하며, 하단의 이전·다음 링크로 순서대로 이동할 수 있습니다.
+[View와 Component](./concepts/view-and-component/)부터 시작해 값과 입력, State, Derived, 이벤트와 Action, 데이터 조회 순으로 읽으세요. 이어서 조건과 목록, Component 재사용, 리소스와 타입을 다룹니다. 각 페이지는 JSON과 예상 결과로 개념을 설명하며, 하단의 이전·다음 링크로 순서대로 이동할 수 있습니다.
 
 <a id="task-guides"></a>
 

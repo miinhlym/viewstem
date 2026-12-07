@@ -7,7 +7,7 @@ A **View** describes a screen to run. A **Component** is a reusable part of that
 
 ## Describe a screen
 
-This is a complete View definition. Pass it as `view` to `renderer.mount`, using the renderer from Quick Start.
+This is a complete View definition. Pass it as `source` to `renderer.mount`, using the renderer from Quick Start.
 
 
 ```json
@@ -35,7 +35,7 @@ The screen shows a button labeled **Hello, Viewstem**. Changing `inputs.text` in
 
 `hello` is the node ID; `shadcn.Button` is the definition ID. Several nodes can use the same definition with different inputs. Viewstem does not infer a Component from its name: the host must register its contract and rendering implementation.
 
-The examples in this chapter use the optional shadcn UI set. Register each family used by an example—such as `button`, `badge`, or `card`—before mounting, just as Quick Start registers `button`. The JSON describes the screen; the registered UI set determines its appearance.
+The examples in this chapter use the optional shadcn UI set. Register the `ui` ResourceSet from `@viewstem/ui` before mounting, as in Quick Start. The JSON describes the screen; the registered UI set determines its appearance.
 
 ## Nest nodes with slots
 

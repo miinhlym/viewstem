@@ -7,7 +7,7 @@ description: 입력과 인스턴스 소유 범위를 명확히 하면서 Compone
 
 ## Component 정의하기
 
-마운트 전에 이 리소스를 `renderer.runtime.registry.registerResources([definition])`으로 등록합니다. 기본 브라우저 렌더러에는 배지 카탈로그가 포함되어 있습니다.
+마운트 전에 이 리소스를 `renderer.runtime.registry.registerResources([definition])`으로 등록합니다. 빠른 시작처럼 `@viewstem/ui`의 `ui` ResourceSet도 등록하세요. 배지와 카드 컴포넌트는 이 셋에서 제공합니다.
 
 
 ```json
@@ -42,7 +42,7 @@ description: 입력과 인스턴스 소유 범위를 명확히 하면서 Compone
 
 ## 같은 정의 두 번 사용하기
 
-`card` 패밀리도 등록한 뒤 다음 View를 마운트합니다.
+`ui`를 등록한 뒤 다음 View를 마운트합니다.
 
 
 ```json

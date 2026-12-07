@@ -34,7 +34,7 @@ Component의 입력에는 고정된 값이나 현재 실행 문맥에서 값을 
 ```
 
 
-마운트할 때 `view`와 함께 `inputs: { title: "Projects" }`를 전달하면 배지에 **Projects**가 표시됩니다. `schema`는 값의 타입을 검사하고 `required`는 필수 입력임을 나타냅니다. 선택적 Value 포트에는 입력 생략 시 사용할 `default`를 둘 수 있습니다.
+마운트할 때 `source`와 함께 `inputs: { title: "Projects" }`를 전달하면 배지에 **Projects**가 표시됩니다. `schema`는 값의 타입을 검사하고 `required`는 필수 입력임을 나타냅니다. 선택적 Value 포트에는 입력 생략 시 사용할 `default`를 둘 수 있습니다.
 
 ## @path로 값 읽기
 

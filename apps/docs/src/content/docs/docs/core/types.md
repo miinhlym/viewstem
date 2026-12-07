@@ -21,6 +21,14 @@ type JsonValue = null | boolean | number | string
 
 | Public name | Detailed reference |
 |---|---|
+| <a id="resourceset"></a>`ResourceSet` | [registry](/docs/core/registry/#resource-sets) |
+| <a id="defineresourceset"></a>`defineResourceSet` | [registry](/docs/core/registry/#resource-sets) |
+| <a id="definecodeaction"></a>`defineCodeAction` | [registry](/docs/core/registry/#code-actions) |
+| <a id="componentbinding"></a>`ComponentBinding` | [registry](/docs/core/registry/#resource-sets) |
+| <a id="codeactionentry"></a>`CodeActionEntry` | [registry](/docs/core/registry/#code-actions) |
+| <a id="codeactioncontract"></a>`CodeActionContract` | [registry](/docs/core/registry/#code-actions) |
+| <a id="implementedcodeaction"></a>`ImplementedCodeAction` | [registry](/docs/core/registry/#code-actions) |
+| <a id="replaceresourceinput"></a>`ReplaceResourceInput` | [registry](/docs/core/registry/#registration-methods) |
 | <a id="awaitable"></a>`Awaitable` | [types](#shared-value-types) |
 | <a id="jsonvalue"></a>`JsonValue` | [types](#shared-value-types) |
 | <a id="schema"></a>`Schema` | [types](/docs/dsl/types/) |

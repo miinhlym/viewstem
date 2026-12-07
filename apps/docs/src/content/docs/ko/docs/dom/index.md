@@ -57,19 +57,26 @@ export async function shutdown() {
 }
 ```
 
-## 렌더러와 연결자 레퍼런스
+<a id="렌더러와-연결자-레퍼런스"></a>
+
+## 렌더러와 ComponentConnector
 
 | API | 동작 |
 | --- | --- |
-| `createRenderer({ runtime, connectors })` | 전달받은 Runtime을 사용합니다. 연결자를 추가로 전달할 수 있습니다. |
-| `renderer.mount({ target, source, fallback })` | 마운트가 소유하는 View를 만듭니다. `fallback`은 선택 항목입니다. |
-| `renderer.attach(view, target)` | 기존 View를 빌려 표시합니다. `detach()`로 표시 연결을 해제합니다. |
-| `renderer.dispose()` | 렌더러의 표시 연결을 해제합니다. 앱이 소유한 Runtime은 앱에서 별도로 정리합니다. |
+| `createRenderer({ runtime, connectors })` | 전달받은 Runtime을 사용합니다. `connectors`에 추가 `ComponentConnector`를 전달할 수 있습니다. |
+| `renderer.mount({ target, source, fallback })` | 렌더러가 관리하는 새 View를 만듭니다. `fallback`은 선택 항목입니다. |
+| `renderer.attach(view, target)` | 기존 View를 표시하고 `RenderAttachment`를 반환합니다. `detach()`로 렌더링 연결을 해제합니다. |
+| `renderer.dispose()` | 렌더러의 연결을 해제합니다. 앱이 소유한 Runtime은 앱에서 별도로 정리합니다. |
 | `DomComponent.mount(context)` | `context.parent`의 `context.anchor` 앞에 소유 DOM을 삽입하고 `MountedComponent`를 반환합니다. |
+
+
+<a id="componentconnector"></a>
+
+사용자 정의 연결자는 `@viewstem/dom`에서 `ComponentConnector` 타입을 가져옵니다. 각 연결자는 고유한 `id`, 구현 연결을 검사하는 `accepts(implementation)`, `MountedComponent`를 반환하는 `mount(implementation, context)`를 제공합니다. 선택적 `renderUnready`는 준비되지 않은 노드의 렌더링을 허용합니다.
 
 마운트한 컴포넌트는 `update(node, signal)`, `setPending(pending)`, `dispose()`를 구현합니다. 마운트나 갱신보다 오래 걸릴 수 있는 작업은 전달된 중단 신호를 따릅니다. `context.provideSlot(name, host, before?)`로 이름이 있는 자식 호스트를 등록하고, 등록을 철회할 때 반환된 정리 함수를 호출합니다. 등록된 Viewstem 자식의 배치와 해제는 렌더러가 담당합니다.
 
-비동기로 DOM을 갱신한다면 `whenRendered(signal)`을 구현합니다. 렌더러는 연결자와 연결자가 제공한 슬롯의 자식을 기다립니다. 소유권, 준비, 실패는 [공통 런타임·렌더링 계약](../guides/runtime-and-rendering/)을 참고하세요. 기본 컴포넌트는 [@viewstem/ui](../ui/)에서 제공됩니다.
+비동기로 DOM을 갱신하는 `ComponentConnector`는 반환하는 `MountedComponent`에 `whenRendered(signal)`을 구현합니다. 렌더러는 해당 컴포넌트와 슬롯에 배치한 자식의 렌더링이 끝날 때까지 기다립니다. View의 소유권과 완료·실패 처리 방식은 [공통 런타임·렌더링 계약](../guides/runtime-and-rendering/)을 참고하세요. 기본 컴포넌트는 [@viewstem/ui](../ui/)에서 제공됩니다.
 
 ## 컴포넌트 셋의 CSS 범위 지정하기
 

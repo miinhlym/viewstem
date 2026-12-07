@@ -7,7 +7,7 @@ sidebar:
 
 View는 State·Query·이벤트 수명을 가진 실행 중 화면 하나입니다. `runtime.createView()`에서 얻으며 렌더러는 이 객체의 스냅샷으로 UI를 만듭니다.
 
-표시 연결의 소유권, 완료와 취소는 [런타임과 렌더링 수명](../../guides/runtime-and-rendering/)을 참고하세요.
+View를 렌더러에 연결할 때의 소유권, 완료와 취소는 [런타임과 렌더링 수명](../../guides/runtime-and-rendering/)을 참고하세요.
 
 ## View 관찰하기
 
@@ -28,7 +28,7 @@ View는 State·Query·이벤트 수명을 가진 실행 중 화면 하나입니�
 
 호환되는 유지 노드는 State와 수명을 보존합니다. 노드를 제거하거나 정체성을 변경하거나 `when`을 false로 만들면 해당 수명이 끝납니다. 유지하는 셀의 State↔Derived 변경은 거절합니다. 현재 수명의 리소스 스냅샷은 유지하며, 바뀐 등록 정의를 주입하려면 replace를 사용합니다.
 
-현재 구현에서 유지되는 Query use는 `updateDefinition`에서 생략한 `refresh`·`intervalMs` 설정도 보존합니다. 생략으로 기본값을 복원하지 마세요. `refresh`는 값을 명시하고, 새 Query 수명과 기본 설정이 필요하면 `replace`를 사용하세요. [Query 설정](../../dsl/queries/)을 참고하세요.
+Query 인스턴스가 유지될 때 Query 사용과 상위 `queryDefaults` 모두에서 `refresh`나 `intervalMs`를 생략하면 기존 설정이 유지됩니다. 상위 기본값이 있으면 그 값이 적용됩니다. `refresh`를 변경하려면 값을 명시하고, 새 Query 수명과 기본 설정이 필요하면 `replace`를 사용하세요. [Query 설정](../../dsl/queries/)을 참고하세요.
 
 현재 정의와 리소스 구성을 유지하면서 입력 맵 전체를 교체하려면 `setInputs(inputs, { signal }?)`를 사용합니다.
 

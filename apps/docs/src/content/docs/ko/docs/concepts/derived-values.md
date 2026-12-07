@@ -1,5 +1,5 @@
 ---
-title: 계산된 값
+title: Derived로 값 계산하기
 description: Derived와 Variable로 입력에 따라 바뀌는 값을 계산합니다.
 ---
 
@@ -73,7 +73,7 @@ CEL 표현식은 `size(title) > 5`처럼 선언된 입력에 지원하는 연산
 | 계산 결과를 입력과 계속 동기화 | `Derived` |
 | 같은 계산을 여러 곳에서 재사용 | 등록한 `Variable`을 `variableRef`로 참조 |
 
-Derived도 `/states/이름`으로 읽지만 `SetState`의 쓰기 대상이 될 수 없습니다. 입력이 준비되지 않았다면 계산은 대기하고, 평가가 실패했다면 임의의 값으로 대체하지 않고 오류를 드러냅니다.
+Derived도 `/states/<name>`으로 읽습니다. `<name>`에는 선언한 이름을 넣습니다. Derived는 `SetState`의 쓰기 대상이 될 수 없습니다. 필요한 입력이 준비될 때까지 계산을 보류하고, 평가에 실패하면 오류를 전달합니다.
 
 [Derived 예제](../../../examples/derived/)에서 제목 변경에 따라 계산 결과가 바뀌는 것을 확인해 보세요.
 

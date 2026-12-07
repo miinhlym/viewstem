@@ -36,7 +36,7 @@ Choose Runtime creation or Runtime injection. Both accept `onError`. Providing `
 | `clock?: TimerClock` | Create | Supply the clock and timers for Query timeouts and polling. Defaults to core's built-in timers. |
 | `onError?: RendererErrorListener` | Both | Observe diagnostics from this renderer's connections. |
 
-The Runtime fields use [core's types](/docs/core/types/). See [diagnostics](../errors/#rendererdiagnostic) for `onError`.
+Custom `ComponentConnector` implementations use the [DOM connector contract](../../dom/#componentconnector). The Runtime fields use [core's types](/docs/core/types/). See [diagnostics](../errors/#rendererdiagnostic) for `onError`.
 
 ## Renderer
 

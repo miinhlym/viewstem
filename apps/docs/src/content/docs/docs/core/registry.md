@@ -27,7 +27,7 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 | `registerAction(entry)` | Code Action entry; returns this Registry | Registers inputs, output, implementation, and required host capabilities together. |
 | `registerAction(definition, implementation)` | Code Action contract and `ActionHandler`; returns this Registry | Register a host function under an Action ID. See below. |
 | `updateResource(definition)` | `RegisteredResource`; returns this Registry | Validate the replacement and its dependencies before committing. Code Actions keep their registered input and output contracts. Keeping a code Component binding also preserves its ports, slots, and events. |
-| `replaceResource(entry)` | `{ resource }`, `{ action }`, or `{ component }`; returns this Registry | Explicitly replace an existing definition or code binding. A code Action keeps its input, output, and required host capability contracts. |
+| `replaceResource(entry)` | `ReplaceResourceInput`; returns this Registry | Pass exactly one of `{ resource }`, `{ action }`, or `{ component }` to replace an existing definition or code binding. A code Action keeps its input, output, and required host capability contracts. |
 
 Registration rejects malformed fields, unsupported schemas and invalid references. Validation errors are public diagnostics such as `INVALID_DEFINITION`, `REFERENCE_NOT_FOUND` or `TYPE_CONTRACT_MISMATCH`; inspect `code` rather than parsing `message`. A failed update preserves the previous registry. Definitions are copied at entry: mutating the original object later has no effect.
 
@@ -40,7 +40,13 @@ Registration rejects malformed fields, unsupported schemas and invalid reference
 | `exportResource(kind, id)` | Detached resource declaration | Suitable for editing or serialization. Does not include host implementation functions or live State. |
 | `isCode(kind, id)` | `boolean` | Whether the identity was registered as a code Component or Action. |
 
-Create a set with `defineResourceSet({ id, version, dependencies?, resources?, actions?, components? })` from `@viewstem/core`. A dependency is an already imported set. Registering the same set object again reuses the registration. A different set object with the same set ID is a conflict, even when its version string matches.
+<a id="resource-sets"></a>
+
+## ResourceSet and ComponentBinding
+
+Create a `ResourceSet` with `defineResourceSet({ id, version, dependencies?, resources?, actions?, components? })` from `@viewstem/core`. A dependency is an already imported set. Registering the same set object again reuses the registration. A different set object with the same set ID is a conflict, even when its version string matches.
+
+Each `components` entry is a `ComponentBinding` with a `contract`, a `connectorId`, and an `implementation`. The ID selects a [connector](../../dom/#componentconnector) that can mount that implementation.
 
 An existing View keeps its current resource configuration. To add a registered set to that View, use [`applyResourceSets()`](../view/#applyresourcesets). To adopt replacements in the current Registry, create a new View or use [`replace()`](../view/#replace).
 
@@ -83,6 +89,9 @@ Use `defineCodeAction<Inputs, Output>({ definition, requires? })` for explicit t
 
 | Public type | Contract |
 |---|---|
+| `CodeActionEntry<D>` | Combines a `definition`, an `implementation`, and optional host capability names in `requires`. |
+| `CodeActionContract<D, I, O>` | Returned by `defineCodeAction()`. |
+| `ImplementedCodeAction<D, I, O>` | The entry returned by the contract’s `.implement(handler)` for registration or replacement. |
 | `CodeActionDefinition<I, O = void>` | Resource envelope with `kind: 'Action'` and `CodeActionSpec<I, O>`. |
 | `CodeActionSpec<I, O>` | A port map is required when `I` has required properties. Each of those ports must set `required: true`. Non-void output requires `schema` or `typeRef`. |
 | `ActionHandler<I, O = void>` | Receives `ActionContext<I>`; returns `O` or `Promise<O>`, or `void`/`Promise<void>` for a void contract. |

@@ -46,7 +46,7 @@ store.dispose();
 
 ## 브라우저 history 연결하기
 
-브라우저 어댑터는 `location.href`를 읽고 `popstate`를 구독합니다. `mergeOwnedUrl(location.href, patch)` 결과를 `context.mode`에 따라 `history.pushState` 또는 `history.replaceState`로 적용하세요. 비동기 작업이 있다면 그 작업까지 끝난 뒤 실제 반영 직전에 `context.isCurrent()`를 확인해야 합니다. history 쓰기는 자동으로 `popstate`를 발생시키지 않습니다. 자신의 쓰기를 외부 탐색으로 다시 전달해 복원 루프를 만들지 마세요.
+브라우저 어댑터의 `read`는 `location.href`를 반환하고 `subscribe`는 `popstate`를 구독합니다. `mergeOwnedUrl(location.href, patch)` 결과를 `context.mode`에 따라 `history.pushState` 또는 `history.replaceState`로 적용하세요. 비동기 작업이 있다면 그 작업까지 끝난 뒤 실제 반영 직전에 `context.isCurrent()`를 확인해야 합니다. history 쓰기는 자동으로 `popstate`를 발생시키지 않습니다. 자신의 쓰기를 외부 탐색으로 다시 전달해 복원 루프를 만들지 마세요.
 
 ## View에 State 전달하기
 

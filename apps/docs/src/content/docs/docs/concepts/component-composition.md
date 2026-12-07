@@ -7,7 +7,7 @@ A reusable **Component** packages a render tree with the ports it needs. It can 
 
 ## Define a Component
 
-Register this resource with `renderer.runtime.registry.registerResources([definition])` before mounting the View. The default browser renderer includes the badge catalog.
+Register this resource with `renderer.runtime.registry.registerResources([definition])` before mounting the View. Also register the `ui` ResourceSet from `@viewstem/ui` as in Quick Start; it provides the badge and card components.
 
 
 ```json
@@ -42,7 +42,7 @@ The Component accepts a `name` and displays it as a badge. Its internal node rea
 
 ## Use the same definition twice
 
-With the `card` family registered too, mount this View:
+With `ui` registered, mount this View:
 
 
 ```json

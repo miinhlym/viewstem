@@ -3,7 +3,7 @@ title: Query와 데이터
 description: Query 인스턴스로 데이터를 읽고 변환하며 실행 상태를 관찰합니다.
 ---
 
-**Query**는 데이터 출처와 결과를 만드는 방법을 정의합니다. View나 Component는 `queries`에 Query 사용을 선언하고 `/queries/이름/data`로 결과를 읽습니다.
+**Query**는 데이터 출처와 결과를 만드는 방법을 정의합니다. View나 Component의 `queries`에 항목을 선언하고 `/queries/<name>/data`로 결과를 읽습니다. `<name>`에는 해당 항목의 이름을 넣습니다.
 
 ## 결과 읽기
 

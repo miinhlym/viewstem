@@ -109,7 +109,7 @@ const screen = renderer.mount({ target, source });
 await screen.ready;
 ```
 
-1. **기간을 바꿉니다.** 각 버튼은 같은 `SetState` Action에 서로 다른 값을 전달합니다. `path`는 Viewstem의 `@path` 식을 만드는 함수입니다. Query 사용 선언은 `/states/period`에서 선택된 기간을 읽어 Query의 `period` 포트에 전달합니다.
+1. **기간을 바꿉니다.** 각 버튼은 같은 `SetState` Action에 서로 다른 값을 전달합니다. `path`는 Viewstem의 `@path` 식을 만드는 함수입니다. `queries`의 `report` 항목은 `/states/period`에서 선택된 기간을 읽어 Query의 `period` 포트에 전달합니다.
 2. **요청을 실행합니다.** Query는 마운트할 때와 기간 입력이 바뀔 때 실행됩니다. HTTP 소스는 `/ports/period`를 URL 매개변수에 넣습니다. 요청 실행기는 네트워크 요청 대신 예제의 `transport`를 호출하고, Query 변환은 응답에서 `summary`를 읽습니다.
 3. **결과를 표시합니다.** 카드는 `report` Query 스냅샷의 `status`, `data`, `stale`을 읽습니다. 결과는 첫 성공 응답 이후에 표시됩니다. 다음 요청이 실패하면 카드에 이전 결과가 남고, 마지막으로 성공한 결과라는 안내가 표시됩니다.
 

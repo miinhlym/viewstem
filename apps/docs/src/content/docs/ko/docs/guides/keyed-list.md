@@ -50,6 +50,6 @@ const screen = renderer.mount({ target, source });
 await screen.ready;
 ```
 
-카드에 **온보딩**과 **결제**이 표시됩니다. `items`에 고유한 `id`를 가진 항목을 하나 더 넣고 새로고침하면 행이 하나 늘어납니다. 실행 중 데이터 순서가 바뀌어도 Viewstem은 ID를 기준으로 기존 행 인스턴스를 유지합니다. 목록 안에서 ID는 서로 달라야 합니다.
+카드에 **온보딩**과 **결제**가 표시됩니다. `items`에 고유한 `id`를 가진 항목을 하나 더 넣고 새로고침하면 행이 하나 늘어납니다. 실행 중 데이터 순서가 바뀌어도 Viewstem은 ID를 기준으로 기존 행 인스턴스를 유지합니다. 목록 안에서 ID는 서로 달라야 합니다.
 
 반복 노드와 키의 상세 규칙은 [Component와 View 명세](../../dsl/view-and-component/)를 참고하세요.

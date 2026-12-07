@@ -106,8 +106,8 @@ Datasource는 HTTP 소스의 공통 설정을 정의합니다. 소스는 `dataso
 | 위치 | 사용 가능한 값 |
 | --- | --- |
 | 요청 및 Login의 주소 또는 메서드 | Query의 `/ports`. 실제 요청에서는 Login 후 `/auth/token`을 쓸 수 있습니다. 목적지를 계산할 때는 비밀값을 조회할 수 없습니다. |
-| 요청의 헤더, 파라미터, 본문 | Query의 `/ports`, 권한을 확인한 `/secrets/<별칭>`, Login 후 `/auth/token`. |
-| Login의 헤더, 파라미터, 본문 | Query의 `/ports`, 권한을 확인한 `/secrets/<별칭>`. |
+| 요청의 헤더, 파라미터, 본문 | Query의 `/ports`, 권한을 확인한 `/secrets/<alias>`, Login 후 `/auth/token`. |
+| Login의 헤더, 파라미터, 본문 | Query의 `/ports`, 권한을 확인한 `/secrets/<alias>`. |
 | `auth.token` | `status`, `headers`, `body`가 있는 Login의 `/response`만 사용합니다. |
 
 Login은 생략 시 사용할 `baseUrl`만 상속합니다. 표현식 필드를 가진 요청 객체 또는 전체 요청 객체를 가리키는 경로를 받습니다. 경로가 반환한 요청 객체는 필드를 다시 평가하지 않고 데이터로 사용합니다. 기본 실행기는 HTTP 표현식에서 `concat`과 `formatString`을 지원합니다. 레지스트리에 등록한 값 함수는 이를 둘러싼 View나 Query에 적용되고 HTTP 표현식은 별도 실행기에서 평가합니다. 추출한 토큰은 비어 있지 않은 문자열이어야 하며 ASCII 공백과 제어 문자를 포함할 수 없습니다. 매 실행에서 별도로 Login을 실행하며, Login이 실패하면 실제 데이터 요청을 시작하지 않습니다.

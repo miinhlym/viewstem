@@ -83,7 +83,7 @@ State와 Derived는 실행 중인 View나 Component 인스턴스에 속합니다
 
 `componentRef`, `queryRef`, `variableRef`, `actionRef`, `datasourceRef`, `typeRef`는 각각 해당 종류의 리소스를 ID로 선택합니다. 등록 식별자는 `(kind, id)`이므로 Component와 Query는 같은 ID를 쓸 수 있지만 Component 두 개는 같은 ID를 쓸 수 없습니다.
 
-한 번 사용하는 정의는 render 노드의 `component`나 Query 사용의 `query`처럼 지원하는 위치에 본문을 인라인으로 넣을 수 있습니다. 참조와 인라인 중 하나를 선택하며 둘을 함께 쓰지 않습니다. 인라인 정의도 필요한 입력을 명시적으로 선언합니다.
+한 번 사용하는 정의는 `render` 노드의 `component`나 `QueryUse`의 `query`처럼 지원하는 위치에 본문을 인라인으로 넣을 수 있습니다. 참조와 인라인 중 하나를 선택하며 둘을 함께 쓰지 않습니다. 인라인 정의도 필요한 입력을 명시적으로 선언합니다.
 
 ## 정의·인스턴스·저장 구분하기
 
