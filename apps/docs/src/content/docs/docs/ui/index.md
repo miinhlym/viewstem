@@ -3,7 +3,7 @@ title: Viewstem UI
 description: Render Viewstem JSON in the browser with the framework-independent UI package.
 ---
 
-`@viewstem/ui` renders a View from [`@viewstem/core`](../core/) into a browser DOM container. It provides the shared shadcn component catalog with Basecoat Vega styles and the Neutral palette. Plain JavaScript, React, Vue, and Svelte apps can use the same DOM attachment API.
+`@viewstem/ui` provides a shadcn component catalog as the `ui` ResourceSet, with Basecoat Vega styles and the Neutral palette. [`@viewstem/core`](../core/) runs the View, and [`@viewstem/dom`](../dom/) renders its components into a browser DOM container. Plain JavaScript, React, Vue, and Svelte apps can use the same DOM attachment API.
 
 ## Guides
 

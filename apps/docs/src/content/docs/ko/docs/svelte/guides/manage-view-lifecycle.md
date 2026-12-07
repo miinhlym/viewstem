@@ -1,6 +1,6 @@
 ---
 title: View 갱신, 교체, 폐기하기
-description: 실행 중인 View를 편집하거나 새 수명을 시작하고, 사용을 마친 연결을 정리합니다.
+description: 실행 중인 View의 정의를 갱신하거나 교체하고 사용을 마친 렌더링 연결을 정리합니다.
 sidebar:
   order: 3
 ---
@@ -39,6 +39,7 @@ const spec: ViewSpec = {
 };
 const mounted = renderer.mount({ target, source: spec });
 const view = await mounted.ready;
+await mounted.whenRendered();
 console.log(target.textContent?.trim()); // 새 초안
 
 view.getState('message').write('저장한 초안');
@@ -46,9 +47,11 @@ await mounted.whenRendered();
 console.log(target.textContent?.trim()); // 저장한 초안
 ```
 
-`ready`는 View 준비와 표시 연결 뒤 View를 반환합니다. 실행 가능한 최초 Query의 보고와 DOM 반영도 필요하면 `whenSettled(view.initial)`을 호출하세요. State에 쓴 뒤에는 `whenRendered()`로 DOM 반영을 기다립니다. Query 실행과 브라우저 페인트는 이 DOM 대기와 별개입니다.
+`ready`는 준비를 마치고 렌더러에 연결된 View를 반환합니다. 실행 가능한 최초 Query의 보고와 DOM 반영도 필요하면 `whenSettled(view.initial)`을 호출하세요. State에 쓴 뒤에는 `whenRendered()`로 DOM 반영을 기다립니다. Query 실행과 브라우저 페인트는 이 DOM 대기와 별개입니다.
 
-## 2. 현재 View를 갱신하고 수명 교체하기
+<a id="2-현재-view를-갱신하고-수명-교체하기"></a>
+
+## 2. View 정의 갱신과 교체 비교하기
 
 ```ts
 const editedSpec: ViewSpec = {
@@ -79,4 +82,4 @@ console.log(target.textContent?.trim()); // 빈 문자열
 await renderer.dispose();
 ```
 
-같은 타깃을 다시 사용하려면 연결의 폐기를 기다리세요. 기존 View를 [`renderer.attach`](../../renderer/#attach)나 [`ViewstemView`](../../viewstem-view/)로 표시했다면 View를 만든 호스트가 해당 View를 폐기합니다. 세대별 완료 시점과 빌린 View의 수명은 [핸들 레퍼런스](../../mounted-view/)를 참고하세요.
+같은 대상을 다시 사용하려면 렌더링 연결이 정리될 때까지 기다리세요. 기존 View를 [`renderer.attach`](../../renderer/#attach)나 [`ViewstemView`](../../viewstem-view/)로 표시했다면 View를 만든 호스트가 해당 View를 폐기합니다. 세대별 완료 시점과 View 수명은 [MountedView와 RenderAttachment](../../mounted-view/)를 참고하세요.

@@ -11,7 +11,13 @@
       host.className = 'static-scroll-host';
       element.before(host);
       const ko = document.documentElement.lang === 'ko';
-      const label = element.tagName === 'TABLE' ? (ko ? '표' : 'Table') : (ko ? '코드' : 'Code');
+      const kind = element.tagName === 'TABLE' ? (ko ? '표' : 'Table') : (ko ? '코드' : 'Code');
+      const title = element.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+      const section = [...(element.closest('.sl-markdown-content')?.querySelectorAll('h2, h3, h4') ?? [])]
+        .findLast(heading => heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ?.textContent?.trim();
+      const pageTitle = document.querySelector('main h1')?.textContent?.trim();
+      const label = [kind, title || section || pageTitle].filter(Boolean).join(' · ');
       regions.set(host, mount(StaticScrollRegion, { target: host, props: { element, label } }));
     }
   };

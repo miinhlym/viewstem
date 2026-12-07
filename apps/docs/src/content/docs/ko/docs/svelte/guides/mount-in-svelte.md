@@ -121,7 +121,7 @@ mount(App, { target, transformError });
 
 앱을 실행해 **내 앱** 아래에 **Viewstem에서 보낸 인사말**이 나타나는지 확인하세요. 인사말 바깥의 HTML은 Svelte 앱에 속하고, [`ViewstemView`](../../viewstem-view/)는 배치한 지점에서 부모 context를 상속합니다.
 
-View를 직접 제어하거나 최초 Query 보고를 기다리려면 [기존 View를 빌려 표시하는 방식](../../viewstem-view/#borrowing-a-view)을 사용하세요. `transformError`는 앱 루트 전체에 적용됩니다. [오류 레퍼런스](../../errors/)에서 적용 범위와 폴백을 확인하세요.
+View를 직접 제어하거나 최초 Query 보고를 기다리려면 [기존 View를 전달해 표시하는 방식](../../viewstem-view/#borrowing-a-view)을 사용하세요. `transformError`는 앱 루트 전체에 적용됩니다. [오류 레퍼런스](../../errors/)에서 적용 범위와 폴백을 확인하세요.
 
 <a id="existing-app"></a>
 

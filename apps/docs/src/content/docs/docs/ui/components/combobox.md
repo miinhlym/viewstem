@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.Combobox`
 
@@ -19,7 +19,7 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | --- | --- |
 | `disabled` | `boolean` |
 | `emptyText` | `string` |
-| `options` | `Array<{ value: string, label: string, disabled?: boolean }>` <span class="reference-constraints">`[]` no extra fields</span> |
+| `options` | `Array<{ value: string, label: string, disabled?: boolean }>` <span class="reference-constraints">each object in the array accepts only the listed fields</span> |
 | `placeholder` | `string` |
 | `searchPlaceholder` | `string` |
 | `value` | `string` |

@@ -7,7 +7,7 @@ description: View로 화면을 선언하고 Component로 화면의 트리를 구
 
 ## 화면 선언하기
 
-아래 JSON은 View 정의 전체입니다. 빠른 시작에서 만든 렌더러의 `renderer.mount`에 `view`로 전달합니다.
+아래 JSON은 View 정의 전체입니다. 빠른 시작에서 만든 렌더러의 `renderer.mount`에 `source`로 전달합니다.
 
 
 ```json
@@ -35,7 +35,7 @@ description: View로 화면을 선언하고 Component로 화면의 트리를 구
 
 `hello`는 노드 ID이고 `shadcn.Button`은 정의 ID입니다. 여러 노드가 같은 정의를 서로 다른 입력으로 사용할 수 있습니다. Viewstem이 이름만 보고 Component를 만들어 주지는 않습니다. 앱에서 계약과 렌더링 구현을 등록해야 합니다.
 
-이 장의 예제는 선택 패키지인 shadcn UI 세트를 사용합니다. 빠른 시작에서 `button`을 등록한 것처럼 예제에서 사용하는 `button`, `badge`, `card` 등의 패밀리를 마운트 전에 등록하세요. JSON은 화면 구성을, 등록한 UI 세트는 실제 표현을 담당합니다.
+이 장의 예제는 선택 패키지인 shadcn UI 세트를 사용합니다. 빠른 시작처럼 마운트 전에 `@viewstem/ui`의 `ui` ResourceSet을 등록하세요. JSON은 화면 구성을, 등록한 UI 세트는 실제 표현을 담당합니다.
 
 ## 슬롯으로 노드 포함하기
 

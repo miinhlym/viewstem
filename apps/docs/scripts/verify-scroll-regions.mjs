@@ -7,6 +7,48 @@ await mkdir(out, {recursive:true});
 const browser = await chromium.launch({channel:'chrome'});
 const checks = [], failures = [];
 const viewport = '[data-slot="scroll-area-viewport"]';
+
+async function verifyStaticCodeKeyboardNavigation(page, prefix) {
+  const desktop = { width: 1440, height: 900 };
+  const filename = 'http-executor.mjs';
+  const label = `${prefix === '/ko' ? '코드' : 'Code'} · ${filename}`;
+  await page.setViewportSize(desktop);
+  await page.goto(origin + prefix + '/docs/core/http/');
+  const block = page.locator('.expressive-code').filter({
+    has: page.getByText(filename, { exact: true }),
+  });
+  const scrollViewport = block.locator(viewport);
+  const copy = block.getByRole('button');
+  await scrollViewport.waitFor();
+  assert.ok(await scrollViewport.evaluate(element => element.scrollWidth <= element.clientWidth + 1),
+    'The HTTP code example must fit at desktop width');
+
+  // The copy button follows the viewport in DOM order.
+  await copy.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(!await scrollViewport.evaluate(element => element.contains(document.activeElement)),
+    'Tab navigation must skip code that fits');
+
+  await page.setViewportSize({ ...desktop, width: 375 });
+  await block.getByRole('region', { name: label, exact: true }).waitFor();
+  assert.ok(await scrollViewport.evaluate(element => element.scrollWidth > element.clientWidth + 1),
+    'The same HTTP code example must overflow on mobile');
+  await copy.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await scrollViewport.evaluate(element => document.activeElement === element),
+    'Tab navigation must reach overflowing code');
+  const initialScrollLeft = await scrollViewport.evaluate(element => element.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(previous => document.activeElement?.scrollLeft > previous, initialScrollLeft);
+
+  await page.setViewportSize(desktop);
+  await block.getByRole('region', { name: label, exact: true }).waitFor({ state: 'detached' });
+  await copy.focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(!await scrollViewport.evaluate(element => element.contains(document.activeElement)),
+    'Tab navigation must skip the region again after it stops overflowing');
+}
+
 try {
  for (const locale of ['ko','en']) for (const width of [375,768,1440]) for (const theme of ['light','dark']) {
   const context=await browser.newContext({viewport:{width,height:900},colorScheme:theme});
@@ -44,6 +86,8 @@ try {
  const page=await context.newPage();
  for(const prefix of ['/ko','']) {
   const ko=prefix==='/ko';
+  await verifyStaticCodeKeyboardNavigation(page, prefix);
+  checks.push({prefix,staticCode:'Tab order, resize, and keyboard scroll passed'});
   await page.goto(origin+prefix+'/examples/first-view/');
   const edit=page.getByRole('textbox',{name:'view.json',exact:true});
   await edit.waitFor();await page.locator('[data-example-target] h2').waitFor();

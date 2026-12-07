@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.Resizable.PaneGroup`
 
@@ -65,7 +65,15 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | Events | JSON payload |
 | --- | --- |
 | `layoutChange` | `{ value: Array<number> }` <span class="reference-constraints">no extra fields</span> |
+
+<details>
+<summary>Common DOM events</summary>
+
+| Events | JSON payload |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Resizable.Pane`
 
@@ -122,7 +130,15 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | Events | JSON payload |
 | --- | --- |
 | `collapse`, `expand` | `{ value: null }` <span class="reference-constraints">no extra fields</span> |
+
+<details>
+<summary>Common DOM events</summary>
+
+| Events | JSON payload |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Resizable.Handle`
 
@@ -168,4 +184,12 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | Events | JSON payload |
 | --- | --- |
 | `draggingChange` | `{ value: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+<details>
+<summary>Common DOM events</summary>
+
+| Events | JSON payload |
+| --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>

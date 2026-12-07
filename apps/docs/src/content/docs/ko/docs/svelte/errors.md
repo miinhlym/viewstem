@@ -30,13 +30,13 @@ sidebar:
 
 `mount`, `attach`, `ViewstemView`는 렌더러의 `onError`를 먼저 호출하고 화면의 `onError`를 호출합니다. 여러 연결이 같은 View를 표시하더라도 같은 함수는 한 발생을 한 번 받습니다. 새 연결은 현재 활성 노드·Query 오류와 현재 적용의 URL 진단을 기존 관찰자와 같은 발생으로 받습니다. 같은 코드로 실패한 재시도도 새 실행의 진단으로 전달됩니다.
 
-각 콜백을 호출하기 전에 표시 연결과 View가 살아 있는지 확인합니다. 렌더러 관찰자가 연결을 해제하거나 `ViewstemView`를 제거하거나 View와 그 Runtime 중 하나를 폐기하면, 같은 진단의 화면 콜백은 건너뜁니다. 렌더러만 폐기하면 렌더러 관찰이 끝납니다. 직접 호스팅한 대여 View는 View와 Svelte 연결이 살아 있는 동안 화면 콜백에 계속 전달할 수 있습니다. 콜백의 예외와 Promise 거절은 격리합니다. 정상 취소는 진단을 만들지 않습니다.
+각 콜백을 호출하기 전에 렌더링 연결과 View가 여전히 유효한지 확인합니다. 렌더러 관찰자가 연결을 해제하거나 `ViewstemView`를 제거하거나 View와 그 Runtime 중 하나를 폐기하면, 같은 진단의 화면 콜백은 건너뜁니다. 렌더러만 폐기하면 렌더러 관찰이 끝납니다. 호스트가 기존 View를 직접 전달한 경우 View와 Svelte 연결이 유효한 동안 화면 콜백으로 진단을 계속 전달할 수 있습니다. 콜백의 예외와 Promise 거부는 다른 콜백에 영향을 주지 않습니다. 정상 취소는 진단을 만들지 않습니다.
 
 ## RenderFallback
 
 **타입** · `Snippet<[node: NodeSnapshot, error: PublicError | null]>`
 
-`RenderOptions`나 `ViewstemViewProps`로 폴백 snippet을 전달합니다. 관련 노드와 함께 정제된 렌더링 오류, 노드의 Core 오류, 오류 없는 자리표시자의 `null` 중 하나를 받습니다. 어댑터 경계가 실패하거나 노드에 주소가 없거나 어댑터 없이 표시되는 노드가 준비되지 않았을 때 호출합니다. 주소가 있는 코드형 어댑터는 자체 입력 준비 상태를 처리합니다. snippet을 생략하면 폴백 위치는 비어 있습니다.
+`RenderOptions`나 `ViewstemViewProps`로 폴백 snippet을 전달합니다. 관련 노드와 함께 정제된 렌더링 오류, 노드의 Core 오류, 자리표시자를 위한 `null` 중 하나를 받습니다. 어댑터 경계가 실패하거나 노드에 주소가 없거나 어댑터 없이 표시되는 노드가 준비되지 않았을 때 호출합니다. 주소가 있는 노드의 입력이 준비됐는지는 해당 Svelte 어댑터가 처리합니다. snippet을 생략하면 폴백 위치는 비어 있습니다.
 
 <a id="failure-and-recovery"></a>
 
@@ -51,7 +51,7 @@ sidebar:
 | 자동으로 표시를 해제하거나 종속 리소스를 정리하던 중 실패 | `onError`에 `dispose` 진단이 전달됩니다. 예를 들어 `ViewstemView`를 제거한 뒤에도 그 연결 자체의 정리 실패를 받을 수 있습니다. 앱이 직접 요청한 정리의 실패는 반환 Promise에서 확인합니다. |
 | 노드 입력을 평가하는 중 실패 | `onError`는 `node` 진단을 받습니다. 어댑터가 노드 오류 상태를 화면에 표시했다면 렌더는 완료됩니다. |
 | 실행 가능한 최초 Query 실패 | 완료 보고의 `queryErrors`에 기록됩니다. |
-| Svelte 구현 누락 또는 어댑터 렌더 실패 | 표시 연결의 `render` 진단에 각각 `REFERENCE_NOT_FOUND` 또는 `INTERNAL_ERROR`를 보고합니다. 살아 있는 연결은 폴백을 표시하고 새 투영에서 다시 시도할 수 있습니다. |
+| Svelte 구현 누락 또는 어댑터 렌더링 실패 | 해당 연결의 `render` 진단에 각각 `REFERENCE_NOT_FOUND` 또는 `INTERNAL_ERROR`를 보고합니다. 연결이 유효하면 폴백을 표시하고 Core가 새 렌더링 데이터를 전달할 때 다시 시도할 수 있습니다. |
 | 어댑터 `emit()` 실패 | 호출 Promise가 거절됩니다. Core가 처리한 이벤트의 Action 오류는 `action` 진단에도 전달됩니다. 어댑터의 입력 미준비(`INPUT_NOT_READY`)와 오래된 연결(`CANCELLED`)은 `emit()`의 거절로 처리합니다. |
 | 직접 호출한 `view.invokeAction()` 또는 View 변경 실패 | 해당 호출의 Promise가 거절됩니다. |
 | 정리 또는 새 적용으로 완료 대기 취소 | 대기 Promise가 `CANCELLED`로 거절됩니다. |

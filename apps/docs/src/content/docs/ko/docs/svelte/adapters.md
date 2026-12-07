@@ -1,6 +1,6 @@
 ---
 title: Component 어댑터
-description: 어댑터 props, 코드형 Component 등록, 슬롯, 준비 상태, 이벤트 전달을 설명합니다.
+description: 어댑터 props, 호스트 코드로 구현한 Component 등록, 슬롯, 준비 상태, 이벤트 전달을 설명합니다.
 sidebar:
   order: 3
 ---
@@ -11,7 +11,7 @@ sidebar:
 
 **타입** · `Component<ComponentAdapterProps<Contract>>`. 계약 타입 인자는 생략할 수 있습니다.
 
-어댑터는 코드형 Component 인스턴스 하나를 렌더링하는 Svelte 컴포넌트입니다. `$props()`의 타입으로 `ComponentAdapterProps`를 사용하세요. 요소, 배치, 접근성, 입력 상호작용과 IME 처리는 호스트 어댑터가 담당합니다. 렌더러는 노드를 전달하고 Core가 결정한 슬롯 콘텐츠 순서를 보존합니다.
+어댑터는 호스트 코드로 구현한 Component 인스턴스 하나를 렌더링하는 Svelte 컴포넌트입니다. `$props()`의 타입으로 `ComponentAdapterProps`를 사용하세요. 요소, 배치, 접근성, 입력 상호작용과 IME 처리는 호스트 어댑터가 담당합니다. 렌더러는 노드를 전달하고 Core가 결정한 슬롯 콘텐츠 순서를 보존합니다.
 
 특정 계약을 사용하는 어댑터는 `as const satisfies ComponentContract`로 계약을 선언하고 `ComponentAdapterProps<typeof contract>`를 사용하세요. `svelteComponent(contract, Adapter)`에도 같은 계약을 전달하면 등록된 입력 계약을 어댑터가 받을 수 있는지 TypeScript가 검사합니다. 여러 계약에서 쓰는 공통 어댑터는 타입 인자 없이 `ComponentAdapterProps`를 사용할 수 있습니다. [혼합 카운터 예제](../guides/mount-in-svelte/#mix-default-ui)
 
@@ -33,7 +33,7 @@ Prop은 읽기 전용입니다. 쓰기는 명시적으로 전달받은 State 핸
 
 계약을 지정한 어댑터의 `ready` 분기에서는 필수 `Value`가 존재합니다. 선택 값은 생략될 수 있습니다. `pending`이면 첫 표시에는 값이 없을 수 있고, 이미 표시한 인스턴스에는 이전 값이 남을 수 있습니다. 준비 여부는 `node.status`로 확인하세요. State·Query 포트는 핸들을 전달하며 State 핸들의 `read()`는 `undefined`를 반환할 수 있습니다. 리터럴 스키마에서 타입을 추론합니다. Registry에서 해석하는 `typeRef` 값은 `unknown`이며 실행 시 검증합니다.
 
-화면에 있는 코드형 노드는 주소와 세대가 같으면 준비 상태가 바뀌어도 Svelte 어댑터 인스턴스를 유지합니다. 키가 있는 반복에서는 순서를 바꿔도 Svelte 상태가 유지됩니다. 노드를 제거했다가 다시 만들면 새 수명이 시작됩니다. 선언형 부모의 입력이 준비되지 않아 Core가 자식 노드를 렌더링 스냅샷에서 일시적으로 생략하면 자식의 Svelte 인스턴스가 분리됩니다. 이때도 자식의 내부 State는 Core에서 유지할 수 있습니다.
+Svelte 어댑터로 렌더링하는 노드는 주소와 세대가 같으면 준비 상태가 바뀌어도 같은 어댑터 인스턴스를 유지합니다. 키가 있는 반복에서는 순서를 바꿔도 Svelte 상태가 유지됩니다. 노드를 제거했다가 다시 만들면 새 수명이 시작됩니다. 선언형 부모의 입력이 준비되지 않아 Core가 자식 노드를 렌더링 스냅샷에서 일시적으로 생략하면 자식의 Svelte 인스턴스가 분리됩니다. 이때도 자식의 내부 State는 Core에서 유지할 수 있습니다.
 
 ### emit
 

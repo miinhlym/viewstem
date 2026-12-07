@@ -24,8 +24,8 @@ Runtime을 만들거나 기존 Runtime을 주입할 수 있습니다. 두 방식
 
 | 필드 | 방식 | 의미 |
 | --- | --- | --- |
-| `runtime?: Runtime` | 주입 | 기존 Runtime을 빌려 그 Registry를 사용합니다. Runtime의 소유자는 호스트입니다. |
-| `connectors?: readonly ComponentConnector[]` | 공통 | 기본 DOM·Svelte 연결자와 함께 사용할 브라우저 연결자를 추가합니다. |
+| `runtime?: Runtime` | 주입 | 기존 Runtime과 그 Registry를 사용합니다. Runtime은 호스트가 관리합니다. |
+| `connectors?: readonly ComponentConnector[]` | 공통 | 기본 DOM·Svelte 렌더링 구현과 함께 사용할 `ComponentConnector`를 추가합니다. |
 | `registry?: Registry` | 생성 | 기존 Core Registry를 사용합니다. 기본값은 `functions`로 설정한 새 Registry입니다. |
 | `stateStore?: StateStore` | 생성 | 호스트 소유 StateStore를 사용합니다. 기본값은 새 Runtime이 소유하는 Store입니다. |
 | `requestExecutor?: RequestExecutor` | 생성 | Query의 HTTP 요청 계획을 주어진 콜백과 중단 신호로 실행합니다. 기본값은 Core의 HTTP 실행기입니다. |
@@ -36,7 +36,7 @@ Runtime을 만들거나 기존 Runtime을 주입할 수 있습니다. 두 방식
 | `clock?: TimerClock` | 생성 | Query 타임아웃과 폴링에 쓰는 시계와 타이머를 공급합니다. 기본값은 Core 내장 타이머입니다. |
 | `onError?: RendererErrorListener` | 공통 | 이 렌더러의 연결에서 발생한 진단을 관찰합니다. |
 
-Runtime 필드에는 [Core 타입](/ko/docs/core/types/)을 사용합니다. `onError`는 [진단](../errors/#rendererdiagnostic)을 참고하세요.
+사용자 정의 `ComponentConnector`는 [DOM 연결자 계약](../../dom/#componentconnector)을 따릅니다. Runtime 필드에는 [Core 타입](/ko/docs/core/types/)을 사용합니다. `onError`는 [진단](../errors/#rendererdiagnostic)을 참고하세요.
 
 ## Renderer
 
@@ -50,7 +50,7 @@ Runtime 필드에는 [Core 타입](/ko/docs/core/types/)을 사용합니다. `on
 
 ### mount와 attach
 
-`renderer.mount({ target, source, inputs?, url?, onError? })`는 화면 핸들을 동기 반환합니다. `screen.ready`로 View를 얻습니다. `renderer.attach(view, target, options?)`는 기존 View를 빌립니다. [화면과 연결 수명](../mounted-view/)을 참고하세요.
+`renderer.mount({ target, source, inputs?, url?, onError? })`는 `MountedView`를 즉시 반환합니다. `screen.ready`로 View를 얻습니다. `renderer.attach(view, target, options?)`는 기존 View를 연결하고 `RenderAttachment`를 반환합니다. [MountedView와 RenderAttachment](../mounted-view/)를 참고하세요.
 
 ### dispose
 

@@ -34,7 +34,7 @@ This View accepts a required string named `title` and displays it in a badge.
 ```
 
 
-Mount it with `inputs: { title: "Projects" }` alongside `view`. The badge displays **Projects**. `schema` validates the value, and `required` makes the input mandatory. An optional Value port can declare `default` for an omitted input.
+Mount it with `inputs: { title: "Projects" }` alongside `source`. The badge displays **Projects**. `schema` validates the value, and `required` makes the input mandatory. An optional Value port can declare `default` for an omitted input.
 
 ## Read a value with @path
 

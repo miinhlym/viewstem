@@ -37,7 +37,7 @@ reaction은 같은 변경 확정 과정에 포함됩니다. 호출자가 같은 
 
 | 메서드 | 계약 |
 |---|---|
-| `registerState<T>(name, { schema, initial? })` | `StateHandle<T>`를 만듭니다. 이름 중복은 거절합니다. 호스트 선언은 인라인 `schema`와 선택적 네이티브 `initial`만 받으며 typeRef·Derived·표현식 평가는 지원하지 않습니다. |
+| `registerState<T>(name, { schema, initial? })` | `StateHandle<T>`를 만듭니다. 이름 중복은 거절합니다. 호스트 선언은 인라인 `schema`와 선택적 네이티브 `initial`만 받으며 `typeRef`, Derived, 표현식 평가는 지원하지 않습니다. |
 | `replaceState<T>(name, declaration)` | 존재하는 셀을 교체합니다. 새 generation을 발급하고 이전 핸들을 무효화합니다. |
 | `getState(name)` | 기존 `StateHandle<unknown>`을 반환하고 없으면 `REFERENCE_NOT_FOUND`입니다. |
 | `removeState(name)` | 셀과 영향을 받는 reaction을 제거합니다. |

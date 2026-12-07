@@ -10,7 +10,8 @@ const schemas = new Map(resourceKinds.map(kind => [kind, ajv.compile(resourceSch
 const browser = await chromium.launch({ channel: process.env.DEMO_BROWSER_CHANNEL });
 
 async function verifySchemaPages(page, prefix) {
-  await page.goto(origin + prefix + '/docs/dsl/');
+  const indexUrl = origin + prefix + '/docs/dsl/';
+  await page.goto(indexUrl);
   const links = await page.locator('a[href$="-json-schema"]').evaluateAll(items => items.map(link => link.href));
   assert.equal(links.length, resourceKinds.length);
   for (const [index, kind] of resourceKinds.entries()) {
@@ -28,6 +29,24 @@ async function verifySchemaPages(page, prefix) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
     await details.locator('summary').press('Enter');
     await code.waitFor({ state: 'hidden' });
+  }
+
+  for (const kind of resourceKinds) {
+    await page.goto(indexUrl);
+    const schemaTable = page.getByRole('table').filter({ has: page.locator('a[href$="-json-schema"]') });
+    const row = schemaTable.getByRole('row').filter({ has: page.getByRole('cell', { name: kind, exact: true }) });
+    const example = row.locator('td:last-child a');
+    const expectedUrl = await example.evaluate(link => link.href);
+    await example.click();
+    await page.waitForURL(expectedUrl);
+    const anchor = decodeURIComponent(new URL(page.url()).hash.slice(1));
+    assert.ok(anchor, `${kind} example link needs a section anchor`);
+    const caption = await page.locator(`[id="${anchor}"]`).evaluate(target => {
+      const blocks = [...target.closest('.sl-markdown-content').querySelectorAll('.expressive-code')];
+      const example = blocks.find(block => target.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return example?.querySelector('figcaption')?.textContent?.trim();
+    });
+    assert.equal(caption, `${kind.toLowerCase()}-resource.json`, `${prefix || '/en'} ${kind} example link`);
   }
 }
 
@@ -655,7 +674,7 @@ async function verify(locale) {
     await alertDialog.click();
     await page.waitForURL(`${origin}${prefix}/docs/ui/components/alert-dialog/`);
     assert.deepEqual(errors, []);
-    return { locale, resourceSchemas: resourceKinds.length, lessonPages: lessons.length, lessonSolutions: lessons.length,
+    return { locale, resourceSchemas: resourceKinds.length, resourceExamples: resourceKinds.length, lessonPages: lessons.length, lessonSolutions: lessons.length,
       playground: 'run, invalid definition, retained preview and rerun', componentLinks: ['breadcrumb', 'navigation-menu'] };
   } finally { await context.close(); }
 }

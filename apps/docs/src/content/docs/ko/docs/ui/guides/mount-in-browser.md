@@ -54,4 +54,4 @@ export async function shutdown() {
 
 대상이 문서에 연결된 뒤 `mount()`를 호출하고, 화면이 닫힐 때는 `screen.unmount()`를 기다립니다. 렌더링된 DOM 하위 트리는 Viewstem이 관리합니다. 앱을 종료할 때 예제의 `shutdown()`을 호출하면 렌더러의 연결과 앱이 생성한 Runtime을 정리합니다.
 
-기존 View를 표시하려면 [대여 연결](../../api/#attach)을 사용하세요. 연결 오류는 [브라우저 UI API](../../api/)에서, 지원하는 JSON은 [컴포넌트 카탈로그](../../components/)에서 확인하세요.
+기존 View를 표시하려면 [`renderer.attach()`](../../api/#attach)를 사용하세요. 연결 오류는 [브라우저 UI API](../../api/)에서, 지원하는 JSON은 [컴포넌트 카탈로그](../../components/)에서 확인하세요.

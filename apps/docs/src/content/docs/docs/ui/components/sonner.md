@@ -11,7 +11,7 @@ sidebar:
 
 ## JSON reference
 
-Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs use renderer defaults.
+Inputs, slots, and events come from `@viewstem/ui/support.json`. Supply every input marked Required. Omitted optional inputs use renderer defaults.
 
 ### `shadcn.Sonner`
 
@@ -63,9 +63,14 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 
 **Events**
 
+<details>
+<summary>Common DOM events</summary>
+
 | Events | JSON payload |
 | --- | --- |
 | `beforeInput`, `blur`, `change`, `click`, `error`, `focus`, `focusIn`, `focusOut`, `input`, `keyDown`, `keyUp`, `load`, `mouseEnter`, `mouseLeave`, `reset`, `scroll`, `select`, `submit` | `{ type?: string, value?: string, checked?: boolean, key?: string, code?: string, button?: number, buttons?: number, altKey?: boolean, ctrlKey?: boolean, metaKey?: boolean, shiftKey?: boolean }` <span class="reference-constraints">no extra fields</span> |
+
+</details>
 
 ### `shadcn.Notifications`
 
@@ -74,7 +79,7 @@ Inputs, slots, and events come from `@viewstem/ui/support.json`. Omitted inputs 
 | `closeButton` | `boolean` |
 | `closeButtonAriaLabel` | `string` |
 | `containerAriaLabel` | `string` |
-| `notifications` | `Array<{ id: string, title: string, description?: string, kind?: "default" \| "success" \| "info" \| "warning" \| "error", duration?: number }>` <span class="reference-constraints">`[]` no extra fields · `[].duration` minimum 0</span> |
+| `notifications` | `Array<{ id: string, title: string, description?: string, kind?: "default" \| "success" \| "info" \| "warning" \| "error", duration?: number }>` <span class="reference-constraints">each object in the array accepts only the listed fields · `[].duration` minimum 0</span> |
 | `position` | `"top-left" \| "top-center" \| "top-right" \| "bottom-left" \| "bottom-center" \| "bottom-right"` |
 
 **Events**

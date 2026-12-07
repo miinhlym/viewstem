@@ -24,6 +24,10 @@ sidebar:
 
 각 JSON은 독립 등록용입니다. `shadcn.Badge`를 제공하는 `ui` 리소스 셋을 먼저 등록하세요. View는 실행 대상이고 Component는 다른 노드에서 `componentRef`로 참조합니다.
 
+<a id="view-json-example"></a>
+
+### View JSON 예제
+
 ```json title="view-resource.json"
 {
   "kind": "View",
@@ -41,6 +45,10 @@ sidebar:
 ```
 
 
+<a id="component-json-example"></a>
+
+### Component JSON 예제
+
 ```json title="component-resource.json"
 {
   "kind": "Component",
@@ -57,7 +65,9 @@ sidebar:
 }
 ```
 
-## ViewSpec and ComponentSpec
+<a id="viewspec-and-componentspec"></a>
+
+## ViewSpec과 ComponentSpec
 
 | 필드 | 계약 |
 | --- | --- |
@@ -70,7 +80,7 @@ sidebar:
 | `slots` | Component 전용. 공개 슬롯 이름을 `{ "required": true }` 또는 선택적 계약(`{}` 또는 `{ "required": false }`)에 연결합니다. |
 | `events` | Component 전용. 공개 이벤트 이름별 payload 타입 계약 맵입니다. |
 
-코드형 Component는 `ComponentContract`를 등록합니다. Component 리소스 본문인 `ComponentPublicContract`에는 `ports`, `slots`, `events`만 두고 렌더러가 구현을 제공합니다. 선언형 Component는 `render` 트리를 소유하며 같은 공개 필드를 노출할 수 있습니다. [Registry](/ko/docs/core/registry/)와 [State와 포트](/ko/docs/dsl/state-and-ports/)를 참고하세요.
+호스트 코드로 구현하는 Component에는 `ComponentContract`를 등록합니다. Component 리소스 본문인 `ComponentPublicContract`에는 `ports`, `slots`, `events`만 두고 렌더러가 구현을 제공합니다. 선언형 Component는 `render` 트리를 소유하며 같은 공개 필드를 노출할 수 있습니다. [Registry](/ko/docs/core/registry/)와 [State와 포트](/ko/docs/dsl/state-and-ports/)를 참고하세요.
 
 ## ComponentNode
 
@@ -78,7 +88,7 @@ sidebar:
 | --- | --- |
 | `id` | 비어 있지 않은 필수 문자열. 작성 View나 Component 범위의 모든 노드 선언에서 유일해야 하며, 중첩 슬롯 내용도 포함합니다. |
 | `componentRef` / `component` | 등록된 Component ID 또는 인라인 ComponentSpec 중 하나. |
-| `inputs` | 대상이 선언한 포트에 전달할 선택적 표현식 맵. 기본값은 빈 객체입니다. |
+| `inputs` | 대상의 포트에 전달할 선택적 이름별 표현식 맵 또는 입력 객체 전체를 반환하는 단일 `@path`나 `@call`입니다. 기본값은 빈 객체입니다. State와 Query 포트는 이름별 직접 경로로 연결합니다. [입력 표현식](../values/#inputexpressions)을 참고하세요. |
 | `slots` | 대상 슬롯 이름에 노드 배열이나 슬롯 전달 경로를 연결하는 선택적 맵. |
 | `on` | 대상 이벤트 이름에 [Action 호출](/ko/docs/dsl/actions/#actioncall) 또는 emit을 연결하는 선택적 맵. |
 | `when` | 선택적 엄격한 불리언 표현식. 기본값은 true입니다. |
@@ -92,7 +102,7 @@ sidebar:
 
 ### 조건과 키 기반 반복
 
-`repeat`에는 배열 표현식 `items`, 비어 있지 않은 별칭 `as`, 문자열 또는 유한 숫자 표현식 `key`가 모두 필요합니다. 런타임은 items를 평가하고, 각 항목을 `/repeat/<별칭>`에 연결한 뒤 모든 키를 검증하고, 항목별 `when`을 평가합니다. 키는 반복 선언과 이를 둘러싼 항목의 범위에서 유일합니다. 문자열 `"1"`과 숫자 `1`은 다른 키입니다. 중첩 반복은 바깥 별칭을 읽을 수 있으며 현재 활성 범위와 다른 별칭을 사용해야 합니다.
+`repeat`에는 배열 표현식 `items`, 비어 있지 않은 별칭 `as`, 문자열 또는 유한 숫자 표현식 `key`가 모두 필요합니다. 런타임은 `items`를 평가하고, 각 항목을 `/repeat/<alias>`에 연결한 뒤 모든 키를 검증하고, 항목별 `when`을 평가합니다. `<alias>`에는 `as`로 선언한 별칭을 넣습니다. 키는 반복 선언과 이를 둘러싼 항목의 범위에서 유일합니다. 문자열 `"1"`과 숫자 `1`은 다른 키입니다. 중첩 반복은 바깥 별칭을 읽을 수 있으며 현재 활성 범위와 다른 별칭을 사용해야 합니다.
 
 `when`이 false이면 노드와 소유 인스턴스의 수명이 끝납니다. 런타임은 해당 입력 평가와 내부 Query를 건너뛰고, 등록 시에는 정의의 정적 구조를 검사합니다. 반복되는 슬롯 전체의 평가를 제어하려면 상위 노드에 조건을 둡니다.
 

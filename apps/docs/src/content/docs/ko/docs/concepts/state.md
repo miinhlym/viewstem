@@ -38,10 +38,11 @@ description: View에 값을 보관하고 명시적인 쓰기로 변경합니다.
 
 ## 값 변경하기
 
-이 View를 `mounted`로 마운트한 뒤 앱 코드는 State 핸들로 값을 변경할 수 있습니다.
+이 View를 `screen`으로 마운트한 뒤 View를 얻어 State 핸들로 값을 변경할 수 있습니다.
 
 
 ```js
+const view = await screen.ready;
 view.getState('title').write('Saved');
 ```
 

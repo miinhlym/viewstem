@@ -21,6 +21,14 @@ type JsonValue = null | boolean | number | string
 
 | 공개 이름 | 상세 레퍼런스 |
 |---|---|
+| <a id="resourceset"></a>`ResourceSet` | [registry](/ko/docs/core/registry/#resource-sets) |
+| <a id="defineresourceset"></a>`defineResourceSet` | [registry](/ko/docs/core/registry/#resource-sets) |
+| <a id="definecodeaction"></a>`defineCodeAction` | [registry](/ko/docs/core/registry/#code-actions) |
+| <a id="componentbinding"></a>`ComponentBinding` | [registry](/ko/docs/core/registry/#resource-sets) |
+| <a id="codeactionentry"></a>`CodeActionEntry` | [registry](/ko/docs/core/registry/#code-actions) |
+| <a id="codeactioncontract"></a>`CodeActionContract` | [registry](/ko/docs/core/registry/#code-actions) |
+| <a id="implementedcodeaction"></a>`ImplementedCodeAction` | [registry](/ko/docs/core/registry/#code-actions) |
+| <a id="replaceresourceinput"></a>`ReplaceResourceInput` | [registry](/ko/docs/core/registry/#등록-메서드) |
 | <a id="awaitable"></a>`Awaitable` | [types](#공유-값-타입) |
 | <a id="jsonvalue"></a>`JsonValue` | [types](#공유-값-타입) |
 | <a id="schema"></a>`Schema` | [types](/ko/docs/dsl/types/) |

@@ -11,6 +11,6 @@ sidebar:
 
 ## RenderAttachment
 
-`renderer.attach(view, target, options?)`는 View를 빌립니다. `whenRendered()`, `whenSettled(application)`, `detach()`를 제공하며 대상 재사용 전에 `detach()`를 기다립니다. View의 수명은 소유자가 관리합니다.
+`renderer.attach(view, target, options?)`는 기존 View를 렌더링 대상에 연결하고 `RenderAttachment`를 반환합니다. 이 핸들은 `whenRendered()`, `whenSettled(application)`, `detach()`를 제공합니다. 대상을 재사용하기 전에 `detach()`가 끝날 때까지 기다리세요. View의 수명은 소유자가 관리합니다.
 
 `view.initial`은 최초 적용이며 `updateDefinition`, `setInputs`, `replace`는 이후 적용 핸들을 반환합니다. `view.whenSettled(application)`은 렌더링을 기다리지 않고 Query 보고를 기다립니다. 두 완료 방식 모두 브라우저 paint를 기다리지 않습니다.

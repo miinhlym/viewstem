@@ -67,6 +67,11 @@ export async function shutdown() {
 | `renderer.dispose()` | Releases the renderer's connections. Dispose the app-owned Runtime separately. |
 | `DomComponent.mount(context)` | Inserts component-owned DOM before `context.anchor` in `context.parent` and returns a `MountedComponent`. |
 
+
+<a id="componentconnector"></a>
+
+Import `ComponentConnector` as a type from `@viewstem/dom` for custom connectors. Each connector has a unique `id`, `accepts(implementation)` to check a binding, and `mount(implementation, context)` to return a `MountedComponent`. The optional `renderUnready` allows it to render nodes that are not ready.
+
 A mounted component implements `update(node, signal)`, `setPending(pending)` and `dispose()`. Observe the supplied abort signals for work that may outlive a mount or update. Call `context.provideSlot(name, host, before?)` to register a named child host, and call the returned cleanup when withdrawing that registration. The renderer places and disposes registered Viewstem children.
 
 For asynchronous DOM updates, implement `whenRendered(signal)`. The renderer waits for the connector and the children in the slots it supplies. Follow the [shared runtime and rendering contract](../guides/runtime-and-rendering/) for ownership, readiness and failures. For ready-made components, see [@viewstem/ui](../ui/).

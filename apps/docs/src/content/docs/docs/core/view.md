@@ -28,7 +28,7 @@ A declaration node's `id`, its runtime `address`, an owner's `instanceId` and it
 
 Compatible retained nodes keep State and lifetimes. Removing nodes, changing their identity or making `when` false ends the corresponding lifetime. Changing a retained cell between State and Derived is rejected. The existing lifetime's resource snapshot remains in effect; use replacement to inject updated registered definitions.
 
-In the current implementation, a retained Query use also retains `refresh` and `intervalMs` settings omitted from `updateDefinition`. Omission does not restore their defaults. Set `refresh` explicitly; use `replace` when you need a new Query lifetime with fresh defaults. See [Query settings](../../dsl/queries/).
+In the current implementation, a retained Query use retains its `refresh` and `intervalMs` settings when both the Query use and inherited `queryDefaults` omit them. An inherited default, if present, takes effect. Set `refresh` explicitly; use `replace` when you need a new Query lifetime with fresh defaults. See [Query settings](../../dsl/queries/).
 
 Use `setInputs(inputs, { signal }?)` to replace the full input map while keeping the current definition and resource configuration.
 

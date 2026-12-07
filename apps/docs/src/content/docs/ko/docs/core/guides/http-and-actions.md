@@ -58,7 +58,7 @@ console.log(await view.invokeAction({ actionRef: 'label', inputs: { name: 'Views
 await runtime.dispose();
 ```
 
-Query는 응답 본문을 `Project`로 변환합니다. 코드 Action은 준비된 입력을 받아 스키마로 검증되는 문자열을 반환합니다. Action 엔트리는 선언한 계약과 호스트 함수를 결합합니다. 투영 전용 Component는 View 준비에 필요한 바인딩을 제공합니다.
+Query는 응답 본문을 `Project`로 변환합니다. 코드 Action은 준비된 입력을 받아 스키마로 검증되는 문자열을 반환합니다. Action 등록 항목은 선언한 계약과 호스트 함수를 결합합니다. 예제의 Component에는 렌더러 없이 View를 준비하고 스냅샷을 읽는 데 필요한 바인딩만 등록합니다.
 
 ## 실제 전송 연결하기
 

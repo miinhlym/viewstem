@@ -38,10 +38,11 @@ This complete View starts with a title of **Draft**.
 
 ## Change the value
 
-After mounting this View as `mounted`, the host can write through its State handle:
+After mounting this View as `screen`, await its View and write through the State handle:
 
 
 ```js
+const view = await screen.ready;
 view.getState('title').write('Saved');
 ```
 

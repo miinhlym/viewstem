@@ -13,8 +13,8 @@ Choose a resource to see its complete, downloadable JSON Schema or a minimal run
 
 | Resource | Complete schema | Minimal example |
 | --- | --- | --- |
-| View | [JSON Schema](/docs/dsl/view-and-component/#view-json-schema) | [Open example](/docs/dsl/view-and-component/#standalone-resource-example) |
-| Component | [JSON Schema](/docs/dsl/view-and-component/#component-json-schema) | [Open example](/docs/dsl/view-and-component/#standalone-resource-example) |
+| View | [JSON Schema](/docs/dsl/view-and-component/#view-json-schema) | [Open example](/docs/dsl/view-and-component/#view-json-example) |
+| Component | [JSON Schema](/docs/dsl/view-and-component/#component-json-schema) | [Open example](/docs/dsl/view-and-component/#component-json-example) |
 | Variable | [JSON Schema](/docs/dsl/state-and-ports/#variable-json-schema) | [Open example](/docs/dsl/state-and-ports/#standalone-resource-example) |
 | Query | [JSON Schema](/docs/dsl/queries/#query-json-schema) | [Open example](/docs/dsl/queries/#standalone-resource-example) |
 | Datasource | [JSON Schema](/docs/dsl/datasources/#datasource-json-schema) | [Open example](/docs/dsl/datasources/#standalone-resource-example) |
