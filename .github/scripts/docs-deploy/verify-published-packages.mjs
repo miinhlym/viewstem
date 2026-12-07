@@ -13,7 +13,7 @@ const registries = {
   npm: {
     origin: 'https://registry.npmjs.org',
     name: /^(?:@[a-z\d][a-z\d._-]*\/)?[a-z\d][a-z\d._-]*$/,
-    path: name => '/' + name.replace('/', '%2f'),
+    path: name => '/' + encodeURIComponent(name),
     archive: (metadata, version) => metadata.versions?.[version]?.dist?.tarball,
   },
   'pub.dev': {
