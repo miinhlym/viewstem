@@ -1213,7 +1213,7 @@ nodeTest('limited reads distinguish one-shot clock errors from stream errors', a
 
 for (const code of ['TIMEOUT', 'CANCELLED']) {
   nodeTest(`${code} releases a pending Fetch reader even when cancel cannot end the read`, { timeout: 3000 }, async () => {
-    for (const mode of ['throw', 'reject', 'pending']) {
+    for (const block of [false, true]) for (const mode of ['normal', 'throw', 'reject', 'pending']) {
       const clock = new Clock(), caller = new AbortController(), started = deferred();
       const body = new ReadableStream({ pull() { started.resolve(); } }, { highWaterMark: 0 });
       const response = new Response(body, { headers: { 'content-type': 'text/plain' } });
@@ -1221,17 +1221,22 @@ for (const code of ['TIMEOUT', 'CANCELLED']) {
       let cancels = 0, releases = 0;
       body.getReader = () => {
         const reader = acquire();
+        const cancel = reader.cancel.bind(reader);
         const release = reader.releaseLock.bind(reader);
         reader.releaseLock = () => { releases++; release(); };
         reader.cancel = () => {
           cancels++;
+          if (mode === 'normal') return cancel();
           if (mode === 'throw') throw Error('private');
           return mode === 'reject' ? Promise.reject(Error('private')) : new Promise(() => {});
         };
         return reader;
       };
       const execute = createHttpProbe({ clock, requestTimeoutMs: 10, maxResponseBodyBytes: 1,
-        transport: () => response });
+        transport: (_, { signal }) => {
+          if (block) signal.addEventListener('abort', event => event.stopImmediatePropagation());
+          return response;
+        } });
       const result = execute(bodyPlan(), { signal: caller.signal });
       await started.promise;
       assert.equal(body.locked, true);
@@ -1245,3 +1250,34 @@ for (const code of ['TIMEOUT', 'CANCELLED']) {
     }
   });
 }
+
+nodeTest('abort releases only the active data reader and ignores late chunks', { timeout: 3000 }, async () => {
+  const caller = new AbortController(), started = deferred(), late = deferred();
+  const calls = [];
+  const execute = createHttpProbe({ authorize: () => true, maxResponseBodyBytes: 8,
+    transport(url, { signal }) {
+      signal.addEventListener('abort', event => event.stopImmediatePropagation());
+      const path = url.pathname;
+      let first = true;
+      const reader = {
+        read() {
+          calls.push('read ' + path);
+          if (path === '/data') { started.resolve(); return late.promise; }
+          if (!first) return { done: true };
+          first = false;
+          return { done: false, value: bytes('abc') };
+        },
+        cancel() { calls.push('cancel ' + path); },
+        releaseLock() { calls.push('release ' + path); },
+      };
+      return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), body: { getReader: () => reader } };
+    } });
+  const result = execute(bodyPlan(true), { signal: caller.signal });
+  await started.promise;
+  caller.abort();
+  await assert.rejects(result, { code: 'CANCELLED' });
+  assert.deepEqual(calls, ['read /login', 'read /login', 'release /login', 'read /data', 'cancel /data', 'release /data']);
+  late.resolve({ done: false, value: bytes('late') });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 6);
+});

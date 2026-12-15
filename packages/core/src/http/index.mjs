@@ -115,64 +115,6 @@ const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
 const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
 const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
 
-async function readLimitedBody(response, limit, json, signal, check, stop) {
-  let reader;
-  let finished = false;
-  function cleanup() {
-    if (!reader) return;
-    // A failed cancel can leave read() pending. Release on abort without waiting
-    // for finally, and drop ownership before invoking transport callbacks.
-    const active = reader;
-    reader = undefined;
-    signal.removeEventListener('abort', cleanup);
-    if (!finished) cancelBody(active);
-    try { active.releaseLock(); }
-    catch { /* Preserve the execution result. */ }
-  }
-  try {
-    const body = response.body;
-    if (response.bodyUsed) throw failure('HTTP_ERROR');
-    if (body === null) {
-      if (json) throw failure('HTTP_ERROR');
-      return '';
-    }
-    reader = body.getReader();
-    signal.addEventListener('abort', cleanup, { once: true });
-    const decoder = new TextDecoder();
-    let remaining = limit;
-    let text = '';
-    for (;;) {
-      check();
-      const { done, value } = await reader.read();
-      check();
-      if (done) break;
-      if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
-      const size = arrayByteLength.call(value);
-      if (size > remaining) {
-        stop('LIMIT_EXCEEDED');
-        check();
-      }
-      remaining -= size;
-      text += decoder.decode(value, { stream: true });
-    }
-    finished = true;
-    text += decoder.decode();
-    check();
-    if (!json) return text;
-    const result = JSON.parse(text);
-    jsonValue(result);
-    check();
-    return result;
-  } catch {
-    check();
-    // Record the failure before a transport's cancel hook can re-enter the executor.
-    stop('HTTP_ERROR');
-    throw failure('HTTP_ERROR');
-  } finally {
-    cleanup();
-  }
-}
-
 export function createHttpExecutor({
   transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
   caller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
@@ -187,6 +129,7 @@ export function createHttpExecutor({
     const controller = new AbortController();
     let timer;
     let terminal;
+    let cleanupBody;
     let deadline;
     let closed = false;
     let rejectStopped;
@@ -194,6 +137,8 @@ export function createHttpExecutor({
     function stop(code) {
       if (terminal) return;
       terminal = code;
+      // A transport may stop propagation of the shared abort event.
+      cleanupBody?.();
       controller.abort();
       rejectStopped(failure(code));
     }
@@ -222,6 +167,64 @@ export function createHttpExecutor({
       prepareHeaders(value); // Validate each declaration before evaluating/merging the next one.
       return value; // Keep null entries so they still remove inherited headers during merging.
     }
+    async function readLimitedBody(response, json) {
+      let reader;
+      let finished = false;
+      function cleanup() {
+        if (!reader) return;
+        // A failed cancel can leave read() pending. Release on abort without waiting
+        // for finally, and drop ownership before invoking transport callbacks.
+        const active = reader;
+        reader = undefined;
+        cleanupBody = undefined;
+        if (!finished) cancelBody(active);
+        try { active.releaseLock(); }
+        catch { /* Preserve the execution result. */ }
+      }
+      try {
+        const body = response.body;
+        if (response.bodyUsed) throw failure('HTTP_ERROR');
+        if (body === null) {
+          if (json) throw failure('HTTP_ERROR');
+          return '';
+        }
+        reader = body.getReader();
+        cleanupBody = cleanup;
+        const decoder = new TextDecoder();
+        let remaining = maxResponseBodyBytes;
+        let text = '';
+        for (;;) {
+          check();
+          const { done, value } = await reader.read();
+          check();
+          if (done) break;
+          if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
+          const size = arrayByteLength.call(value);
+          if (size > remaining) {
+            stop('LIMIT_EXCEEDED');
+            check();
+          }
+          remaining -= size;
+          text += decoder.decode(value, { stream: true });
+        }
+        finished = true;
+        text += decoder.decode();
+        check();
+        if (!json) return text;
+        const result = JSON.parse(text);
+        jsonValue(result);
+        check();
+        return result;
+      } catch {
+        check();
+        // Record the failure before a transport's cancel hook can re-enter the executor.
+        stop('HTTP_ERROR');
+        throw failure('HTTP_ERROR');
+      } finally {
+        cleanup();
+      }
+    }
+
     async function send(template, defaults, context, allowWhole = false) {
       check();
       const addressScope = { values: context };
@@ -276,7 +279,7 @@ export function createHttpExecutor({
         const json = jsonType(type);
         if (!json && !type.startsWith('text/')) throw failure('HTTP_ERROR');
         if (maxResponseBodyBytes !== undefined) {
-          resultBody = await readLimitedBody(response, maxResponseBodyBytes, json, controller.signal, check, stop);
+          resultBody = await readLimitedBody(response, json);
         } else if (json) {
           try { resultBody = await response.json(); jsonValue(resultBody); }
           catch { throw failure('HTTP_ERROR'); }
