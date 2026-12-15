@@ -287,3 +287,20 @@ void observed; void completed; void reapplied; void replaced;
 createHttpExecutor({ maxResponseBodyBytes: 1024 });
 // @ts-expect-error The byte limit must be numeric.
 createHttpExecutor({ maxResponseBodyBytes: '1024' });
+
+const serverOptions = {
+  registry: createRegistry(),
+  http: { authorize: async ({ method, destination }) => method === 'GET' && new URL(destination).protocol === 'https:' },
+} satisfies core.HttpRuntimeOptions;
+createRuntime(serverOptions);
+createRuntime({ http: { authorize: () => true }, requestTimeoutMs: 1000 });
+// @ts-expect-error A server requiring HTTP policy cannot omit the entire block.
+const missingHttp: core.HttpRuntimeOptions = { registry: createRegistry() };
+// @ts-expect-error Runtime authorization cannot replace HTTP authorization.
+createRuntime({ authorize: () => true, http: {} });
+// @ts-expect-error A custom executor would bypass the built-in policy.
+createRuntime({ ...serverOptions, requestExecutor: executor });
+// @ts-expect-error The timeout belongs to Runtime.
+createRuntime({ http: { authorize: () => true, requestTimeoutMs: 1000 } });
+// @ts-expect-error Registry creation options are still exclusive with registry.
+createRuntime({ ...serverOptions, resources: [] });

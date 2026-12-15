@@ -371,6 +371,10 @@ params/form의 스칼라 문자화는 이 전송 경계에 명시된 인코딩�
 
 서버 전달은 `HttpExecutionPlan`으로 고정한다: `version:1`, 호출별 `requestId`, 현재 `datasource` Http spec, 현재 source의 `request` 템플릿, 확정된 Value 입력 snapshot인 `inputs`. 저장 원본 ID 재조회나 View 전체 전송은 요구하지 않는다. inputs의 Set/Map은 기존 E47 콜백 변환을 거치고, 선언된 날짜 값은 [U14의 정규 문자열](10-value-contracts.md#날짜-값과-전송-형식)로 전달한다. 일반 문자열의 날짜 추정이나 timestamp 변환은 하지 않는다. 리소스 내 위치는 [공개 오류의 `location`](07-host-integration.md#공통-오류와-진단)에서 보고한다.
 
+**Runtime의 HTTP 정책 선택(D182).** `createRuntime({ http })`는 공개 요청과 자동 Query를 포함하는 내장 HTTP 정책을 선택한다. `http`를 명시하면 `undefined`도 누락으로 간주하지 않는다. `http.authorize`가 함수가 아니면 생성 시 `INVALID_DEFINITION`과 위치 `/http/authorize`를 반환하며 Secret 조회와 전송은 없다. 최상위 `authorize`는 Action 호출과 View 변경 전용이다. `http`와 `requestExecutor`의 동시 지정, `http.requestTimeoutMs` 지정도 생성 시 거절한다. 최상위 `requestTimeoutMs`를 공유하고 `http.clock`은 HTTP에만 적용한다.
+
+이 경로는 생성 시 확보한 정책으로 Login과 데이터 요청 각각의 Secret 조회 전과 최종 URL 전송 직전에 검사한다. 동기 또는 비동기 반환값이 `true`일 때만 승인하고 다른 값은 해당 요청을 `EXECUTION_BLOCKED`로 차단한다. 최종 검사 전에 수행한 Secret 조회나 이미 성공한 Login은 되돌리지 않는다. `HttpRuntimeOptions`는 TypeScript에서 `http` 전체를 필수로 지정한다. 실행 시 `http` 자체를 생략하면 기존 기본 동작과 주입 실행기 계약을 유지한다.
+
 Core Runtime은 기본 HTTP 실행기를 사용하며, 호스트는 `createRuntime({ requestExecutor })`에 자체 실행기나 `@viewstem/core/http`의 `createHttpExecutor(options)`를 주입할 수 있다. 실행기는 `(plan, { signal }) => Promise<{ status, headers, body }>` 형태다. 비밀 참조가 필요한 계획의 서버 중계는 호스트가 명시적으로 연결한다. 직접 실행에서 권한이나 비밀 해석 연결이 누락되면 실행이 막힌다.
 
 서버는 `authorize`와 `resolveSecret(reference, { caller, destination, signal })`에 신뢰할 호출 문맥을 공급한다. 요청 입력은 `/ports`, 승인된 요청 구성은 `/secrets`, 로그인 후 데이터 요청은 `/auth/token`, 토큰 추출은 해당 Login의 `/response`를 사용한다. 공개 오류는 [공통 오류 계약](07-host-integration.md#공통-오류와-진단)으로 정제한다. 내부 비밀값과 Login 응답을 최종 API 응답에 덧붙이지 않는다.

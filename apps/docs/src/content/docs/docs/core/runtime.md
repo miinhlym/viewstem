@@ -20,6 +20,7 @@ Returns a `Runtime`. `options.registry`, when provided, must be a Registry issue
 |---|---|---|
 | `registry` | `Registry`, optional | Shared source of validated definitions. |
 | `stateStore` | `StateStore`, new store if omitted | Inject host State; caller owns an injected store's cleanup. |
+| `http` | `HttpRuntimeOptions["http"]`, optional | Require approval for built-in HTTP requests, including automatic Queries. |
 | `requestExecutor` | `RequestExecutor`, fetch-backed HTTP executor | Execute a versioned plan with an AbortSignal; return `HttpResponse`. |
 | `resourceResolver` | `(kind, id, { signal }) => Awaitable<AnyResource \| undefined>`, absent | Finds missing declarations for `createView()` and `replace()`. Return `undefined` when absent, or a declaration with the requested kind and ID. |
 | `authorize` | Synchronous callback, absent | Approve Action invocation or View updates/replacement. Only an explicit `true` allows an operation when supplied. |
@@ -31,6 +32,29 @@ Returns a `Runtime`. `options.registry`, when provided, must be a Registry issue
 | `clock` | `TimerClock`, system scheduling | Schedules Queries. Supply an advancing `now` value or function on the same time base as `setTimeout` and `clearTimeout`. |
 
 Resolved declarations are validated and published together. `updateDefinition()`, `applyResourceSets()`, and independent Action calls resolve against the Registry selected for the operation.
+
+### Require approval for HTTP requests
+
+Top-level `authorize` checks Action calls and View changes. Use `http.authorize` to cover automatic Queries too.
+
+```ts
+import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
+
+const options = {
+  http: {
+    authorize: ({ method, destination }) =>
+      method === 'GET' && new URL(destination).origin === 'https://api.example.com',
+  },
+} satisfies HttpRuntimeOptions;
+
+const runtime = createRuntime(options);
+```
+
+Use `HttpRuntimeOptions` to catch a missing `http` block in TypeScript. Omitting the block in JavaScript preserves existing behavior, including public requests through the default executor. Passing `http: undefined` or omitting a callable `http.authorize` fails at creation with `INVALID_DEFINITION`.
+
+Each Login and data request needs approval before secret resolution and again for the final URL. Only a synchronous or awaited `true` permits the request. Other return values block that dispatch with `EXECUTION_BLOCKED`. Secrets may already have been resolved at the final check, and Login may have completed before a data request is denied.
+
+The `http` block also accepts [HTTP executor](../http/) options `caller`, `resolveSecret`, `transport`, `clock` and `maxResponseBodyBytes`. The nested clock schedules HTTP only. Set `requestTimeoutMs` at the top level only. Choose either `http` or `requestExecutor`. Hosts must enforce their own policy in custom executors.
 
 ### Limit concurrent Query requests
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const routes = {
   registry: 'Registry RegistryOptions createRegistry CodeActionDefinition CodeActionSpec ActionHandler ActionContext ChildActionRequest ComponentContract CodeActionEntry ImplementedCodeAction CodeActionContract defineCodeAction ComponentBinding ResourceSet defineResourceSet ReplaceResourceInput',
-  runtime: 'Runtime createRuntime RuntimeOptions RuntimeSettings ViewSource ViewOptions ViewApplication ActionRequest InitialReport PublicError TimerClock',
+  runtime: 'Runtime createRuntime RuntimeOptions HttpRuntimeOptions RuntimeSettings ViewSource ViewOptions ViewApplication ActionRequest InitialReport PublicError TimerClock',
   view: 'View ViewSnapshot NodeSnapshot QueryHandle QuerySnapshot ActionSnapshot',
   'state-store': 'StateStore createStateStore StateScope StateHandle StateAddress StateDeclaration StoreObservation ValueSnapshot Clock',
   url: 'UrlAdapter UrlConnection UrlDiagnostic mergeOwnedUrl',

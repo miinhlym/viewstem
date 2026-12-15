@@ -21,6 +21,7 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 |---|---|---|
 | `registry` | `Registry`, 선택 | 검증된 정의를 제공하는 공용 레지스트리입니다. |
 | `stateStore` | `StateStore`, 생략하면 새 Store | 호스트 State를 주입합니다. 주입한 Store의 정리는 호출자 책임입니다. |
+| `http` | `HttpRuntimeOptions["http"]`, 선택 | 자동 Query를 포함한 내장 HTTP 요청마다 승인을 요구합니다. |
 | `requestExecutor` | `RequestExecutor`, fetch 기반 HTTP 실행기 | 버전이 있는 계획과 AbortSignal을 받아 `HttpResponse`를 반환합니다. |
 | `resourceResolver` | `(kind, id, { signal }) => Awaitable<AnyResource \| undefined>`, 없음 | `createView()`와 `replace()`에서 누락된 선언을 조회합니다. 누락이면 `undefined`, 찾으면 요청한 종류와 ID로 반환합니다. |
 | `authorize` | 동기 콜백, 없음 | Action 호출이나 View 갱신·교체를 승인합니다. 설정했다면 명시적 `true`만 허용입니다. |
@@ -32,6 +33,29 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 | `clock` | `TimerClock`, 시스템 스케줄러 | Query 타이머용입니다. `now`는 시계와 함께 증가하는 숫자 또는 함수이며 `setTimeout`, `clearTimeout`과 같은 시간 기준을 사용합니다. |
 
 해결한 선언은 검증 후 함께 게시합니다. `updateDefinition()`·`applyResourceSets()`·독립 Action 호출은 각 호출에서 선택한 Registry에서 참조를 찾습니다.
+
+### HTTP 요청마다 승인 요구하기
+
+최상위 `authorize`는 Action 호출과 View 변경을 검사합니다. 자동 Query까지 검사하려면 `http.authorize`를 지정하세요.
+
+```ts
+import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
+
+const options = {
+  http: {
+    authorize: ({ method, destination }) =>
+      method === 'GET' && new URL(destination).origin === 'https://api.example.com',
+  },
+} satisfies HttpRuntimeOptions;
+
+const runtime = createRuntime(options);
+```
+
+`HttpRuntimeOptions`를 사용하면 TypeScript가 `http` 전체 누락도 검사합니다. JavaScript에서는 `http`를 생략하면 기존 동작이 유지되어 기본 실행기가 공개 요청을 허용합니다. `http: undefined`를 전달하거나 `http.authorize`가 함수가 아니면 생성 시 `INVALID_DEFINITION` 오류가 발생합니다.
+
+Login과 데이터 요청은 각각 Secret 조회 전과 최종 URL 전송 직전에 검사를 받습니다. 동기 또는 비동기 결과가 `true`여야 하며 다른 반환값은 해당 전송을 `EXECUTION_BLOCKED`로 차단합니다. 최종 검사 시에는 Secret을 이미 조회했을 수 있고 데이터 요청 거부 시 Login이 완료됐을 수 있습니다.
+
+`http`에는 [HTTP 실행기](../http/)의 `caller`, `resolveSecret`, `transport`, `clock`, `maxResponseBodyBytes`도 지정할 수 있습니다. `http.clock`은 HTTP 전용입니다. `requestTimeoutMs`는 최상위에만 설정하고 `http`와 `requestExecutor`는 함께 지정하지 마세요. 사용자 정의 실행기의 권한 검사는 호스트가 책임집니다.
 
 ### Query 요청 동시 실행 제한
 

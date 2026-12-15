@@ -1,5 +1,6 @@
 import { Registry } from './registry.mjs';
 import { StateStore, isStateHandle } from './state.mjs';
+import { createHttpExecutor } from './http/index.mjs';
 import { Runtime } from './runtime.mjs';
 import { isWrappedStateHandle, isQueryHandle } from './ports.mjs';
 import { protect, trustedCopies } from './immutable.mjs';
@@ -206,7 +207,29 @@ export function runtimeOwnsView(runtime, view) {
   return host !== undefined && views.get(view)?.host === host;
 }
 
-export function createRuntime({ registry, resources, componentContracts, functions, stateStore, authorize, ...options } = {}) {
+function runtimeHttp(http, requestTimeoutMs) {
+  const authorize = http?.authorize;
+  if (!http || typeof http !== 'object' || Array.isArray(http) || typeof authorize !== 'function') {
+    fail('INVALID_DEFINITION', { location: '/http/authorize', message: 'http.authorize must be a function' });
+  }
+  if ('requestTimeoutMs' in http) {
+    fail('INVALID_DEFINITION', { location: '/http/requestTimeoutMs', message: 'Set requestTimeoutMs on the Runtime' });
+  }
+  const { caller, resolveSecret, transport, clock, maxResponseBodyBytes } = http;
+  return createHttpExecutor({
+    caller, resolveSecret, transport, clock, maxResponseBodyBytes, requestTimeoutMs,
+    authorize: async context => (await authorize(context)) === true,
+  });
+}
+
+export function createRuntime(settings = {}) {
+  // Select the policy before reading option getters, even when http is undefined.
+  const hasHttp = 'http' in settings;
+  if (hasHttp && 'requestExecutor' in settings) {
+    fail('INVALID_DEFINITION', { location: '/requestExecutor', message: 'Choose either http or requestExecutor' });
+  }
+  const { registry, resources, componentContracts, functions, stateStore, authorize, http, ...options } = settings;
+  if (hasHttp) options.requestExecutor = runtimeHttp(http, options.requestTimeoutMs);
   if (registry !== undefined && [resources, componentContracts, functions].some(value => value !== undefined)) fail('INVALID_DEFINITION');
   const implementation = new Runtime({
     ...options, registry: registry === undefined ? new Registry({ resources, componentContracts, functions }) : unwrap(registries, registry),

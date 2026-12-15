@@ -86,7 +86,7 @@ await serviceApi.saveDefinition(view.exportDefinition());
 | registry.updateResource(definition) | 의존 정의까지 검증한 뒤 기존 정의를 교체. 등록된 코드 Action이나 바인딩을 유지하는 코드 Component의 계약이 직접 또는 Type 갱신으로 바뀌면 원자적으로 거절. 새 Action 계약은 새 ID로 등록하고 Component 계약은 바인딩과 함께 명시적으로 교체 |
 | registry.registerComponentContract(contract) | 코드 Component의 계약 등록. View에서 곧바로 표시할 때는 해당 ID에 구현 바인딩 필요 |
 | createStateStore() | 서비스가 소유할 core Store 생성. createScope()로 격리된 소유 범위 생성 |
-| createRuntime(options?) | Registry 생략 시 생성, stateStore·requestExecutor·resourceResolver 선택. Store 생략 시 core가 생성·소유하며 주입 Store의 수명은 서비스가 유지. 실제 필요한 의존성이 없을 때만 오류 |
+| createRuntime(options?) | Registry 생략 시 생성, stateStore·resourceResolver 선택, [http 정책](01-datasource-auth.md) 또는 requestExecutor 선택. Store 생략 시 core가 생성·소유하며 주입 Store의 수명은 서비스가 유지. 실제 필요한 의존성이 없을 때만 오류 |
 | runtime.createView(source, options?) | 구조를 확정한 뒤 View 반환. `view.initial`로 최초 적용을 식별 |
 | runtime.invokeAction(request) | View 없이 Runtime 수명 안에서 독립 호출 시작. 선택적 `signal`로 해당 호출 취소 |
 | view.updateDefinition(viewSpec, options?) / view.setInputs(inputs, options?) | 다음 전체 View spec 또는 입력을 원자 reconcile. 같은 owner·노드 ID·대상 정의의 상태 유지. 확정 전 `signal` 취소나 실패 시 기존 정의·상태 유지 |

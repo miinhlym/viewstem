@@ -288,10 +288,20 @@ export interface RuntimeSettings {
   readonly urlCleanupTimeoutMs?: number;
   readonly clock?: TimerClock;
 }
-export type RuntimeOptions = RuntimeSettings & (
+type HttpOptions = import('./http.js').HttpExecutorOptions;
+type RuntimeBase = RuntimeSettings & (
   | ({ readonly registry?: never } & RegistryOptions)
   | ({ readonly registry: Registry } & { readonly [K in keyof RegistryOptions]?: never })
 );
+/** Require an explicit HTTP policy, including for public queries. */
+export type HttpRuntimeOptions = RuntimeBase & {
+  readonly requestExecutor?: never;
+  readonly http: Omit<HttpOptions, 'authorize' | 'requestTimeoutMs'> & {
+    readonly authorize: NonNullable<HttpOptions['authorize']>;
+    readonly requestTimeoutMs?: never;
+  };
+};
+export type RuntimeOptions = (RuntimeBase & { readonly http?: never }) | HttpRuntimeOptions;
 export interface Runtime {
   readonly [runtimeBrand]: true;
   readonly registry: Registry; readonly stateStore: StateStore;

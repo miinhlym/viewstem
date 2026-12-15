@@ -76,7 +76,9 @@ Use `defineCodeAction({ definition, requires? })` to capture a contract and `.im
 
 ## HTTP and URLs
 
-The runtime uses native fetch for public HTTP unless you inject `requestExecutor(plan, {signal})`. Execute plans that require a secret or Login on a trusted server with `createHttpExecutor({authorize,resolveSecret,caller})`. Keep the secret resolver on the server. Destination authorization, headers, parameters, response parsing, and timeouts apply to each request. The package leaves service-specific authorization and storage to the host.
+Use `createRuntime({ http: { authorize } })` to require approval for built-in HTTP requests, including automatic Queries. TypeScript callers can use `satisfies HttpRuntimeOptions` to catch an omitted `http` block. Top-level `authorize` checks Action calls and View changes.
+
+By default the runtime uses native fetch for public HTTP. You can inject `requestExecutor(plan, {signal})`. Execute plans that require a secret or Login on a trusted server with `createHttpExecutor({authorize,resolveSecret,caller})`. Keep the secret resolver on the server. Destination authorization, headers, parameters, response parsing, and timeouts apply to each request. The package leaves service-specific authorization and storage to the host.
 
 A URL adapter implements `read`, `subscribe`, and `writeOwned(patch,{mode,isCurrent})`. After asynchronous preparation, check `isCurrent()` **immediately before writing the URL**. `mergeOwnedUrl` changes only the keys it owns and preserves the original encoding of other query parameters. For view-level integration, pass `url:{adapter,bindings:[{state,key?,history?}],limits?}` to `createView` or `replace`. This integration and the store's direct `connectUrl` are mutually exclusive. If cleanup fails, the runtime finishes applying the new view and records the error. Late-arriving initial values take precedence over leftover URL values. An explicit State write while initial values are pending is reflected in the URL after initialization.
 
