@@ -175,3 +175,29 @@ test('a child transform failure prevents a queued sibling from replacing the fir
   assert.equal(queryErrors[0].error.code, 'TYPE_MISMATCH');
   assert.match(queryErrors[0].error.cause.location, /\/sources\/x\/query\/transform\/input$/);
 });
+
+test('child port validation stops an admitted sibling before its executor starts', async t => {
+  const calls = [];
+  const runtime = runtimeFor(t, {
+    maxConcurrentQueryRequests: 1,
+    requestExecutor: ({ request }) => {
+      calls.push(request.path);
+      if (request.path === '/b') throw { code: 'HTTP_ERROR' };
+      // Align the handoff with the child's asynchronous input evaluation.
+      return Promise.resolve({ body: 1 }).then(x => x).then(x => x);
+    },
+  });
+  const port = schema => ({ kind: 'Value', schema, required: true });
+  const child = { ports: { v: port({ type: 'number' }) }, sources: {}, transform: { input: 1 } };
+  const spec = { ports: { v: port(true) }, ...query({
+    a: source('/a'), b: source('/b'), child: { query: child, inputs: { v: { '@path': '/ports/v' } } },
+  }) };
+  const view = await runtime.createView({
+    queries: { results: { query: spec, inputs: { v: 'bad' } } }, render: { id: 'empty', componentRef: 'Empty' },
+  });
+  const { queryErrors } = await settled(view);
+  assert.deepEqual(calls, ['/a']);
+  assert.equal(queryErrors[0].error.code, 'TYPE_MISMATCH');
+  assert.match(queryErrors[0].error.location, /\/sources\/child$/);
+  assert.equal(queryErrors[0].error.cause.code, 'TYPE_MISMATCH');
+});

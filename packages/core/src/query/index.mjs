@@ -1,9 +1,10 @@
 import { equal } from '../schema.mjs';
 import { normalize, encodeBoundary } from '../values.mjs';
 import { protect } from '../immutable.mjs';
-import { safeError, at, error as publicError } from '../errors.mjs';
+import { safeError, error as publicError } from '../errors.mjs';
 import { compilePorts } from '../ports.mjs';
 import { createValueEvaluator, isRecord, validateTemplate } from '../http/expressions.mjs';
+import { createExecution } from './execution.mjs';
 import { QueryUsage } from './usage.mjs';
 
 const own = (value, key) => Object.hasOwn(value, key);
@@ -11,7 +12,6 @@ const escape = key => key.replace(/~/g, '~0').replace(/\//g, '~1');
 const fail = code => { throw { code, message: code }; };
 const record = value => { if (!isRecord(value)) fail('INVALID_DEFINITION'); return value; };
 const objectSpec = definition => definition?.spec ?? definition;
-const wrap = (error, location, resource) => at(error, { location, ...(resource ? { resource } : {}) }, 'HTTP_ERROR');
 
 export function joinRows(left, right, step) {
   if (!Array.isArray(left) || !Array.isArray(right) || !left.every(isRecord) || !right.every(isRecord)) fail('TYPE_MISMATCH');
@@ -164,128 +164,122 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
     } catch (error) { finish(undefined, safeError(error, 'HTTP_ERROR')); }
   });
   async function execute(use, { registry: configuration = registry, inputs = {}, preparedInputs, signal: parentSignal, owner, fresh = true, isCurrent = () => true, isOpen = () => true, onCleanupError } = {}) {
-    const root = resolve(use, configuration), controller = new AbortController();
-    const abort = () => controller.abort();
-    if (parentSignal?.aborted) abort(); else parentSignal?.addEventListener('abort', abort, { once: true });
-    let firstFailure;
-    const signal = controller.signal, staged = new Map();
+    const root = resolve(use, configuration);
+    const run = createExecution(parentSignal, isOpen, !!slots);
+    const { signal, check, failure, staged } = run;
     const committed = owner === undefined ? new Map() : caches.get(owner) ?? new Map();
-    const check = () => { if (signal.aborted || !isOpen()) fail('CANCELLED'); };
     const evaluate = createValueEvaluator(check, functions);
-    const recordFailure = (error, location, resource, parentSource) => {
-      if (firstFailure) return firstFailure;
-      const failure = wrap(error, location, resource);
-      if (!slots || signal.aborted) return failure;
-      // Preserve the full source chain before cancellation can win Promise.all.
-      firstFailure = failure;
-      for (let parent = parentSource; parent; parent = parent.parent) {
-        firstFailure = wrap(firstFailure, parent.location, parent.resource);
-      }
-      controller.abort();
-      return firstFailure;
-    };
     const node = async (definition, originalValues, path, location, resource, cacheable, lineage = [], parentSource) => {
-      check();
-      const spec = objectSpec(definition); record(spec); record(spec.sources); record(spec.transform);
-      if (lineage.includes(spec)) fail('INVALID_DEFINITION');
-      const nextLineage = [...lineage, spec];
-      if (lineage.length && isRecord(originalValues)) for (const [name, port] of Object.entries(spec.ports ?? {})) {
-        if (port.required && (!own(originalValues, name) || originalValues[name] === undefined))
-          throw publicError('INPUT_NOT_READY', { location: `${location}/ports/${escape(name)}`, ...(resource ? { resource } : {}) });
-      }
-      const prepared = (lineage.length ? undefined : preparedInputs)
-        ?? compilePorts({ resourceKind: 'Query', ports: spec.ports ?? {}, types: configuration.types?.() ?? {} }).prepare(originalValues, { mode: 'explicit' });
-      const values = prepared.ports;
-      if (prepared.status !== 'ready') fail('INPUT_NOT_READY');
-      const key = JSON.stringify(path), cached = committed.get(key);
-      if (cacheable && !fresh && cached && cached.definition === definition && equal(cached.inputs, values)) return cached.value;
-      const output = Object.create(null);
-      await Promise.all(Object.entries(spec.sources).map(async ([alias, source]) => {
-        let admitted = false;
-        const sourceLocation = `${location}/sources/${escape(alias)}`;
-        const sourceFailure = error => recordFailure(error, sourceLocation, resource, parentSource);
-        try {
-          record(source);
-          const declarations = ['queryRef', 'query', 'datasourceRef', 'datasource'].filter(key => own(source, key));
-          if (declarations.length !== 1) fail('INVALID_DEFINITION');
-          if (own(source, 'queryRef') || own(source, 'query')) {
-            if (own(source, 'request')) fail('INVALID_DEFINITION');
-            const child = own(source, 'queryRef') ? get(configuration, 'Query', source.queryRef) : source.query;
-            const nestedInputs = await evaluate(source.inputs === undefined ? {} : source.inputs, {
-              values: { ports: values }, onFailure: slots && sourceFailure,
-            });
-            record(nestedInputs);
-            const referenced = own(source, 'queryRef');
-            output[alias] = await node(child, nestedInputs, [...path, alias],
-              referenced ? '/spec' : `${sourceLocation}/query${child.spec ? '/spec' : ''}`,
-              referenced ? { kind: 'Query', id: source.queryRef } : resource, true, nextLineage,
-              slots && { location: sourceLocation, resource, parent: parentSource });
-          } else {
-            if (own(source, 'inputs')) fail('INVALID_DEFINITION');
-            record(source.request);
-            const datasource = objectSpec(own(source, 'datasourceRef') ? get(configuration, 'Datasource', source.datasourceRef) : source.datasource);
-            const plan = { version: 1, requestId: `viewstem-${++nextRequest}`,
-              datasource: normalize(datasource), request: normalize(source.request), inputs: encodeBoundary(values) };
-            if (slots) {
-              check();
-              const pending = slots.acquire(signal);
-              if (pending) await pending;
-              admitted = true;
-              check();
-            }
-            const response = await executePlan(plan, signal, isOpen, onCleanupError, slots && sourceFailure);
-            check(); output[alias] = normalize(response.body);
-          }
-        } catch (error) {
-          throw sourceFailure(error);
-        } finally {
-          if (admitted) slots.release();
+      // Catch inside the async node, before a synchronous preparation or
+      // finalization error becomes a rejection observed by its parent.
+      try {
+        check();
+        const spec = objectSpec(definition); record(spec); record(spec.sources); record(spec.transform);
+        if (lineage.includes(spec)) fail('INVALID_DEFINITION');
+        const nextLineage = [...lineage, spec];
+        if (lineage.length && isRecord(originalValues)) for (const [name, port] of Object.entries(spec.ports ?? {})) {
+          if (port.required && (!own(originalValues, name) || originalValues[name] === undefined))
+            throw publicError('INPUT_NOT_READY', { location: `${location}/ports/${escape(name)}`, ...(resource ? { resource } : {}) });
         }
-      }));
-      check();
-      const scope = { values: { ports: values, sources: output } };
-      let transformLocation = `${location}/transform/input`;
-      const transformFailure = error => recordFailure(error, transformLocation, resource, parentSource);
-      if (slots) scope.onFailure = transformFailure;
-      if (!own(spec.transform, 'input')) fail('INVALID_DEFINITION');
-      let value;
-      try { validateTemplate(spec.transform.input, new WeakSet(), functions); value = await evaluate(spec.transform.input, scope); }
-      catch (error) { throw transformFailure(error); }
-      const steps = spec.transform.steps === undefined ? [] : spec.transform.steps;
-      if (!Array.isArray(steps)) fail('INVALID_DEFINITION');
-      for (const [index, step] of steps.entries()) {
-        transformLocation = `${location}/transform/steps/${index}`;
-        try {
-          if (step.kind === 'Concat') {
-            if (!Array.isArray(step.with)) fail('INVALID_DEFINITION');
-            const extra = await evaluate(step.with, scope);
-            if (!Array.isArray(value) || !extra.every(Array.isArray)) fail('TYPE_MISMATCH');
-            const joined = value.slice();
-            for (const items of extra) for (const item of items) joined.push(item);
-            value = joined;
-          } else if (step.kind === 'Join') {
-            if (!['left', 'right', 'inner'].includes(step.mode === undefined ? 'left' : step.mode)
-                || !Array.isArray(step.on) || !step.on.length || !step.on.every(pair => isRecord(pair) && typeof pair.left === 'string' && typeof pair.right === 'string')) fail('INVALID_DEFINITION');
-            value = joinRows(value, await evaluate(step.right, scope), step);
-          } else fail('INVALID_DEFINITION');
-          check();
-        } catch (error) { throw transformFailure(error); }
+        const prepared = (lineage.length ? undefined : preparedInputs)
+          ?? compilePorts({ resourceKind: 'Query', ports: spec.ports ?? {}, types: configuration.types?.() ?? {} }).prepare(originalValues, { mode: 'explicit' });
+        const values = prepared.ports;
+        if (prepared.status !== 'ready') fail('INPUT_NOT_READY');
+        const key = JSON.stringify(path), cached = committed.get(key);
+        if (cacheable && !fresh && cached && cached.definition === definition && equal(cached.inputs, values)) return cached.value;
+        const output = Object.create(null);
+        await Promise.all(Object.entries(spec.sources).map(async ([alias, source]) => {
+          let admitted = false;
+          const sourceLocation = `${location}/sources/${escape(alias)}`;
+          const frame = { location: sourceLocation, resource, parent: parentSource };
+          const sourceFailure = error => failure(error, frame);
+          try {
+            if (slots) check();
+            record(source);
+            const declarations = ['queryRef', 'query', 'datasourceRef', 'datasource'].filter(key => own(source, key));
+            if (declarations.length !== 1) fail('INVALID_DEFINITION');
+            if (own(source, 'queryRef') || own(source, 'query')) {
+              if (own(source, 'request')) fail('INVALID_DEFINITION');
+              const child = own(source, 'queryRef') ? get(configuration, 'Query', source.queryRef) : source.query;
+              const nestedInputs = await evaluate(source.inputs === undefined ? {} : source.inputs, {
+                values: { ports: values }, onFailure: slots && sourceFailure,
+              });
+              record(nestedInputs);
+              const referenced = own(source, 'queryRef');
+              output[alias] = await node(child, nestedInputs, [...path, alias],
+                referenced ? '/spec' : `${sourceLocation}/query${child.spec ? '/spec' : ''}`,
+                referenced ? { kind: 'Query', id: source.queryRef } : resource, true, nextLineage,
+                frame);
+            } else {
+              if (own(source, 'inputs')) fail('INVALID_DEFINITION');
+              record(source.request);
+              const datasource = objectSpec(own(source, 'datasourceRef') ? get(configuration, 'Datasource', source.datasourceRef) : source.datasource);
+              const plan = { version: 1, requestId: `viewstem-${++nextRequest}`,
+                datasource: normalize(datasource), request: normalize(source.request), inputs: encodeBoundary(values) };
+              if (slots) {
+                check();
+                const pending = slots.acquire(signal);
+                if (pending) await pending;
+                admitted = true;
+                check();
+              }
+              const response = await executePlan(plan, signal, isOpen, onCleanupError, slots && sourceFailure);
+              check(); output[alias] = normalize(response.body);
+            }
+          } catch (error) {
+            throw sourceFailure(error);
+          } finally {
+            if (admitted) slots.release();
+          }
+        }));
+        check();
+        const scope = { values: { ports: values, sources: output } };
+        let transformLocation = `${location}/transform/input`;
+        const transformFailure = error => failure(error, { location: transformLocation, resource, parent: parentSource });
+        if (slots) scope.onFailure = transformFailure;
+        if (!own(spec.transform, 'input')) fail('INVALID_DEFINITION');
+        let value;
+        try { validateTemplate(spec.transform.input, new WeakSet(), functions); value = await evaluate(spec.transform.input, scope); }
+        catch (error) { throw transformFailure(error); }
+        const steps = spec.transform.steps === undefined ? [] : spec.transform.steps;
+        if (!Array.isArray(steps)) fail('INVALID_DEFINITION');
+        for (const [index, step] of steps.entries()) {
+          transformLocation = `${location}/transform/steps/${index}`;
+          try {
+            if (step.kind === 'Concat') {
+              if (!Array.isArray(step.with)) fail('INVALID_DEFINITION');
+              const extra = await evaluate(step.with, scope);
+              if (!Array.isArray(value) || !extra.every(Array.isArray)) fail('TYPE_MISMATCH');
+              const joined = value.slice();
+              for (const items of extra) for (const item of items) joined.push(item);
+              value = joined;
+            } else if (step.kind === 'Join') {
+              if (!['left', 'right', 'inner'].includes(step.mode === undefined ? 'left' : step.mode)
+                  || !Array.isArray(step.on) || !step.on.length || !step.on.every(pair => isRecord(pair) && typeof pair.left === 'string' && typeof pair.right === 'string')) fail('INVALID_DEFINITION');
+              value = joinRows(value, await evaluate(step.right, scope), step);
+            } else fail('INVALID_DEFINITION');
+            check();
+          } catch (error) { throw transformFailure(error); }
+        }
+        value = protect(normalize(value));
+        staged.set(key, { definition, inputs: values, value });
+        return value;
+      } catch (error) {
+        throw slots ? failure(error, parentSource) : error;
       }
-      value = protect(normalize(value));
-      staged.set(key, { definition, inputs: values, value });
-      return value;
     };
     try {
       const value = await node(root.definition, inputs, [root.resource?.id ?? root.definition], root.location, root.resource, false);
       check();
       if (owner !== undefined && isCurrent()) {
+        if (slots) check();
         const next = new Map(committed);
         for (const [key, entry] of staged) next.set(key, entry);
         caches.set(owner, next);
       }
       return value;
-    } catch (error) { throw firstFailure ?? safeError(error, 'HTTP_ERROR'); }
-    finally { parentSignal?.removeEventListener('abort', abort); controller.abort(); }
+    } catch (error) { throw failure(error); }
+    finally { run.close(); }
   }
   const engine = { execute, prepare, forget: owner => caches.delete(owner),
     createUsage: (use, options = {}) => new QueryUsage(engine, use, options) };

@@ -82,14 +82,14 @@ test('C05 refresh waves await their own next fresh execution', async t => {
   await f.reply(3, ['fresh-left']); await f.reply(4, ['fresh-right']); await first; assert.equal(b, false);
   assert.equal(f.requests.length, 6); await f.reply(5, []); await f.reply(6, []); await second;
 });
-test('C06 obsolete completion cannot publish or seed a child cache', async t => {
-  const f = setup(t); await f.initial(); f.query.update({ inputs: { a: 2, b: 1 } }); await flush();
+for (const limit of [undefined, 2, 8]) test(`C06 obsolete completion cannot publish or seed a child cache (limit ${limit})`, async t => {
+  const f = setup(t, { maxConcurrentQueryRequests: limit }); await f.initial(); f.query.update({ inputs: { a: 2, b: 1 } }); await flush();
   f.query.update({ inputs: { a: 3, b: 1 } }); await f.reply(3, ['obsolete']);
   assert.equal(f.requests.length, 4); assert.equal(f.requests[3].plan.inputs.value, 3);
   await f.reply(4, ['current']); assert.deepEqual(plain(f.query.getSnapshot().data), { left: ['current'], right: ['right'] });
 });
-test('C07 partial failures do not commit cache entries', async t => {
-  const f = setup(t); await f.initial(); f.query.update({ inputs: { a: 2, b: 2 } }); await flush();
+for (const limit of [undefined, 2, 8]) test(`C07 partial failures do not commit cache entries (limit ${limit})`, async t => {
+  const f = setup(t, { maxConcurrentQueryRequests: limit }); await f.initial(); f.query.update({ inputs: { a: 2, b: 2 } }); await flush();
   await f.reply(3, ['partial']); await f.reply(4, null, 'HTTP_ERROR');
   f.query.update({ inputs: { a: 2, b: 3 } }); await flush(); assert.equal(f.requests.length, 6);
   await f.reply(5, []); await f.reply(6, []);
@@ -238,4 +238,124 @@ test('Query timeout starts on admission and a late completion cannot release a s
   requests[2].resolve({ body: 'third' });
   assert.equal(await third, 'third');
   assert.equal(clock.tasks.size, 0);
+});
+
+const direct = path => ({ datasource: {}, request: { path } });
+const composite = sources => ({ sources, transform: { input: 1 } });
+
+test('abort reentry preserves the nested failure and FIFO across independent executions', async () => {
+  const parent = new AbortController(), calls = [], clock = new Clock();
+  let reentrant;
+  const engine = createQueryEngine({
+    registry: { get() {} }, clock, maxConcurrentQueryRequests: 1,
+    requestExecutor({ request: { path } }, { signal }) {
+      const task = deferred();
+      calls.push({ path, ...task });
+      if (path === 'first') signal.addEventListener('abort', () => {
+        parent.abort();
+        reentrant = start('reentrant');
+      });
+      return task.promise;
+    },
+  });
+  const start = path => engine.execute(composite({ item: direct(path) }));
+  const failed = engine.execute(composite({
+    child: { query: composite({ first: direct('first'), blocked: direct('blocked') }) },
+  }), { signal: parent.signal });
+  await flush();
+  const older = start('older');
+  calls[0].reject({ code: 'EXECUTION_BLOCKED' });
+  await assert.rejects(failed, error => error.code === 'EXECUTION_BLOCKED'
+    && error.location === '/sources/child' && error.cause.code === error.code
+    && error.cause.location === '/sources/child/query/sources/first');
+  await flush();
+  assert.equal(parent.signal.aborted, true);
+  assert.deepEqual(calls.map(x => x.path), ['first', 'older']);
+  calls[1].resolve({ body: 1 });
+  await older;
+  assert.deepEqual(calls.map(x => x.path), ['first', 'older', 'reentrant']);
+  calls[2].resolve({ body: 1 });
+  assert.equal(await reentrant, 1);
+  assert.equal(clock.tasks.size, 0);
+});
+
+for (const limit of [undefined, 8]) test(`synchronous failure and sibling starts with limit ${limit}`, async () => {
+  const events = [];
+  const engine = createQueryEngine({
+    registry: { get() {} }, maxConcurrentQueryRequests: limit,
+    requestExecutor({ request: { path } }, { signal }) {
+      events.push(path);
+      signal.addEventListener('abort', () => events.push('abort ' + path));
+      if (path === 'a') throw { code: 'HTTP_ERROR' };
+      return new Promise(() => {});
+    },
+  });
+  await assert.rejects(engine.execute(composite({ a: direct('a'), b: direct('b') })),
+    { code: 'HTTP_ERROR', location: '/sources/a' });
+  assert.deepEqual(events, limit ? ['a', 'abort a'] : ['a', 'abort a', 'b', 'abort b']);
+});
+
+test('external cancellation observed before competing rejections wins and releases both slots', async () => {
+  const parent = new AbortController(), calls = [];
+  const engine = createQueryEngine({
+    registry: { get() {} }, maxConcurrentQueryRequests: 2,
+    requestExecutor({ request: { path } }) {
+      const task = deferred();
+      calls.push({ path, ...task });
+      return task.promise;
+    },
+  });
+  const run = engine.execute(composite({ a: direct('a'), b: direct('b'), c: direct('c') }), { signal: parent.signal });
+  const next = engine.execute(composite({ d: direct('d'), e: direct('e') }));
+  calls[0].reject({ code: 'HTTP_ERROR' });
+  parent.abort();
+  calls[1].reject({ code: 'EXECUTION_BLOCKED' });
+  await assert.rejects(run, { code: 'CANCELLED' });
+  await flush();
+  assert.deepEqual(calls.map(x => x.path), ['a', 'b', 'd', 'e']);
+  for (const call of calls.slice(2)) call.resolve({ body: 1 });
+  assert.equal(await next, 1);
+});
+
+for (const [phase, child, code, location] of [
+  ['required port', { ...composite({}), ports: { x: port() } }, 'INPUT_NOT_READY', '/ports/x'],
+  ['plan', composite({ bad: { datasource: {}, request: { value: Infinity } } }), 'HTTP_ERROR', '/sources/bad'],
+  ['response', composite({ bad: direct('bad') }), 'HTTP_ERROR', '/sources/bad'],
+  ['Join', { sources: {}, transform: { input: [{}], steps: [
+    { kind: 'Join', right: [], on: [{ left: 'id', right: 'id' }] },
+  ] } }, 'REFERENCE_NOT_FOUND', '/transform/steps/0'],
+  ['Concat', { sources: {}, transform: { input: 1, steps: [{ kind: 'Concat', with: [] }] } }, 'TYPE_MISMATCH', '/transform/steps/0'],
+]) test(`nested ${phase} failure closes its run and frees capacity`, async () => {
+  const calls = [], clock = new Clock();
+  const engine = createQueryEngine({
+    registry: { get() {} }, clock, maxConcurrentQueryRequests: 2,
+    requestExecutor({ request: { path } }, { signal }) {
+      calls.push({ path, signal });
+      if (path === 'bad') return { body: Infinity };
+      if (path === 'next') return { body: 1 };
+      return new Promise(() => {});
+    },
+  });
+  const run = engine.execute(composite({ active: direct('active'), child: { query: child } }));
+  await assert.rejects(run, error => error.code === code && error.location === '/sources/child'
+    && error.cause.code === code && error.cause.location === '/sources/child/query' + location);
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(await engine.execute(composite({ next: direct('next') })), 1);
+  assert.equal(clock.tasks.size, 0);
+});
+
+for (const first of ['a', 'b']) test(`first observed rejection wins when ${first} fails first`, async () => {
+  const tasks = { a: deferred(), b: deferred() }, starts = [];
+  const engine = createQueryEngine({
+    registry: { get() {} }, maxConcurrentQueryRequests: 2,
+    requestExecutor({ request: { path } }) {
+      starts.push(path);
+      return tasks[path].promise;
+    },
+  });
+  const run = engine.execute(composite({ a: direct('a'), b: direct('b'), c: direct('c') }));
+  tasks[first].reject({ code: 'EXECUTION_BLOCKED' });
+  tasks[first === 'a' ? 'b' : 'a'].reject({ code: 'HTTP_ERROR' });
+  await assert.rejects(run, { code: 'EXECUTION_BLOCKED', location: '/sources/' + first });
+  assert.deepEqual(starts, ['a', 'b']);
 });
