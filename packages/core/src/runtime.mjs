@@ -80,7 +80,7 @@ const applications = new WeakMap();
 const retryRegistry = Symbol('retry Registry');
 
 export class Runtime {
-  constructor({registry,stateStore,requestExecutor,resourceResolver,authorize,functions,hostCapabilities = {},requestTimeoutMs,clock,urlCleanupTimeoutMs=30000}={}) {
+  constructor({registry,stateStore,requestExecutor,resourceResolver,authorize,functions,hostCapabilities = {},requestTimeoutMs,maxConcurrentQueryRequests,clock,urlCleanupTimeoutMs=30000}={}) {
     if(!(registry instanceof Registry) || (stateStore!==undefined && !(stateStore instanceof StateStore)))fail('INVALID_DEFINITION');
     if (!Number.isSafeInteger(urlCleanupTimeoutMs) || urlCleanupTimeoutMs <= 0) fail('INVALID_DEFINITION');
     if (!isRecord(hostCapabilities)) fail('INVALID_DEFINITION');
@@ -90,7 +90,7 @@ export class Runtime {
     }));this.ownsStore=stateStore===undefined;this.views=new Set();this.variables=new WeakMap();this.alive=true;
     this.requestExecutor=requestExecutor??createHttpExecutor({requestTimeoutMs});this.requestTimeoutMs=requestTimeoutMs;
     this.capabilities = Object.freeze(Object.fromEntries(Object.entries(hostCapabilities)));
-    this.configureExecution();
+    this.configureExecution(maxConcurrentQueryRequests);
     this.actionOwner = this.actions.owner(() => this.alive);
   }
   preparing = false;
@@ -103,9 +103,9 @@ export class Runtime {
   authorizeUpdate(owner, definition) {
     if (this.authorize && this.prepare(() => this.authorize({ operation: 'update', owner, definition: structuredClone(definition) })) !== true) fail('EXECUTION_BLOCKED');
   }
-  configureExecution() {
+  configureExecution(maxConcurrentQueryRequests) {
     const {registry,stateStore,authorize,clock,requestTimeoutMs}=this;
-    this.query=createQueryEngine({registry,functions:this.functions,requestExecutor:this.requestExecutor,...(requestTimeoutMs===undefined?{}:{requestTimeoutMs}),clock});
+    this.query=createQueryEngine({registry,maxConcurrentQueryRequests,functions:this.functions,requestExecutor:this.requestExecutor,...(requestTimeoutMs===undefined?{}:{requestTimeoutMs}),clock});
     this.actions=new ActionEngine({registry,store:stateStore,capabilities:this.capabilities,authorize:authorize?context=>authorize({operation:'invoke',...context}):undefined,
       query:({registry,reference,spec,inputs,signal,isOpen,onCleanupError})=>this.query.execute(reference??{query:spec},{registry,inputs,signal,isOpen,onCleanupError}),
       variable:({registry,reference,spec,inputs})=>this.variable(reference??spec,inputs,registry),

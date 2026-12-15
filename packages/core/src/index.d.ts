@@ -282,6 +282,8 @@ export interface RuntimeSettings {
     | { readonly operation: 'invoke'; readonly owner: unknown; readonly definition: unknown; readonly resource: { readonly kind: 'Action'; readonly id: string } | null }
     | { readonly operation: 'update'; readonly owner: View; readonly definition: ViewSpec }
   ) => boolean;
+  /** Maximum active Query request plans across this Runtime. Omit for unlimited concurrency. */
+  readonly maxConcurrentQueryRequests?: number;
   readonly requestTimeoutMs?: number;
   readonly urlCleanupTimeoutMs?: number;
   readonly clock?: TimerClock;

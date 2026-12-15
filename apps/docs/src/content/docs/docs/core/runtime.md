@@ -25,11 +25,18 @@ Returns a `Runtime`. `options.registry`, when provided, must be a Registry issue
 | `authorize` | Synchronous callback, absent | Approve Action invocation or View updates/replacement. Only an explicit `true` allows an operation when supplied. |
 | `functions` | Readonly `CelFunction[]`, Registry functions | CEL functions used for execution. Keep registration and execution environments compatible. |
 | `hostCapabilities` | Readonly name-to-value map, empty | Supplies required capabilities to registered code Actions at invocation. |
+| `maxConcurrentQueryRequests` | Positive safe integer, unlimited by default | Limits active Query request plans across this Runtime. |
 | `requestTimeoutMs` | Positive safe integer, 30000ms | Query/HTTP request deadline. A custom executor must honor cancellation. |
 | `urlCleanupTimeoutMs` | Positive safe integer, 30000ms | Deadline for removing previous URL keys during View replacement. |
 | `clock` | `TimerClock`, system scheduling | Schedules Queries. Supply an advancing `now` value or function on the same time base as `setTimeout` and `clearTimeout`. |
 
 Resolved declarations are validated and published together. `updateDefinition()`, `applyResourceSets()`, and independent Action calls resolve against the Registry selected for the operation.
+
+### Limit concurrent Query requests
+
+With `createRuntime({ maxConcurrentQueryRequests: 2 })`, Queries across Views and Actions share two slots. If two child Queries each need two requests, two requests start immediately and the next waiting request starts when a slot opens. Parent Queries and cache hits take no slots.
+
+Cancelled requests leave the queue without running. Each plan’s `requestTimeoutMs` starts when the plan begins execution, excluding time in the queue. Cancellation and timeouts free the slot, so custom executors must honor the `AbortSignal` to keep external work within the same limit.
 
 ## createView(source, options?)
 
