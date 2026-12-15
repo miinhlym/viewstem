@@ -20,10 +20,11 @@ PR applies version bumps and generates changelogs from pending changesets.
    and choose a SemVer bump for each. Changesets tracks `core`, `dom`, `svelte`,
    and `ui` independently. Use a patch for compatible fixes and performance
    improvements.
-2. The summary appears in the package changelog and GitHub Release notes. Name the affected feature
-   and describe what changes for package users. For a routine patch, aim for
-   one short sentence. Keep implementation details and full benchmark results
-   in the PR.
+2. Write every changeset summary as **exactly one paragraph**. Aim for one
+   short sentence naming the feature and what changes for package users.
+   Add sentences only when one sentence cannot clearly convey the impact or
+   required migration. The summary appears in the package changelog and GitHub
+   Release notes. Keep implementation details and full benchmark results in the PR.
 3. Explain why the change matters when it helps users understand the impact.
    When users need to update their code, include migration steps and link to
    an existing guide if the steps need more detail. Use absolute URLs so links
