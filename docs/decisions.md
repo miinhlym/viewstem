@@ -225,6 +225,7 @@
 | D178 | 리소스별 전체 JSON Schema 제공 | 리소스 7종의 구조를 Draft 2020-12로 기술한다. 문서 본문과 다운로드는 같은 정의를 사용한다. Core는 참조 해석, 포트 연결 및 표현식 실행을 계속 검증한다. [사이트 동작 계약](../apps/docs/README.ko.md#사이트-동작-계약) | 2026-11-26 사용자 요청 |
 | D179 | Login과 데이터 요청의 두 `authorize` 검사에 검증된 `method` 제공 | 같은 URL에서 호스트가 비밀값 조회 전부터 메서드별 권한을 결정할 수 있게 한다. [HTTP 계약](spec/01-datasource-auth.md) | 2026-12-15 [#27](https://github.com/miinhlym/viewstem/issues/27) |
 | D180 | Runtime별 Query 요청 동시 실행 상한을 선택적으로 설정 | 연동 대상의 처리 용량에 맞춰 직접 요청만 제한한다. 상위 Query의 대기 교착과 실행 전 시간 초과를 피하기 위해 실행 계획 단위로 자리를 배정한 후 시간을 잰다. 상한을 설정하면 하위 Query의 실패를 같은 실행에서 즉시 공유해 취소나 뒤늦은 형제 오류가 최초 원인을 덮지 않게 한다. [Query 계약](spec/02-query.md#runtime별-query-요청-동시-실행-상한) | 2026-12-15 [#31](https://github.com/miinhlym/viewstem/issues/31) |
+| D181 | 내장 HTTP 실행기에 응답별 바이트 상한을 선택적으로 설정 | 기존 대용량 응답을 허용하면서 호스트가 Login과 데이터 응답을 각각 제한할 수 있다. 헤더가 없거나 압축된 응답도 일관되게 처리하도록 Fetch 본문 스트림에서 크기를 확인한다. [HTTP 계약](spec/01-datasource-auth.md) | 2026-12-15 [#33](https://github.com/miinhlym/viewstem/issues/33) |
 
 리소스 셋과 혼합 렌더링의 후속 선택은 [별도 결정 이력](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/history/resource-sets-browser-2026-11-16.md)에 있다. D144의 패키지 역할에서 바뀌는 부분과 D150–D158의 현재 호스트 구현 기준을 함께 확인할 수 있다.
 

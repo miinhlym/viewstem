@@ -201,3 +201,17 @@ test('child port validation stops an admitted sibling before its executor starts
   assert.match(queryErrors[0].error.location, /\/sources\/child$/);
   assert.equal(queryErrors[0].error.cause.code, 'TYPE_MISMATCH');
 });
+
+test('response overflow publishes no partial Query data and releases the Runtime slot', { timeout: 3000 }, async t => {
+  const runtime = runtimeFor(t, {
+    maxConcurrentQueryRequests: 1,
+    requestExecutor: createHttpExecutor({ maxResponseBodyBytes: 2,
+      transport: async url => new Response(url.pathname === '/large' ? 'abc' : 'ok') }),
+  });
+  const failed = await open(runtime, query({ first: source('/ok'), second: source('/large') }));
+  assert.equal((await settled(failed)).queryErrors[0].error.code, 'LIMIT_EXCEEDED');
+  assert.equal(failed.getQuery('results').getSnapshot().data, undefined);
+  const next = await open(runtime, single('/ok'));
+  await settled(next);
+  assert.equal(next.getQuery('results').getSnapshot().data.item, 'ok');
+});

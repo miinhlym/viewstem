@@ -20,6 +20,7 @@ Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promis
 |---|---|---|
 | `transport` | `typeof fetch`, global `fetch` | Receives evaluated URL and request options. |
 | `requestTimeoutMs` | Positive safe integer, 30000 | One deadline covers authorization, secret resolution, Login and the request. |
+| `maxResponseBodyBytes` | Positive safe integer, unlimited by default | Caps each Login and data response body separately, in bytes. |
 | `caller` | `unknown`, undefined | Trusted host identity/context passed to authorization and secret resolution. |
 | `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, public requests allowed if absent | Checks the destination before secret use and again after query parameter evaluation. Secret/Login plans require this callback. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | Resolve a named secret reference; default rejects with `EXECUTION_BLOCKED`. Keep this on a trusted server. |
@@ -30,6 +31,23 @@ For each Login and data request, `authorize` receives the same validated upperca
 Use a monotonic millisecond clock whose timers advance with `now()`. Exceptions from `now()` and `set()` use the HTTP error boundary. An exception from `clear()` leaves the settled execution result intact.
 
 The execution context's optional signal aborts the whole operation. Custom transports/resolvers receive cancellation signals; they should stop their own work. An abort or deadline rejects with `CANCELLED` or `TIMEOUT`.
+
+### Limit response size
+
+This example allows up to 5 MiB per response. For Login, also pass your existing `authorize` policy to the executor.
+
+```js
+import { createRuntime } from '@viewstem/core';
+import { createHttpExecutor } from '@viewstem/core/http';
+
+const runtime = createRuntime({
+  requestExecutor: createHttpExecutor({ maxResponseBodyBytes: 5 * 1024 * 1024 }),
+});
+```
+
+The executor counts bytes exposed by Fetch after decompression, regardless of `Content-Length`. Above the limit it stops reading, requests cancellation and fails with `LIMIT_EXCEEDED`. It returns no partial result and skips the data request if Login fails. Received chunks and parsing can use more memory than this limit.
+
+With a limit, a custom `transport` must return an unread Fetch response. A consumed or locked body fails with `HTTP_ERROR`. Invalid limits fail at executor creation with `INVALID_DEFINITION`.
 
 ## HttpExecutionPlan
 

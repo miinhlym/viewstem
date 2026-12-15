@@ -37,3 +37,5 @@ export async function startBrowserFixture() {
  window.errors=[];
  return {runtime,view,store,shared,writes,initialComplete:mounted.initialComplete,get calls(){return calls;},async replace(){const next=structuredClone(spec);next.states.count.initial=7;const result=await view.replace({view:next,url:{adapter,bindings:[{state:'count',history:'push'}]}});await result.initialComplete;},dispose(){runtime.dispose();store.dispose();}};
 }
+export { createHttpExecutor } from '@viewstem/core/http';
+export { checkHttpDecoding } from './fixtures/http-decoding.mjs';

@@ -9,7 +9,7 @@ const messages = {
   HTTP_ERROR: 'HTTP execution failed', TIMEOUT: 'HTTP execution timed out',
   CANCELLED: 'HTTP execution cancelled', EXECUTION_BLOCKED: 'HTTP execution blocked',
 };
-const failure = code => ({ code, message: messages[code] });
+const failure = code => ({ code, message: code === 'LIMIT_EXCEEDED' ? 'HTTP response body limit exceeded' : messages[code] });
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -104,11 +104,25 @@ function requestTemplate(request, allowWhole = false) {
 }
 const systemClock = { now: () => performance.now(), set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
 
+// Cancellation is cooperative. Cleanup must never delay or replace the terminal error.
+function cancelBody(stream) {
+  try { Promise.resolve(stream.cancel()).catch(() => {}); }
+  catch { /* A custom transport may throw synchronously. */ }
+}
+
+// Read internal slots across realms without consulting transport-defined properties.
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+const arrayBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer').get;
+const arrayByteOffset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset').get;
+const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
+
 export function createHttpExecutor({
-  transport = fetch, clock = systemClock, requestTimeoutMs = 30000,
+  transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
   caller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
 } = {}) {
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) invalid();
+  if (maxResponseBodyBytes !== undefined && (!Number.isSafeInteger(maxResponseBodyBytes) || maxResponseBodyBytes <= 0)) invalid();
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
   const authorizeRequest = authorize ?? (() => true);
   return async function executeRequest(originalPlan, { signal } = {}) {
@@ -117,6 +131,7 @@ export function createHttpExecutor({
     const controller = new AbortController();
     let timer;
     let terminal;
+    let cleanupBody;
     let deadline;
     let closed = false;
     let rejectStopped;
@@ -124,6 +139,8 @@ export function createHttpExecutor({
     function stop(code) {
       if (terminal) return;
       terminal = code;
+      // A transport may stop propagation of the shared abort event.
+      cleanupBody?.();
       controller.abort();
       rejectStopped(failure(code));
     }
@@ -140,7 +157,9 @@ export function createHttpExecutor({
       catch (error) { if (!terminal) stop(publicErrorCode(error)); }
     }
     function check() {
-      if (!terminal && clock.now() >= deadline) stop('TIMEOUT');
+      // Preserve clock failures before a body or expression handler can remap them.
+      try { if (!terminal && clock.now() >= deadline) stop('TIMEOUT'); }
+      catch (error) { if (!terminal) stop(publicErrorCode(error)); }
       if (terminal) throw failure(terminal);
     }
     const evaluate = createValueEvaluator(check);
@@ -150,6 +169,84 @@ export function createHttpExecutor({
       prepareHeaders(value); // Validate each declaration before evaluating/merging the next one.
       return value; // Keep null entries so they still remove inherited headers during merging.
     }
+    async function readLimitedBody(response, json) {
+      let reader;
+      let output;
+      let finished = false;
+      function cleanup() {
+        if (!reader) return;
+        // A failed cancel can leave read() pending. Release on abort without waiting
+        // for finally, and drop ownership before invoking transport callbacks.
+        const active = reader;
+        reader = undefined;
+        cleanupBody = undefined;
+        if (!finished) {
+          // End Fetch consumption even when the transport never settles read().
+          output?.error(failure(terminal ?? 'HTTP_ERROR'));
+          cancelBody(active);
+        }
+        try { active.releaseLock(); }
+        catch { /* Preserve the execution result. */ }
+      }
+      try {
+        const body = response.body;
+        if (response.bodyUsed) throw failure('HTTP_ERROR');
+        if (body === null) {
+          if (json) throw failure('HTTP_ERROR');
+          return '';
+        }
+        reader = body.getReader();
+        cleanupBody = cleanup;
+        let remaining = maxResponseBodyBytes;
+        const stream = new ReadableStream({
+          start(controller) { output = controller; },
+          async pull(controller) {
+            for (;;) {
+              check();
+              const { done, value } = await reader.read();
+              check();
+              if (done) {
+                finished = true;
+                controller.close();
+                cleanup();
+                return;
+              }
+              if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
+              const size = arrayByteLength.call(value);
+              // Fetch may retain every enqueued chunk until EOF, even empty ones.
+              if (size === 0) continue;
+              if (size > remaining) {
+                stop('LIMIT_EXCEEDED');
+                return;
+              }
+              // Pin the checked range before copying. A length-tracking view can
+              // grow concurrently, and the transport can reuse its storage.
+              const range = new Uint8Array(arrayBuffer.call(value), arrayByteOffset.call(value), size);
+              const copy = new Uint8Array(range);
+              remaining -= size;
+              controller.enqueue(copy);
+              return;
+            }
+          },
+        }, { highWaterMark: 0 });
+        check();
+        const limited = new Response(stream);
+        const result = await (json ? limited.json() : limited.text());
+        check();
+        if (!json) return result;
+        jsonValue(result);
+        check();
+        return result;
+      } catch {
+        check();
+        // Record the failure before a transport's cancel hook can re-enter the executor.
+        stop('HTTP_ERROR');
+        throw failure('HTTP_ERROR');
+      } finally {
+        cleanup();
+      }
+    }
+
     async function send(template, defaults, context, allowWhole = false) {
       check();
       const addressScope = { values: context };
@@ -190,16 +287,25 @@ export function createHttpExecutor({
       check();
       const response = await transport(url, { method, headers, body,
         signal: controller.signal, redirect: 'manual', credentials: 'omit' });
-      check();
+      try { check(); }
+      catch (error) {
+        if (maxResponseBodyBytes !== undefined) {
+          try { cancelBody(response.body); } catch { /* Ignore inaccessible late bodies. */ }
+        }
+        throw error;
+      }
       if (response.status < 200 || response.status > 299) throw failure('HTTP_ERROR');
       let resultBody = null;
       if (method !== 'HEAD' && ![204, 205].includes(response.status)) {
         const type = mediaType(response.headers.get('content-type'));
-        if (jsonType(type)) {
+        const json = jsonType(type);
+        if (!json && !type.startsWith('text/')) throw failure('HTTP_ERROR');
+        if (maxResponseBodyBytes !== undefined) {
+          resultBody = await readLimitedBody(response, json);
+        } else if (json) {
           try { resultBody = await response.json(); jsonValue(resultBody); }
           catch { throw failure('HTTP_ERROR'); }
-        } else if (type.startsWith('text/')) resultBody = await response.text();
-        else throw failure('HTTP_ERROR');
+        } else resultBody = await response.text();
       }
       check();
       return { status: response.status, headers: Object.fromEntries(response.headers), body: resultBody };
