@@ -113,6 +113,10 @@ countContract.implement(({ inputs }) => inputs.text.toFixed().length);
 registry.replaceResource({ action: { ...countAction, implementation: () => 'wrong' } });
 const count = scope.registerState<number>('count', { schema: { type: 'integer' }, initial: 0 });
 const httpOptions: HttpExecutorOptions = { authorize: ({ destination }) => destination.startsWith('https:') };
+createHttpExecutor({ authorize: ({ method }) => {
+  const verb: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' = method;
+  return verb === 'GET';
+} });
 const executor: RequestExecutor = createHttpExecutor(httpOptions);
 const twice: CelFunction<[number], number> = { name: 'twice', inputs: [{ type: 'number' }], output: { type: 'number' }, run: value => value * 2 };
 const celOptions: CelOptions = { inputs: { n: { type: 'number' } }, functions: [twice], limits: { depth: defaultCelLimits.depth } };

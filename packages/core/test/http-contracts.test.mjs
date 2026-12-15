@@ -959,6 +959,42 @@ test('P71-datasource-base-url-reference-is-a-dynamic-value', {}, async f => {
   assert.equal(f.seen[0].path, '/v1/data');
 });
 
+for (const phase of ['login', 'data']) for (const source of ['static', 'dynamic']) {
+  for (const method of ['GET', 'POST']) for (const policy of ['allow', 'get-only', 'deny-final']) {
+    test(`P72-authorize-${phase}-${source}-${method}-${policy}`, {}, async f => {
+      const login = phase === 'login';
+      const plan = login ? f.loginPlan() : f.basePlan();
+      plan.inputs.verb = method;
+      plan.datasource.secrets = { key: 'fixture-reference' };
+      const request = {
+        method: source === 'dynamic' ? ref('/ports/verb') : method,
+        path: `/${phase}`, params: { page: 1 }, headers: { 'X-Key': ref('/secrets/key') },
+      };
+      if (login) plan.datasource.auth.request = request;
+      else plan.request = request;
+
+      const destination = f.baseUrl + request.path;
+      const checks = [];
+      const outcome = await settle(f.execute({ authorize(context) {
+        if (new URL(context.destination).pathname !== '/v1/' + phase) return true;
+        checks.push(context);
+        if (policy === 'get-only') return context.method === 'GET';
+        return policy !== 'deny-final' || context.destination === destination;
+      } })(plan));
+
+      const early = policy === 'get-only' && method === 'POST';
+      const denied = early || policy === 'deny-final';
+      const expected = [{ caller: publicCaller, method, destination }];
+      if (!early) expected.push({ caller: publicCaller, method, destination: destination + '?page=1' });
+      assert.deepEqual(checks, expected);
+      assert.equal(f.secretCalls.length, early ? 0 : 1);
+      if (denied) errorIs(outcome, 'EXECUTION_BLOCKED');
+      else assert.equal(outcome.value.status, 200);
+      assert.deepEqual(f.seen.map(r => r.method), denied ? [] : login ? [method, 'GET'] : [method]);
+    });
+  }
+}
+
 for (const item of cases) nodeTest(item.id,async()=>{
   const f=await fixture(item.config);
   try{await item.run(f);}finally{await f.close();}
