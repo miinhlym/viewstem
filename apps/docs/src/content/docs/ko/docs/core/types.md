@@ -98,6 +98,7 @@ type JsonValue = null | boolean | number | string
 | <a id="viewapplication"></a>`ViewApplication` | [runtime](/ko/docs/core/runtime/) |
 | <a id="nodesnapshot"></a>`NodeSnapshot` | [view](/ko/docs/core/view/) |
 | <a id="viewsnapshot"></a>`ViewSnapshot` | [view](/ko/docs/core/view/) |
+| <a id="httpruntimeoptions"></a>`HttpRuntimeOptions` | [runtime](/ko/docs/core/runtime/) |
 | <a id="runtimeoptions"></a>`RuntimeOptions` | [runtime](/ko/docs/core/runtime/) |
 | <a id="runtime"></a>`Runtime` | [runtime](/ko/docs/core/runtime/) |
 | <a id="createruntime"></a>`createRuntime` | [runtime](/ko/docs/core/runtime/) |

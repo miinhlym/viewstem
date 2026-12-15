@@ -12,6 +12,8 @@ import { createHttpExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
+자동 Query를 포함한 모든 내장 HTTP 요청에 승인을 요구하려면 [Runtime](../runtime/)의 `http.authorize`를 사용하세요.
+
 ## createHttpExecutor(options?)
 
 `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promise<HttpResponse>`를 반환합니다. Runtime의 `requestExecutor`로 주입할 수 있습니다.

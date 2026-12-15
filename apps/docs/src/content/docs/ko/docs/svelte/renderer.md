@@ -28,6 +28,7 @@ Runtime을 만들거나 기존 Runtime을 주입할 수 있습니다. 두 방식
 | `connectors?: readonly ComponentConnector[]` | 공통 | 기본 DOM·Svelte 렌더링 구현과 함께 사용할 `ComponentConnector`를 추가합니다. |
 | `registry?: Registry` | 생성 | 기존 Core Registry를 사용합니다. 기본값은 `functions`로 설정한 새 Registry입니다. |
 | `stateStore?: StateStore` | 생성 | 호스트 소유 StateStore를 사용합니다. 기본값은 새 Runtime이 소유하는 Store입니다. |
+| `http?: RuntimeOptions['http']` | 생성 | [Core HTTP 정책](/ko/docs/core/runtime/)으로 자동 Query까지 승인합니다. `http.authorize`가 필수이며 `runtime` 또는 `requestExecutor`와 함께 지정할 수 없습니다. |
 | `requestExecutor?: RequestExecutor` | 생성 | Query의 HTTP 요청 계획을 주어진 콜백과 중단 신호로 실행합니다. 기본값은 Core의 HTTP 실행기입니다. |
 | `resourceResolver?: RuntimeOptions['resourceResolver']` | 생성 | View를 생성하거나 교체할 때 없는 리소스 정의를 제공합니다. 요청받은 종류와 ID에 해당하는 정의를 값이나 Promise로 반환합니다. 이 콜백의 제한 시간 정책은 `requestTimeoutMs`와 별개입니다. |
 | `authorize?: RuntimeOptions['authorize']` | 생성 | Action 호출과 기존 View 변경을 동기적으로 인가합니다. 허용할 때 `true`를 반환합니다. |

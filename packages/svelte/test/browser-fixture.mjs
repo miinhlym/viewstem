@@ -102,3 +102,5 @@ export async function errorOf(run) {
   try { await run(); return null; } catch (error) { return { code: error.code, message: error.message }; }
 }
 export async function settle(handle) { await handle.whenRendered(); await tick(); }
+
+export { verifyCreation, verifyInjection } from '../../core/test/fixtures/runtime-options.mjs';

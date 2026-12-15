@@ -12,6 +12,8 @@ import { createHttpExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
+Use [Runtime](../runtime/) `http.authorize` to require approval for all built-in HTTP requests, including automatic Queries.
+
 ## createHttpExecutor(options?)
 
 Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promise<HttpResponse>`. It can be supplied as a Runtime `requestExecutor`.

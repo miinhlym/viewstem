@@ -86,7 +86,7 @@ await serviceApi.saveDefinition(view.exportDefinition());
 | registry.updateResource(definition) | 의존 정의까지 검증한 뒤 기존 정의를 교체. 등록된 코드 Action이나 바인딩을 유지하는 코드 Component의 계약이 직접 또는 Type 갱신으로 바뀌면 원자적으로 거절. 새 Action 계약은 새 ID로 등록하고 Component 계약은 바인딩과 함께 명시적으로 교체 |
 | registry.registerComponentContract(contract) | 코드 Component의 계약 등록. View에서 곧바로 표시할 때는 해당 ID에 구현 바인딩 필요 |
 | createStateStore() | 서비스가 소유할 core Store 생성. createScope()로 격리된 소유 범위 생성 |
-| createRuntime(options?) | Registry 생략 시 생성, stateStore·requestExecutor·resourceResolver 선택. Store 생략 시 core가 생성·소유하며 주입 Store의 수명은 서비스가 유지. 실제 필요한 의존성이 없을 때만 오류 |
+| createRuntime(options?) | Registry 생략 시 생성, stateStore·resourceResolver 선택, [http 정책](01-datasource-auth.md) 또는 requestExecutor 선택. Store 생략 시 core가 생성·소유하며 주입 Store의 수명은 서비스가 유지. 실제 필요한 의존성이 없을 때만 오류 |
 | runtime.createView(source, options?) | 구조를 확정한 뒤 View 반환. `view.initial`로 최초 적용을 식별 |
 | runtime.invokeAction(request) | View 없이 Runtime 수명 안에서 독립 호출 시작. 선택적 `signal`로 해당 호출 취소 |
 | view.updateDefinition(viewSpec, options?) / view.setInputs(inputs, options?) | 다음 전체 View spec 또는 입력을 원자 reconcile. 같은 owner·노드 ID·대상 정의의 상태 유지. 확정 전 `signal` 취소나 실패 시 기존 정의·상태 유지 |
@@ -96,6 +96,8 @@ await serviceApi.saveDefinition(view.exportDefinition());
 | runtime.dispose() / view.dispose() | 소유 실행을 즉시 막고 구조 정리 완료 또는 실패를 Promise로 반환. 서비스 Store의 외부 소유 셀은 유지. 반복 호출은 같은 Promise를 반환 |
 | view.invokeAction({actionRef 또는 action, inputs?, signal?}) | View 수명 안에서 독립 호출 시작. 공개 대상·권한·입력 검증 후 실행하고 실제 결과/void 또는 공통 오류 반환 |
 | context.invokeAction({actionRef 또는 action, inputs?}) | 코드 Action의 부모에 연결된 하위 호출. 부모 owner·스택·취소를 상속하며 변경 불가. 명시 입력·대상·권한·출력 검증 후 결과/오류 Promise 반환 [U35] |
+
+**Runtime 설정 전달(D183).** `createRuntime`은 지원하는 설정을 원본 객체에서 각 한 번 읽는다. 클래스 getter와 열거되지 않는 속성도 적용하며 관계없는 속성값은 읽지 않는다. Svelte `createRenderer`가 Runtime을 생성할 때도 같은 규칙을 적용한다. 기존 Runtime을 주입할 때는 생성 옵션을 함께 지정할 수 없다. 생성 옵션의 존재만으로 값을 읽기 전에 `INVALID_DEFINITION`을 반환하며 주입 Runtime은 호스트 소유로 유지한다. `connectors`와 `onError`는 두 경로 모두 허용한다.
 
 최초 적용은 `view.initial`이 식별하고 각 변경은 새 `ViewApplication`을 반환한다. `view.whenSettled(application)`은 해당 적용의 실행 가능한 최초 Query가 정리되면 `{generation, queryErrors}`를 반환한다. 개별 오류는 보고에 넣고 다른 준비된 UI는 먼저 표시할 수 있다. 외부 입력이나 gate를 기다리는 Query는 완료를 막지 않는다. 적용 구조나 타입 검증이 실패하면 기존 View와 Store를 보존한다. 완료 전에 적용이 폐기되거나 대체되면 `CANCELLED`다.
 

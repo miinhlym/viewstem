@@ -40,4 +40,6 @@ export type ViewstemViewComponentProps = OwnedSourceProps | ViewstemSourceProps 
 });
 export interface RenderOptions { readonly context?: Map<unknown, unknown>; readonly onError?: RendererErrorListener; readonly fallback?: RenderFallback; }
 export type Renderer = CoreRenderer<RenderOptions, HTMLElement>;
-export type RendererOptions = { readonly onError?: RendererErrorListener; readonly connectors?: readonly ComponentConnector[] } & ((RuntimeOptions & { readonly runtime?: never }) | ({ readonly runtime: Runtime } & { readonly [K in keyof RuntimeOptions]?: never }));
+type KeysOfUnion<T> = T extends unknown ? keyof T : never;
+export type RuntimeKey = KeysOfUnion<RuntimeOptions>;
+export type RendererOptions = { readonly onError?: RendererErrorListener; readonly connectors?: readonly ComponentConnector[] } & ((RuntimeOptions & { readonly runtime?: never }) | ({ readonly runtime: Runtime } & { readonly [K in RuntimeKey]?: never }));
