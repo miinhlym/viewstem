@@ -28,6 +28,7 @@ Choose Runtime creation or Runtime injection. Both accept `onError`. Providing `
 | `connectors?: readonly ComponentConnector[]` | Both | Add browser connectors alongside the included DOM and Svelte connectors. |
 | `registry?: Registry` | Create | Use an existing core Registry. Defaults to a new Registry configured with `functions`. |
 | `stateStore?: StateStore` | Create | Use a host-owned StateStore. Defaults to a store owned by the new Runtime. |
+| `http?: RuntimeOptions['http']` | Create | Require [Core HTTP approval](/docs/core/runtime/) even for automatic Queries. Supply `http.authorize` and omit both `runtime` and `requestExecutor`. |
 | `requestExecutor?: RequestExecutor` | Create | Execute HTTP request plans from Queries using the supplied callback and its abort signal. Defaults to core's HTTP executor. |
 | `resourceResolver?: RuntimeOptions['resourceResolver']` | Create | Supply a missing resource definition during View creation or replacement. Return the requested kind and ID. The callback may return a value or a promise. Its timeout policy is independent of `requestTimeoutMs`. |
 | `authorize?: RuntimeOptions['authorize']` | Create | Synchronously authorize Action invocation and changes to an existing View. Return `true` to allow the operation. |

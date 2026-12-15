@@ -94,8 +94,13 @@ export function attachComponentView(renderer: Renderer, view: View, target: HTML
   });
 }
 
-export function createRenderer({ runtime: injected, onError, connectors = [], ...runtimeOptions }: RendererOptions = {}): Renderer {
-  if (injected && Object.keys(runtimeOptions).length) throw failure('INVALID_DEFINITION', 'Runtime injection and Runtime options are mutually exclusive.');
+export function createRenderer(options: RendererOptions = {}): Renderer {
+  // Object rest omits inherited getters and non-enumerable policy settings.
+  const hasHttp = 'http' in options;
+  if (hasHttp && 'requestExecutor' in options) throw failure('INVALID_DEFINITION', 'Choose either http or requestExecutor.');
+  const { runtime: injected, onError, connectors = [], http, ...rest } = options;
+  if (injected && (hasHttp || Object.keys(rest).length)) throw failure('INVALID_DEFINITION', 'Runtime injection and Runtime options are mutually exclusive.');
+  const runtimeOptions = hasHttp ? { ...rest, http } : rest;
   const runtime = injected ?? createRuntime(runtimeOptions as Parameters<typeof createRuntime>[0]);
   const browserConnectors = [svelteConnector, ...connectors];
   const browser = createBrowserRenderer({ runtime, connectors: browserConnectors, ...(onError ? { onError } : {}) });

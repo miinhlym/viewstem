@@ -46,6 +46,11 @@ const contract: ComponentContract = {kind:'Component',id:'Explicit',spec:{}};
 const spec: ViewSpec = {render:{id:'root',componentRef:'Explicit'}};
 const requestExecutor: RequestExecutor = async () => ({status:200,headers:{},body:null});
 createRenderer({requestExecutor});
+createRenderer({http: {authorize: ({method}) => method === 'GET'}});
+// @ts-expect-error Runtime injection excludes HTTP policy settings
+createRenderer({runtime, http: {authorize: () => true}});
+// @ts-expect-error Only one executor may be configured
+createRenderer({requestExecutor, http: {authorize: () => true}});
 createRenderer({runtime});
 declare const adapter: ComponentAdapter;
 runtime.registry.registerResourceSet(defineResourceSet({ id: 'consumer', version: '1', components: [svelteComponent(contract, adapter)] }));
@@ -199,6 +204,21 @@ import { mount, unmount } from 'svelte';
 import Button from './Button.svelte';
 import Standalone from './Standalone.svelte';
 if (Object.keys(publicApi).sort().join(',') !== 'SVELTE_CONNECTOR_ID,ViewstemView,createRenderer,svelteComponent,svelteConnector,transformError') throw new Error('unexpected public exports');
+let checks = 0;
+class PolicyOptions {
+  get http() { return { authorize() { checks++; return false; } }; }
+}
+const guarded = createRenderer(new PolicyOptions());
+const query = {
+  sources: { item: { datasource: { kind: 'Http', baseUrl: location.origin }, request: { method: 'GET', path: '/data' } } },
+  transform: { input: { '@path': '/sources' } },
+};
+try {
+  await guarded.runtime.invokeAction({ action: { steps: [{ kind: 'Query', spec: query }] } });
+  throw new Error('HTTP policy was ignored');
+} catch (error) {
+  if (error.code !== 'EXECUTION_BLOCKED' || checks !== 1) throw error;
+} finally { await guarded.dispose(); }
 const renderer = createRenderer();
 if ('variable' in renderer.runtime || 'fork' in renderer.runtime.registry) throw new Error('implementation exposed');
 const { registry } = renderer.runtime;

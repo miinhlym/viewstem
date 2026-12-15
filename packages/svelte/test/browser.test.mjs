@@ -17,6 +17,48 @@ async function browserTest(t, run) {
   await run(page);
 }
 
+test('public renderer preserves HTTP policies even outside enumerable own properties', t => browserTest(t, async page => {
+  const result = await page.evaluate(async () => {
+    const F = Fixture;
+    let reads = 0, checks = 0, sends = 0;
+    const policy = { authorize() { checks++; return false; } };
+    class Options {
+      get http() { reads++; return policy; }
+    }
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => { sends++; return Response.json({}); };
+    const errors = [];
+    try {
+      for (const options of [new Options(), Object.defineProperty({}, 'http', { value: policy })]) {
+        const renderer = F.publicRenderer(options);
+        const spec = {
+          sources: { item: { datasource: { kind: 'Http', baseUrl: 'https://example.test' }, request: { method: 'GET', path: '/data' } } },
+          transform: { input: { '@path': '/sources' } },
+        };
+        const error = await F.errorOf(() => renderer.runtime.invokeAction({ action: { steps: [{ kind: 'Query', spec }] } }));
+        errors.push(error?.code);
+        await renderer.dispose();
+      }
+    } finally { globalThis.fetch = originalFetch; }
+    const policyReads = reads;
+    const runtime = F.publicRuntime();
+    for (const options of [
+      { http: undefined }, Object.defineProperty({}, 'http', { value: undefined }),
+      Object.assign(new Options(), { runtime }),
+      Object.defineProperty({ http: policy }, 'requestExecutor', { value: () => {} }),
+    ]) {
+      const error = await F.errorOf(async () => F.publicRenderer(options).dispose());
+      errors.push(error?.code);
+    }
+    await runtime.dispose();
+    return { errors, reads: policyReads, checks, sends };
+  });
+  assert.deepEqual(result, {
+    errors: ['EXECUTION_BLOCKED', 'EXECUTION_BLOCKED', ...Array(4).fill('INVALID_DEFINITION')],
+    reads: 1, checks: 2, sends: 0,
+  });
+}));
+
 test('public renderer mounts, updates, borrows and detaches with the new API', t => browserTest(t, async page => {
   const result = await page.evaluate(async () => {
     const F = Fixture, registry = F.createRegistry();
