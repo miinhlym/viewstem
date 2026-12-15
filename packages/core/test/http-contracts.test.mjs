@@ -1329,3 +1329,60 @@ nodeTest('limited reads copy only the checked range when shared storage grows', 
     globalThis.Uint8Array = Bytes;
   }
 });
+
+nodeTest('limited reads skip empty chunks before forwarding bytes to Fetch', { timeout: 3000 }, async t => {
+  const empty = new Uint8Array();
+  const response = streamed([...Array(100).fill(empty), bytes('a'), empty]);
+  // The source is already populated. Observe only the forwarding stream.
+  const enqueue = t.mock.method(ReadableStreamDefaultController.prototype, 'enqueue');
+  const execute = createHttpProbe({ maxResponseBodyBytes: 1, transport: () => response });
+  assert.equal((await execute(bodyPlan())).body, 'a');
+  assert.deepEqual(enqueue.mock.calls.map(call => call.arguments[0].byteLength), [1]);
+});
+
+nodeTest('limited reads distinguish empty chunks from EOF and overflow', { timeout: 3000 }, async () => {
+  const empty = new Uint8Array();
+  const read = response => createHttpProbe({ maxResponseBodyBytes: 1, transport: () => response })(bodyPlan());
+  assert.equal((await read(streamed([empty, empty]))).body, '');
+  await assert.rejects(read(streamed([empty], 'application/json')), { code: 'HTTP_ERROR' });
+  await assert.rejects(read(streamed([bytes('a'), empty, bytes('b')])), { code: 'LIMIT_EXCEEDED' });
+  await assert.rejects(read(streamed([new Uint16Array()])), { code: 'HTTP_ERROR' });
+});
+
+nodeTest('limited reads stay cancellable while waiting after empty chunks', { timeout: 3000 }, async () => {
+  for (const code of ['CANCELLED', 'TIMEOUT']) {
+    const clock = new Clock(), caller = new AbortController(), waiting = deferred();
+    let pulls = 0, cancels = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (++pulls <= 3) controller.enqueue(new Uint8Array());
+        else waiting.resolve();
+      },
+      cancel() { cancels++; },
+    }, { highWaterMark: 0 });
+    const execute = createHttpProbe({ maxResponseBodyBytes: 1, clock, requestTimeoutMs: 10,
+      transport: () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
+    const result = execute(bodyPlan(), { signal: caller.signal });
+    await waiting.promise;
+    if (code === 'TIMEOUT') clock.advance(10);
+    else caller.abort();
+    await assert.rejects(result, { code });
+    assert.deepEqual([pulls, cancels, body.locked, clock.timers.size], [4, 1, false, 0]);
+  }
+});
+
+nodeTest('limited reads check the deadline on each empty chunk', { timeout: 3000 }, async () => {
+  const clock = new Clock();
+  const body = new ReadableStream({
+    pull(controller) {
+      clock.time++;
+      if (clock.time > 5) controller.close();
+      else controller.enqueue(new Uint8Array());
+    },
+  }, { highWaterMark: 0 });
+  const execute = createHttpProbe({ maxResponseBodyBytes: 1, clock, requestTimeoutMs: 3,
+    transport: () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
+  await assert.rejects(execute(bodyPlan()), { code: 'TIMEOUT' });
+  assert.equal(clock.time, 3);
+  assert.equal(body.locked, false);
+});

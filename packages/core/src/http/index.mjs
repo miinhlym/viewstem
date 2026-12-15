@@ -201,27 +201,32 @@ export function createHttpExecutor({
         const stream = new ReadableStream({
           start(controller) { output = controller; },
           async pull(controller) {
-            check();
-            const { done, value } = await reader.read();
-            check();
-            if (done) {
-              finished = true;
-              controller.close();
-              cleanup();
+            for (;;) {
+              check();
+              const { done, value } = await reader.read();
+              check();
+              if (done) {
+                finished = true;
+                controller.close();
+                cleanup();
+                return;
+              }
+              if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
+              const size = arrayByteLength.call(value);
+              // Fetch may retain every enqueued chunk until EOF, even empty ones.
+              if (size === 0) continue;
+              if (size > remaining) {
+                stop('LIMIT_EXCEEDED');
+                return;
+              }
+              // Pin the checked range before copying. A length-tracking view can
+              // grow concurrently, and the transport can reuse its storage.
+              const range = new Uint8Array(arrayBuffer.call(value), arrayByteOffset.call(value), size);
+              const copy = new Uint8Array(range);
+              remaining -= size;
+              controller.enqueue(copy);
               return;
             }
-            if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
-            const size = arrayByteLength.call(value);
-            if (size > remaining) {
-              stop('LIMIT_EXCEEDED');
-              return;
-            }
-            // Pin the checked range before copying. A length-tracking view can
-            // grow concurrently, and the transport can reuse its storage.
-            const range = new Uint8Array(arrayBuffer.call(value), arrayByteOffset.call(value), size);
-            const copy = new Uint8Array(range);
-            remaining -= size;
-            controller.enqueue(copy);
           },
         }, { highWaterMark: 0 });
         check();
