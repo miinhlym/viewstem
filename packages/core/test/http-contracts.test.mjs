@@ -1210,3 +1210,38 @@ nodeTest('limited reads distinguish one-shot clock errors from stream errors', a
     assert.equal(clock.timers.size, 0);
   }
 });
+
+for (const code of ['TIMEOUT', 'CANCELLED']) {
+  nodeTest(`${code} releases a pending Fetch reader even when cancel cannot end the read`, { timeout: 3000 }, async () => {
+    for (const mode of ['throw', 'reject', 'pending']) {
+      const clock = new Clock(), caller = new AbortController(), started = deferred();
+      const body = new ReadableStream({ pull() { started.resolve(); } }, { highWaterMark: 0 });
+      const response = new Response(body, { headers: { 'content-type': 'text/plain' } });
+      const acquire = body.getReader.bind(body);
+      let cancels = 0, releases = 0;
+      body.getReader = () => {
+        const reader = acquire();
+        const release = reader.releaseLock.bind(reader);
+        reader.releaseLock = () => { releases++; release(); };
+        reader.cancel = () => {
+          cancels++;
+          if (mode === 'throw') throw Error('private');
+          return mode === 'reject' ? Promise.reject(Error('private')) : new Promise(() => {});
+        };
+        return reader;
+      };
+      const execute = createHttpProbe({ clock, requestTimeoutMs: 10, maxResponseBodyBytes: 1,
+        transport: () => response });
+      const result = execute(bodyPlan(), { signal: caller.signal });
+      await started.promise;
+      assert.equal(body.locked, true);
+      if (code === 'TIMEOUT') clock.advance(10);
+      else caller.abort();
+      await assert.rejects(result, { code });
+      assert.equal(body.locked, false);
+      assert.deepEqual([cancels, releases, clock.timers.size], [1, 1, 0]);
+      assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
+      await body.cancel();
+    }
+  });
+}

@@ -118,10 +118,16 @@ const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength'
 async function readLimitedBody(response, limit, json, signal, check, stop) {
   let reader;
   let finished = false;
-  function cancel() {
-    if (!reader || finished) return;
-    finished = true;
-    cancelBody(reader);
+  function cleanup() {
+    if (!reader) return;
+    // A failed cancel can leave read() pending. Release on abort without waiting
+    // for finally, and drop ownership before invoking transport callbacks.
+    const active = reader;
+    reader = undefined;
+    signal.removeEventListener('abort', cleanup);
+    if (!finished) cancelBody(active);
+    try { active.releaseLock(); }
+    catch { /* Preserve the execution result. */ }
   }
   try {
     const body = response.body;
@@ -131,7 +137,7 @@ async function readLimitedBody(response, limit, json, signal, check, stop) {
       return '';
     }
     reader = body.getReader();
-    signal.addEventListener('abort', cancel, { once: true });
+    signal.addEventListener('abort', cleanup, { once: true });
     const decoder = new TextDecoder();
     let remaining = limit;
     let text = '';
@@ -163,10 +169,7 @@ async function readLimitedBody(response, limit, json, signal, check, stop) {
     stop('HTTP_ERROR');
     throw failure('HTTP_ERROR');
   } finally {
-    cancel();
-    signal.removeEventListener('abort', cancel);
-    try { reader?.releaseLock(); }
-    catch { /* Preserve the execution result. */ }
+    cleanup();
   }
 }
 
