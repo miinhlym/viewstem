@@ -166,7 +166,7 @@ export function createHttpExecutor({
       check();
       const url = joinAddress(baseUrl, path);
       const destination = url.href;
-      if (!await authorizeRequest({ caller, destination })) throw failure('EXECUTION_BLOCKED');
+      if (!await authorizeRequest({ caller, method, destination })) throw failure('EXECUTION_BLOCKED');
       check();
       // Only a request with an authorized destination receives this capability.
       // Recursive expressions retain the same scope; token extraction gets none.
@@ -186,7 +186,7 @@ export function createHttpExecutor({
       const evaluated = { method };
       if (own(request, 'body')) evaluated.body = literal ? request.body : await evaluate(request.body, scope);
       const body = encodeBody(evaluated, headers);
-      if (!await authorizeRequest({ caller, destination: url.href })) throw failure('EXECUTION_BLOCKED');
+      if (!await authorizeRequest({ caller, method, destination: url.href })) throw failure('EXECUTION_BLOCKED');
       check();
       const response = await transport(url, { method, headers, body,
         signal: controller.signal, redirect: 'manual', credentials: 'omit' });
