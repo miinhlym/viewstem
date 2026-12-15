@@ -123,7 +123,7 @@ const celOptions: CelOptions = { inputs: { n: { type: 'number' } }, functions: [
 const computed: unknown = compileCel('twice(n)', celOptions)({ n: 2 });
 const value: CelValue = 2;
 evaluateCel('n', { n: value }, celOptions);
-const runtime = createRuntime({ registry, stateStore: store, requestExecutor: executor });
+const runtime = createRuntime({ registry, stateStore: store, requestExecutor: executor, maxConcurrentQueryRequests: 2 });
 createRegistry().registerAction(countAction);
 createRuntime({ resourceResolver: async () => undefined });
 const runtimeCleanup: Promise<void> = runtime.dispose();

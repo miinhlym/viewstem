@@ -26,11 +26,18 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 | `authorize` | 동기 콜백, 없음 | Action 호출이나 View 갱신·교체를 승인합니다. 설정했다면 명시적 `true`만 허용입니다. |
 | `functions` | 읽기 전용 `CelFunction[]`, Registry 함수 목록 | 실행에 사용하는 CEL 함수입니다. 등록·실행 환경을 호환되게 유지하세요. |
 | `hostCapabilities` | 읽기 전용 이름·값 맵, 빈 맵 | 등록한 코드 Action이 필수로 선언한 기능을 실행 시 제공합니다. |
+| `maxConcurrentQueryRequests` | 양의 안전 정수, 기본 무제한 | 같은 Runtime에서 동시에 실행하는 Query 요청 계획 수를 제한합니다. |
 | `requestTimeoutMs` | 양의 안전 정수, 30000ms | Query/HTTP 요청 제한 시간입니다. 사용자 실행기도 취소를 따라야 합니다. |
 | `urlCleanupTimeoutMs` | 양의 안전한 정수, 30000ms | View 교체 중 이전 URL 키 제거의 제한 시간입니다. |
 | `clock` | `TimerClock`, 시스템 스케줄러 | Query 타이머용입니다. `now`는 시계와 함께 증가하는 숫자 또는 함수이며 `setTimeout`, `clearTimeout`과 같은 시간 기준을 사용합니다. |
 
 해결한 선언은 검증 후 함께 게시합니다. `updateDefinition()`·`applyResourceSets()`·독립 Action 호출은 각 호출에서 선택한 Registry에서 참조를 찾습니다.
+
+### Query 요청 동시 실행 제한
+
+`createRuntime({ maxConcurrentQueryRequests: 2 })`로 설정하면 모든 View의 조회와 Action에서 실행한 Query가 최대 두 요청을 동시에 실행합니다. 예를 들어 하위 Query 두 개가 각각 두 요청을 보내면 먼저 두 건이 시작되고, 한 건이 끝날 때마다 다음 요청이 시작됩니다. 상위 Query와 캐시에서 읽은 결과는 자리를 차지하지 않습니다.
+
+대기 중 취소된 요청은 실행하지 않습니다. `requestTimeoutMs`는 대기 시간을 제외하고 각 실행 계획이 시작될 때부터 적용합니다. 취소나 시간 초과 시 자리를 반환하므로 실제 외부 작업 수도 제한하려면 사용자 정의 실행기가 `AbortSignal`을 따라야 합니다.
 
 ## createView(source, options?)
 

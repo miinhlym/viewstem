@@ -32,6 +32,7 @@ Choose Runtime creation or Runtime injection. Both accept `onError`. Providing `
 | `resourceResolver?: RuntimeOptions['resourceResolver']` | Create | Supply a missing resource definition during View creation or replacement. Return the requested kind and ID. The callback may return a value or a promise. Its timeout policy is independent of `requestTimeoutMs`. |
 | `authorize?: RuntimeOptions['authorize']` | Create | Synchronously authorize Action invocation and changes to an existing View. Return `true` to allow the operation. |
 | `functions?: readonly CelFunction[]` | Create | Configure custom CEL functions for execution and for validation in a renderer-created Registry. An injected Registry supplies its own functions. |
+| `maxConcurrentQueryRequests?: number` | Create | Limit concurrent Query request plans in the [Runtime](/docs/core/runtime/). Accepts a positive safe integer. Omit for unlimited concurrency. |
 | `requestTimeoutMs?: number` | Create | Core HTTP request timeout in milliseconds. Accepts a positive safe integer and defaults to `30000`. |
 | `clock?: TimerClock` | Create | Supply the clock and timers for Query timeouts and polling. Defaults to core's built-in timers. |
 | `onError?: RendererErrorListener` | Both | Observe diagnostics from this renderer's connections. |

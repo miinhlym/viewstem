@@ -33,10 +33,10 @@ function definitions() {
     }, transform: { input: { left: ref('/sources/left'), right: ref('/sources/right') } },
   } } };
 }
-function setup(t, settings = {}, edit = () => {}) {
+function setup(t, { maxConcurrentQueryRequests, ...settings } = {}, edit = () => {}) {
   const queries = definitions(); edit(queries);
   const requests = [], clock = new Clock();
-  const engine = createQueryEngine({ registry: { get: (kind, id) => kind === 'Query' ? queries[id] : undefined, types: () => ({}) },
+  const engine = createQueryEngine({ maxConcurrentQueryRequests, registry: { get: (kind, id) => kind === 'Query' ? queries[id] : undefined, types: () => ({}) },
     requestExecutor: (plan, { signal }) => { const completion = deferred(); requests.push({ plan, signal, ...completion }); return completion.promise; },
   });
   const query = engine.createUsage('root', { inputs: { a: 1, b: 1 }, clock, ...settings });
@@ -64,14 +64,16 @@ test('C02 only unchanged child inputs reuse; previous data stays stale until all
   await f.reply(3, ['new']); assert.deepEqual(plain(f.query.getSnapshot().data), { left: ['new'], right: ['right'] });
   assert.deepEqual(plain(previous.data), { left: ['left'], right: ['right'] });
 });
-test('C04 nested errors preserve actual declaration locations and last complete pair', async t => {
-  const f = setup(t); await f.initial(); f.query.update({ inputs: { a: 2, b: 2 } }); await flush();
-  await f.reply(3, ['partial']); await f.reply(4, null, 'HTTP_ERROR');
-  const state = f.query.getSnapshot(); assert.equal(state.status, 'error'); assert.equal(state.error.location, '/spec/sources/right');
-  assert.equal(state.error.cause.location, '/spec/sources/main'); assert.equal(state.error.cause.resource.id, 'right');
-  assert.deepEqual(plain(state.data), { left: ['left'], right: ['right'] }); assert.equal(state.stale, true);
-  assert.equal(JSON.stringify(state.error).includes('private'), false);
-});
+for (const limit of [undefined, 1]) test(
+  'C04 nested errors preserve actual declaration locations and last complete pair' + (limit ? ' with a request limit' : ''),
+  async t => {
+    const f = setup(t, { maxConcurrentQueryRequests: limit }); await f.initial(); f.query.update({ inputs: { a: 2, b: 2 } }); await flush();
+    await f.reply(3, ['partial']); await f.reply(4, null, 'HTTP_ERROR');
+    const state = f.query.getSnapshot(); assert.equal(state.status, 'error'); assert.equal(state.error.location, '/spec/sources/right');
+    assert.equal(state.error.cause.location, '/spec/sources/main'); assert.equal(state.error.cause.resource.id, 'right');
+    assert.deepEqual(plain(state.data), { left: ['left'], right: ['right'] }); assert.equal(state.stale, true);
+    assert.equal(JSON.stringify(state.error).includes('private'), false);
+  });
 test('C05 refresh waves await their own next fresh execution', async t => {
   const f = setup(t); await flush(); let a = false, b = false;
   const first = f.query.refresh().then(() => { a = true; });
@@ -205,4 +207,35 @@ test('updating a static interval replaces its timer and refresh re-enable restor
   f.query.update({ refresh: false }); assert.equal(f.clock.tasks.size, 0);
   f.query.update({ refresh: true }); await f.clock.advance(200); assert.equal(f.requests.length, 6);
   await f.reply(5, []); await f.reply(6, []);
+});
+
+test('Query timeout starts on admission and a late completion cannot release a second slot', async () => {
+  const clock = new Clock(), requests = [];
+  const engine = createQueryEngine({
+    registry: { get() {} }, clock, requestTimeoutMs: 60, maxConcurrentQueryRequests: 1,
+    requestExecutor: (plan, { signal }) => {
+      const task = deferred();
+      requests.push({ ...task, signal });
+      return task.promise;
+    },
+  });
+  const start = () => engine.execute(definitions().left, { inputs: { value: 1 } });
+  const first = start(), second = start(), third = start();
+  const expired = assert.rejects(first, { code: 'TIMEOUT' });
+  assert.equal(clock.tasks.size, 1);
+  await clock.advance(60);
+  await expired;
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(requests.length, 2);
+  assert.equal(clock.tasks.size, 1);
+  requests[0].resolve({ body: 'late' });
+  await clock.advance(59);
+  assert.equal(requests.length, 2);
+  requests[1].resolve({ body: 'second' });
+  assert.equal(await second, 'second');
+  await clock.advance(59);
+  assert.equal(requests.length, 3);
+  requests[2].resolve({ body: 'third' });
+  assert.equal(await third, 'third');
+  assert.equal(clock.tasks.size, 0);
 });

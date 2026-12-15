@@ -59,10 +59,45 @@ export function joinRows(left, right, step) {
   return result;
 }
 
+// A released slot transfers directly to the oldest waiter, including while its
+// continuation is pending. Only direct request plans acquire slots.
+function requestSlots(limit) {
+  if (!Number.isSafeInteger(limit) || limit <= 0) fail('INVALID_DEFINITION');
+  const waiting = new Set();
+  let active = 0;
+  return {
+    acquire(signal) {
+      if (active < limit) {
+        active++;
+        return;
+      }
+      return new Promise((resolve, reject) => {
+        const cancel = () => {
+          waiting.delete(admit);
+          reject(publicError('CANCELLED'));
+        };
+        const admit = () => {
+          signal.removeEventListener('abort', cancel);
+          resolve();
+        };
+        waiting.add(admit);
+        signal.addEventListener('abort', cancel, { once: true });
+      });
+    },
+    release() {
+      const next = waiting.values().next().value;
+      if (!next) { active--; return; }
+      waiting.delete(next);
+      next();
+    },
+  };
+}
+
 /** Query definitions are resolved by the registry; usage lifetimes own all reuse. */
-export function createQueryEngine({ registry, requestExecutor, requestTimeoutMs = 30_000, functions = registry?.functions ?? [], clock = { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id) } } = {}) {
+export function createQueryEngine({ registry, requestExecutor, maxConcurrentQueryRequests, requestTimeoutMs = 30_000, functions = registry?.functions ?? [], clock = { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: id => clearTimeout(id) } } = {}) {
   if (!registry || typeof registry.get !== 'function' || typeof requestExecutor !== 'function'
       || !Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) fail('INVALID_DEFINITION');
+  const slots = maxConcurrentQueryRequests === undefined ? undefined : requestSlots(maxConcurrentQueryRequests);
   const caches = new Map();
   let nextRequest = 0;
   const get = (configuration, kind, id) => {
@@ -130,11 +165,12 @@ export function createQueryEngine({ registry, requestExecutor, requestTimeoutMs 
     const root = resolve(use, configuration), controller = new AbortController();
     const abort = () => controller.abort();
     if (parentSignal?.aborted) abort(); else parentSignal?.addEventListener('abort', abort, { once: true });
+    let firstFailure;
     const signal = controller.signal, staged = new Map();
     const committed = owner === undefined ? new Map() : caches.get(owner) ?? new Map();
     const check = () => { if (signal.aborted || !isOpen()) fail('CANCELLED'); };
     const evaluate = createValueEvaluator(check, functions);
-    const node = async (definition, originalValues, path, location, resource, cacheable, lineage = []) => {
+    const node = async (definition, originalValues, path, location, resource, cacheable, lineage = [], parentSource) => {
       check();
       const spec = objectSpec(definition); record(spec); record(spec.sources); record(spec.transform);
       if (lineage.includes(spec)) fail('INVALID_DEFINITION');
@@ -151,6 +187,7 @@ export function createQueryEngine({ registry, requestExecutor, requestTimeoutMs 
       if (cacheable && !fresh && cached && cached.definition === definition && equal(cached.inputs, values)) return cached.value;
       const output = Object.create(null);
       await Promise.all(Object.entries(spec.sources).map(async ([alias, source]) => {
+        let admitted = false;
         const sourceLocation = `${location}/sources/${escape(alias)}`;
         try {
           record(source);
@@ -164,16 +201,39 @@ export function createQueryEngine({ registry, requestExecutor, requestTimeoutMs 
             const referenced = own(source, 'queryRef');
             output[alias] = await node(child, nestedInputs, [...path, alias],
               referenced ? '/spec' : `${sourceLocation}/query${child.spec ? '/spec' : ''}`,
-              referenced ? { kind: 'Query', id: source.queryRef } : resource, true, nextLineage);
+              referenced ? { kind: 'Query', id: source.queryRef } : resource, true, nextLineage,
+              slots && { location: sourceLocation, resource, parent: parentSource });
           } else {
             if (own(source, 'inputs')) fail('INVALID_DEFINITION');
             record(source.request);
             const datasource = objectSpec(own(source, 'datasourceRef') ? get(configuration, 'Datasource', source.datasourceRef) : source.datasource);
-            const response = await executePlan({ version: 1, requestId: `viewstem-${++nextRequest}`,
-              datasource: normalize(datasource), request: normalize(source.request), inputs: encodeBoundary(values) }, signal, isOpen, onCleanupError);
+            const plan = { version: 1, requestId: `viewstem-${++nextRequest}`,
+              datasource: normalize(datasource), request: normalize(source.request), inputs: encodeBoundary(values) };
+            if (slots) {
+              check();
+              const pending = slots.acquire(signal);
+              if (pending) await pending;
+              admitted = true;
+              check();
+            }
+            const response = await executePlan(plan, signal, isOpen, onCleanupError);
             check(); output[alias] = normalize(response.body);
           }
-        } catch (error) { throw wrap(error, sourceLocation, resource); }
+        } catch (error) {
+          if (firstFailure) throw firstFailure;
+          const failure = wrap(error, sourceLocation, resource);
+          if (!slots || signal.aborted) throw failure;
+          // Cancellation can win a nested Promise.all race. Capture the full
+          // source chain before aborting siblings and releasing the slot.
+          firstFailure = failure;
+          for (let parent = parentSource; parent; parent = parent.parent) {
+            firstFailure = wrap(firstFailure, parent.location, parent.resource);
+          }
+          controller.abort();
+          throw firstFailure;
+        } finally {
+          if (admitted) slots.release();
+        }
       }));
       check();
       const scope = { values: { ports: values, sources: output } };
@@ -213,7 +273,7 @@ export function createQueryEngine({ registry, requestExecutor, requestTimeoutMs 
         caches.set(owner, next);
       }
       return value;
-    } catch (error) { throw safeError(error, 'HTTP_ERROR'); }
+    } catch (error) { throw firstFailure ?? safeError(error, 'HTTP_ERROR'); }
     finally { parentSignal?.removeEventListener('abort', abort); controller.abort(); }
   }
   const engine = { execute, prepare, forget: owner => caches.delete(owner),

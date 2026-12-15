@@ -32,6 +32,7 @@ Runtime을 만들거나 기존 Runtime을 주입할 수 있습니다. 두 방식
 | `resourceResolver?: RuntimeOptions['resourceResolver']` | 생성 | View를 생성하거나 교체할 때 없는 리소스 정의를 제공합니다. 요청받은 종류와 ID에 해당하는 정의를 값이나 Promise로 반환합니다. 이 콜백의 제한 시간 정책은 `requestTimeoutMs`와 별개입니다. |
 | `authorize?: RuntimeOptions['authorize']` | 생성 | Action 호출과 기존 View 변경을 동기적으로 인가합니다. 허용할 때 `true`를 반환합니다. |
 | `functions?: readonly CelFunction[]` | 생성 | 사용자 정의 CEL 함수를 실행에 사용합니다. 렌더러가 Registry를 생성하면 정의 검증에도 적용합니다. 기존 Registry를 주입하면 그 Registry의 함수를 사용합니다. |
+| `maxConcurrentQueryRequests?: number` | 생성 | [Runtime](/ko/docs/core/runtime/)의 Query 요청 동시 실행 상한입니다. 양의 안전 정수를 받으며 생략하면 제한하지 않습니다. |
 | `requestTimeoutMs?: number` | 생성 | Core HTTP 요청의 제한 시간입니다. 밀리초 단위 양의 안전 정수를 받으며 기본값은 `30000`입니다. |
 | `clock?: TimerClock` | 생성 | Query 타임아웃과 폴링에 쓰는 시계와 타이머를 공급합니다. 기본값은 Core 내장 타이머입니다. |
 | `onError?: RendererErrorListener` | 공통 | 이 렌더러의 연결에서 발생한 진단을 관찰합니다. |
