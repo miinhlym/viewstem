@@ -1169,7 +1169,9 @@ nodeTest('limited reads count intrinsic chunk bytes even with shadowed propertie
   for (const limit of [5, 6]) {
     const first = runInNewContext('new Uint8Array([97, 98, 99])');
     let accesses = 0;
-    Object.defineProperty(first, 'byteLength', { get() { accesses++; return 1; } });
+    for (const key of ['byteLength', 'byteOffset', 'buffer']) {
+      Object.defineProperty(first, key, { get() { accesses++; return 1; } });
+    }
     const last = bytes('def');
     Object.defineProperty(last, 'byteLength', { value: 1 });
     const execute = createHttpProbe({ maxResponseBodyBytes: limit, transport: () => streamed([first, last]) });
@@ -1300,4 +1302,30 @@ nodeTest('limited decoding snapshots reused transport chunks', async () => {
   const execute = createHttpProbe({ maxResponseBodyBytes: 3,
     transport: () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
   assert.equal((await execute(bodyPlan())).body, 'abc');
+});
+
+nodeTest('limited reads copy only the checked range when shared storage grows', async () => {
+  const Bytes = Uint8Array;
+  const storage = new SharedArrayBuffer(4, { maxByteLength: 8 });
+  const chunk = new Bytes(storage, 1);
+  chunk.set(bytes('abc'));
+  const response = streamed([chunk, bytes('d')]);
+  const execute = createHttpProbe({ maxResponseBodyBytes: 4, transport: () => response });
+  // Schedule growth at the copy boundary without relying on worker timing.
+  globalThis.Uint8Array = new Proxy(Bytes, {
+    construct(target, args) {
+      if ((args[0] === chunk || args[0] === storage) && storage.byteLength === 4) {
+        storage.grow(8);
+        new Bytes(storage, 4).fill(120);
+      }
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    const result = await execute(bodyPlan());
+    assert.equal(chunk.byteLength, 7);
+    assert.equal(result.body, 'abcd');
+  } finally {
+    globalThis.Uint8Array = Bytes;
+  }
 });

@@ -113,6 +113,8 @@ function cancelBody(stream) {
 // Read internal slots across realms without consulting transport-defined properties.
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
 const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+const arrayBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer').get;
+const arrayByteOffset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset').get;
 const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
 
 export function createHttpExecutor({
@@ -214,9 +216,12 @@ export function createHttpExecutor({
               stop('LIMIT_EXCEEDED');
               return;
             }
+            // Pin the checked range before copying. A length-tracking view can
+            // grow concurrently, and the transport can reuse its storage.
+            const range = new Uint8Array(arrayBuffer.call(value), arrayByteOffset.call(value), size);
+            const copy = new Uint8Array(range);
             remaining -= size;
-            // Fetch can retain a chunk after the transport reuses its buffer.
-            controller.enqueue(new Uint8Array(value));
+            controller.enqueue(copy);
           },
         }, { highWaterMark: 0 });
         check();
