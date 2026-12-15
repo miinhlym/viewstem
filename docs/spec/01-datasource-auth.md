@@ -343,7 +343,9 @@ HTTP 실행기에 주입하는 `clock`의 `now()`와 타이머는 같은 단조 
 
 **method·baseUrl·path 평가와 목적지 검사(U27–U28):** 실제 요청과 Login 요청의 method·baseUrl·path를 해당 요청의 값 문맥에서 먼저 평가한다. baseUrl은 요청에 지정한 값을 선택하고, 생략했을 때만 Datasource.baseUrl을 사용한다. 선택하지 않은 fallback은 평가하지 않으며 명시 null·잘못된 타입·누락된 참조를 fallback으로 숨기지 않는다. Login도 baseUrl만 이 생략 fallback을 사용하며 외부 headers·params·auth는 상속하지 않는다. 결과 method는 위 7종 문자열, baseUrl·path는 문자열이어야 한다. 기존 URL 문법·공통 경로 보존·목적지 권한 검사는 평가 후 그대로 적용한다.
 
-평가 후 취소/timeout을 다시 확인하고, 결합된 목적지에 신뢰 caller의 권한 검사를 수행한 뒤에만 headers·params·body 평가용 secret resolver 권한을 제공한다. 목적지가 확정되지 않은 method·주소 평가에는 resolver를 제공하지 않으며 빈 목적지로 조회하지 않는다. params를 붙인 최종 URL도 전송 직전에 재검사한다. 평가된 method를 실제 전송·GET/HEAD 본문 거절·HEAD 응답 처리에 일관되게 사용한다.
+평가 후 취소/timeout을 다시 확인하고, 결합된 목적지에 신뢰 caller의 권한 검사를 수행한 뒤에만 headers·params·body 평가용 secret resolver 권한을 제공한다. 목적지가 확정되지 않은 method·주소 평가에는 resolver를 제공하지 않으며 빈 목적지로 조회하지 않는다. params를 붙인 최종 URL도 전송 직전에 재검사한다.
+
+Login과 데이터 요청 각각의 두 검사에서 `authorize({ caller, destination, method })`에 해당 요청의 평가·검증을 마친 대문자 method를 전달한다. 두 검사와 전송은 같은 값을 사용한다. 호스트가 목적지별로 허용할 method를 결정하며, 콜백에 headers나 body를 제공하지 않는다. 최초 거부 시 해당 요청의 비밀값을 조회하지 않으며, 어느 검사에서든 거부하면 해당 요청을 전송하지 않는다. GET/HEAD 본문 거절과 HEAD 응답 처리에도 같은 method를 사용한다.
 
 **Login request 전체 참조(U28):** auth.request 전체도 동적 값이다. 전체 @path의 결과는 요청 객체로 검사하고 각 필드의 전송 타입·헤더·주소·권한 검사를 적용한다. 반환된 객체 안의 @path/@call·@@ 키를 다시 실행하거나 해제하지 않는다. 반면 원래 선언한 요청 객체의 동적 필드는 재귀 평가한다. 일반 데이터 request 컨테이너 전체를 동적 영역으로 새로 확대하는 규칙은 아니다.
 

@@ -21,9 +21,11 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 | `transport` | `typeof fetch`, 전역 `fetch` | 평가한 URL과 요청 옵션을 받습니다. |
 | `requestTimeoutMs` | 양의 안전 정수, 30000 | 권한·비밀값 해석·Login·본 요청 전체에 한 제한 시간을 적용합니다. |
 | `caller` | `unknown`, undefined | 권한과 비밀값 해석에 전달하는 신뢰할 수 있는 호스트 신원·문맥입니다. |
-| `authorize` | `({ caller, destination }) => Awaitable<boolean>`, 없으면 공개 요청 허용 | 비밀값 사용 전과 query 파라미터 평가 뒤 목적지를 검사합니다. secret/Login 계획에는 필수입니다. |
+| `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, 없으면 공개 요청 허용 | 비밀값 사용 전과 query 파라미터 평가 뒤 목적지를 검사합니다. secret/Login 계획에는 필수입니다. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | 이름으로 참조한 비밀값을 해석합니다. 기본은 `EXECUTION_BLOCKED`이며 신뢰하는 서버에 둡니다. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | 제한 시간용 시계입니다. 기본은 performance 시간과 시스템 타이머이며 Runtime의 `TimerClock`과 메서드 이름이 다릅니다. |
+
+Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 최종 URL로 전송하기 전에 같은 메서드를 받습니다. `method`는 동적 표현식까지 평가하고 검증한 대문자 문자열입니다. 호스트가 URL별로 허용할 메서드를 결정합니다. 아래 예시는 같은 URL에서 GET만 허용합니다.
 
 `now()`와 타이머는 함께 전진하는 단조 시계의 밀리초 값을 기준으로 동작해야 합니다. `now()`와 `set()`에서 발생한 예외는 HTTP 오류 규칙을 적용합니다. `clear()`에서 예외가 발생해도 확정한 실행 결과를 반환합니다.
 
@@ -52,6 +54,8 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 ```js title="http-executor.mjs"
 import { createHttpExecutor } from '@viewstem/core/http';
 const execute = createHttpExecutor({
+  authorize: ({ destination, method }) =>
+    destination === 'https://example.test/health' && method === 'GET',
   transport: async () => new Response('{"ok":true}', {
     headers: { 'content-type': 'application/json' },
   }),

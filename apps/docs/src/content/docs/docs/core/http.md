@@ -21,9 +21,11 @@ Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promis
 | `transport` | `typeof fetch`, global `fetch` | Receives evaluated URL and request options. |
 | `requestTimeoutMs` | Positive safe integer, 30000 | One deadline covers authorization, secret resolution, Login and the request. |
 | `caller` | `unknown`, undefined | Trusted host identity/context passed to authorization and secret resolution. |
-| `authorize` | `({ caller, destination }) => Awaitable<boolean>`, public requests allowed if absent | Checks the destination before secret use and again after query parameter evaluation. Secret/Login plans require this callback. |
+| `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, public requests allowed if absent | Checks the destination before secret use and again after query parameter evaluation. Secret/Login plans require this callback. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | Resolve a named secret reference; default rejects with `EXECUTION_BLOCKED`. Keep this on a trusted server. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | Deadline clock; defaults to performance time and system timers. Its method names differ from Runtime's `TimerClock`. |
+
+For each Login and data request, `authorize` receives the same validated uppercase method before secret resolution and again before sending the final URL. The executor evaluates dynamic methods before the first check. The host decides which methods to allow for each URL. The example below permits only GET at the specified URL.
 
 Use a monotonic millisecond clock whose timers advance with `now()`. Exceptions from `now()` and `set()` use the HTTP error boundary. An exception from `clear()` leaves the settled execution result intact.
 
@@ -52,6 +54,8 @@ The built-in executor accepts GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. I
 ```js title="http-executor.mjs"
 import { createHttpExecutor } from '@viewstem/core/http';
 const execute = createHttpExecutor({
+  authorize: ({ destination, method }) =>
+    destination === 'https://example.test/health' && method === 'GET',
   transport: async () => new Response('{"ok":true}', {
     headers: { 'content-type': 'application/json' },
   }),
