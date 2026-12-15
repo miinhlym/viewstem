@@ -1182,3 +1182,31 @@ nodeTest('limited reads count intrinsic chunk bytes even with shadowed propertie
   const execute = createHttpProbe({ maxResponseBodyBytes: 2, transport: () => streamed([wrongType]) });
   await assert.rejects(execute(bodyPlan()), { code: 'HTTP_ERROR' });
 });
+
+nodeTest('limited reads distinguish one-shot clock errors from stream errors', async () => {
+  for (const source of ['clock', 'stream']) {
+    const clock = new Clock();
+    const cause = { code: 'EXECUTION_BLOCKED', message: 'private detail' };
+    let failOnce = false;
+    clock.now = () => {
+      if (failOnce) { failOnce = false; throw cause; }
+      return 0;
+    };
+    const body = new ReadableStream({
+      pull(controller) {
+        if (source === 'stream') throw cause;
+        controller.enqueue(bytes('abc'));
+        failOnce = true;
+      },
+    }, { highWaterMark: 0 });
+    const execute = createHttpProbe({ clock, maxResponseBodyBytes: 2,
+      transport: () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
+    await assert.rejects(execute(bodyPlan()), error => {
+      assert.equal(error.code, source === 'clock' ? 'EXECUTION_BLOCKED' : 'HTTP_ERROR');
+      assert.ok(!JSON.stringify(error).includes(cause.message));
+      return true;
+    });
+    assert.equal(body.locked, false);
+    assert.equal(clock.timers.size, 0);
+  }
+});

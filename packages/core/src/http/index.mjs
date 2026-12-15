@@ -207,7 +207,9 @@ export function createHttpExecutor({
       catch (error) { if (!terminal) stop(publicErrorCode(error)); }
     }
     function check() {
-      if (!terminal && clock.now() >= deadline) stop('TIMEOUT');
+      // Preserve clock failures before a body or expression handler can remap them.
+      try { if (!terminal && clock.now() >= deadline) stop('TIMEOUT'); }
+      catch (error) { if (!terminal) stop(publicErrorCode(error)); }
       if (terminal) throw failure(terminal);
     }
     const evaluate = createValueEvaluator(check);
