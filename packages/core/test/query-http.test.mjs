@@ -73,3 +73,23 @@ test('direct executor allows public plans and requires explicit trusted authoriz
   await assert.rejects(executor({ ...plan, datasource: { ...plan.datasource, secrets: { key: 'reference' } } }), e => e.code === 'EXECUTION_BLOCKED');
   assert.equal(sent, 1);
 });
+
+test('Fetch stops an open gzip response at the decoded byte limit', async () => {
+  const { sendOpenGzip } = await import('./fixtures/gzip-response.mjs');
+  const closed = Promise.withResolvers();
+  const server = createServer((req, res) => {
+    res.once('close', closed.resolve);
+    sendOpenGzip(res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const execute = createHttpExecutor({ maxResponseBodyBytes: 100, requestTimeoutMs: 3000 });
+    await assert.rejects(execute({ version: 1, datasource: { kind: 'Http',
+      baseUrl: `http://127.0.0.1:${server.address().port}` }, request: { method: 'GET', path: '/gzip' }, inputs: {} }),
+    { code: 'LIMIT_EXCEEDED' });
+    await bounded(closed.promise);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

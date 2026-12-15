@@ -283,3 +283,7 @@ connection.getDiagnostics();
 // @ts-expect-error URL diagnostic getters also use getDiagnostics.
 connection.diagnostics();
 void observed; void completed; void reapplied; void replaced;
+
+createHttpExecutor({ maxResponseBodyBytes: 1024 });
+// @ts-expect-error The byte limit must be numeric.
+createHttpExecutor({ maxResponseBodyBytes: '1024' });

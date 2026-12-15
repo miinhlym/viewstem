@@ -9,7 +9,7 @@ const messages = {
   HTTP_ERROR: 'HTTP execution failed', TIMEOUT: 'HTTP execution timed out',
   CANCELLED: 'HTTP execution cancelled', EXECUTION_BLOCKED: 'HTTP execution blocked',
 };
-const failure = code => ({ code, message: messages[code] });
+const failure = code => ({ code, message: code === 'LIMIT_EXCEEDED' ? 'HTTP response body limit exceeded' : messages[code] });
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -104,11 +104,75 @@ function requestTemplate(request, allowWhole = false) {
 }
 const systemClock = { now: () => performance.now(), set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
 
+// Cancellation is cooperative. Cleanup must never delay or replace the terminal error.
+function cancelBody(stream) {
+  try { Promise.resolve(stream.cancel()).catch(() => {}); }
+  catch { /* A custom transport may throw synchronously. */ }
+}
+
+async function readLimitedBody(response, limit, json, signal, check, stop) {
+  let reader;
+  let finished = false;
+  function cancel() {
+    if (!reader || finished) return;
+    finished = true;
+    cancelBody(reader);
+  }
+  try {
+    const body = response.body;
+    if (response.bodyUsed) throw failure('HTTP_ERROR');
+    if (body === null) {
+      if (json) throw failure('HTTP_ERROR');
+      return '';
+    }
+    reader = body.getReader();
+    signal.addEventListener('abort', cancel, { once: true });
+    const decoder = new TextDecoder();
+    let remaining = limit;
+    let text = '';
+    for (;;) {
+      check();
+      const { done, value } = await reader.read();
+      check();
+      if (done) break;
+      // A transport can supply a Fetch stream from another realm.
+      if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]') {
+        throw failure('HTTP_ERROR');
+      }
+      if (value.byteLength > remaining) {
+        stop('LIMIT_EXCEEDED');
+        check();
+      }
+      remaining -= value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    finished = true;
+    text += decoder.decode();
+    check();
+    if (!json) return text;
+    const result = JSON.parse(text);
+    jsonValue(result);
+    check();
+    return result;
+  } catch {
+    check();
+    // Record the failure before a transport's cancel hook can re-enter the executor.
+    stop('HTTP_ERROR');
+    throw failure('HTTP_ERROR');
+  } finally {
+    cancel();
+    signal.removeEventListener('abort', cancel);
+    try { reader?.releaseLock(); }
+    catch { /* Preserve the execution result. */ }
+  }
+}
+
 export function createHttpExecutor({
-  transport = fetch, clock = systemClock, requestTimeoutMs = 30000,
+  transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
   caller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
 } = {}) {
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) invalid();
+  if (maxResponseBodyBytes !== undefined && (!Number.isSafeInteger(maxResponseBodyBytes) || maxResponseBodyBytes <= 0)) invalid();
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
   const authorizeRequest = authorize ?? (() => true);
   return async function executeRequest(originalPlan, { signal } = {}) {
@@ -190,16 +254,25 @@ export function createHttpExecutor({
       check();
       const response = await transport(url, { method, headers, body,
         signal: controller.signal, redirect: 'manual', credentials: 'omit' });
-      check();
+      try { check(); }
+      catch (error) {
+        if (maxResponseBodyBytes !== undefined) {
+          try { cancelBody(response.body); } catch { /* Ignore inaccessible late bodies. */ }
+        }
+        throw error;
+      }
       if (response.status < 200 || response.status > 299) throw failure('HTTP_ERROR');
       let resultBody = null;
       if (method !== 'HEAD' && ![204, 205].includes(response.status)) {
         const type = mediaType(response.headers.get('content-type'));
-        if (jsonType(type)) {
+        const json = jsonType(type);
+        if (!json && !type.startsWith('text/')) throw failure('HTTP_ERROR');
+        if (maxResponseBodyBytes !== undefined) {
+          resultBody = await readLimitedBody(response, maxResponseBodyBytes, json, controller.signal, check, stop);
+        } else if (json) {
           try { resultBody = await response.json(); jsonValue(resultBody); }
           catch { throw failure('HTTP_ERROR'); }
-        } else if (type.startsWith('text/')) resultBody = await response.text();
-        else throw failure('HTTP_ERROR');
+        } else resultBody = await response.text();
       }
       check();
       return { status: response.status, headers: Object.fromEntries(response.headers), body: resultBody };

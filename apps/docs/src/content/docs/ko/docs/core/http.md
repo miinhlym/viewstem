@@ -20,6 +20,7 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 |---|---|---|
 | `transport` | `typeof fetch`, 전역 `fetch` | 평가한 URL과 요청 옵션을 받습니다. |
 | `requestTimeoutMs` | 양의 안전 정수, 30000 | 권한·비밀값 해석·Login·본 요청 전체에 한 제한 시간을 적용합니다. |
+| `maxResponseBodyBytes` | 양의 안전 정수, 기본 제한 없음 | Login과 데이터 응답의 본문 크기를 각각 바이트 단위로 제한합니다. |
 | `caller` | `unknown`, undefined | 권한과 비밀값 해석에 전달하는 신뢰할 수 있는 호스트 신원·문맥입니다. |
 | `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, 없으면 공개 요청 허용 | 비밀값 사용 전과 query 파라미터 평가 뒤 목적지를 검사합니다. secret/Login 계획에는 필수입니다. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | 이름으로 참조한 비밀값을 해석합니다. 기본은 `EXECUTION_BLOCKED`이며 신뢰하는 서버에 둡니다. |
@@ -30,6 +31,23 @@ Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 
 `now()`와 타이머는 함께 전진하는 단조 시계의 밀리초 값을 기준으로 동작해야 합니다. `now()`와 `set()`에서 발생한 예외는 HTTP 오류 규칙을 적용합니다. `clear()`에서 예외가 발생해도 확정한 실행 결과를 반환합니다.
 
 실행 문맥의 선택적 signal은 전체 작업을 취소합니다. 사용자 transport/resolver도 취소 신호를 받아 자신의 작업을 중단해야 합니다. 취소·시간 초과는 각각 `CANCELLED`, `TIMEOUT`으로 거절합니다.
+
+### 응답 크기 제한
+
+아래 예시는 응답 하나당 최대 5 MiB를 허용합니다. Login을 사용한다면 기존 `authorize` 정책도 실행기에 전달하세요.
+
+```js
+import { createRuntime } from '@viewstem/core';
+import { createHttpExecutor } from '@viewstem/core/http';
+
+const runtime = createRuntime({
+  requestExecutor: createHttpExecutor({ maxResponseBodyBytes: 5 * 1024 * 1024 }),
+});
+```
+
+실행기는 `Content-Length`와 무관하게 Fetch가 압축을 푼 뒤 제공하는 바이트를 셉니다. 상한을 초과하면 읽기를 중단하고 취소를 요청하며 `LIMIT_EXCEEDED`로 실패합니다. 부분 결과를 반환하지 않으며 Login 실패 시 데이터 요청을 보내지 않습니다. 이미 수신한 청크와 파싱에 쓰는 메모리는 상한을 초과할 수 있습니다.
+
+상한이 있으면 사용자 정의 `transport`는 읽지 않은 Fetch 응답을 반환해야 합니다. 이미 소비했거나 잠긴 본문은 `HTTP_ERROR`로 거부합니다. 잘못된 상한은 실행기 생성 시 `INVALID_DEFINITION`으로 거부합니다.
 
 ## HttpExecutionPlan
 

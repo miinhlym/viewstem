@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -998,4 +999,168 @@ for (const phase of ['login', 'data']) for (const source of ['static', 'dynamic'
 for (const item of cases) nodeTest(item.id,async()=>{
   const f=await fixture(item.config);
   try{await item.run(f);}finally{await f.close();}
+});
+
+function bodyPlan(login = false, json = false) {
+  const datasource = { kind: 'Http', baseUrl: 'https://example.com' };
+  if (login) datasource.auth = { kind: 'Login', request: { method: 'POST', path: '/login' },
+    token: ref(json ? '/response/body/token' : '/response/body') };
+  return { version: 1, datasource, request: { method: 'GET', path: '/data' }, inputs: {} };
+}
+
+const bytes = value => new TextEncoder().encode(value);
+function streamed(chunks, type = 'text/plain', length) {
+  const headers = { 'content-type': type };
+  if (length !== undefined) headers['content-length'] = length;
+  return new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  }), { headers });
+}
+
+nodeTest('HTTP response limits validate on construction and preserve unbounded transports', async () => {
+  for (const maxResponseBodyBytes of [null, false, '1', 0, -1, 0.5, NaN, Infinity, 2 ** 53]) {
+    assert.throws(() => createHttpProbe({ maxResponseBodyBytes }), { code: 'INVALID_DEFINITION' });
+  }
+  for (const json of [false, true]) {
+    const transport = async () => ({ status: 200, headers: new Headers({
+      'content-type': json ? 'application/json' : 'text/plain',
+    }), json: async () => 1, text: async () => '1' });
+    for (const options of [{}, { maxResponseBodyBytes: undefined }]) {
+      const response = await createHttpProbe({ transport, ...options })(bodyPlan());
+      assert.equal(response.body, json ? 1 : '1');
+    }
+    await assert.rejects(createHttpProbe({ transport, maxResponseBodyBytes: 5 })(bodyPlan()), { code: 'HTTP_ERROR' });
+    await assert.rejects(createHttpProbe({ transport: () => { throw { code: 'LIMIT_EXCEEDED' }; } })(bodyPlan()), { code: 'HTTP_ERROR' });
+  }
+});
+
+for (const login of [false, true]) for (const json of [false, true]) {
+  const name = (login ? 'Login' : 'data') + (json ? ' JSON' : ' text');
+  const value = json ? { token: 'abc' } : 'abc';
+  const raw = bytes(json ? JSON.stringify(value) : value);
+  const type = json ? 'application/problem+json' : 'text/plain';
+  async function run(response, limit, error) {
+    let calls = 0;
+    const execute = createHttpProbe({ maxResponseBodyBytes: limit, authorize: () => true,
+      transport: async () => ++calls === 1 ? response : new Response('x'.repeat(limit)) });
+    const result = execute(bodyPlan(login, json));
+    if (error) await assert.rejects(result, e => {
+      assert.equal(e.code, error);
+      assert.deepEqual(Object.keys(e).sort(), ['code', 'message']);
+      assert.ok(!e.message.includes('abc'));
+      return true;
+    });
+    else assert.deepEqual((await result).body, login ? 'x'.repeat(limit) : value);
+    assert.equal(calls, login && !error ? 2 : 1);
+  }
+  nodeTest(name + ' counts actual bytes independently and waits for EOF', async () => {
+    for (const chunks of [[raw], [raw.slice(0, -1), raw.slice(-1)]]) {
+      for (const length of [undefined, '1', '999']) for (const delta of [-1, 0, 1]) {
+        await run(streamed(chunks, type, length), raw.length + delta, delta < 0 ? 'LIMIT_EXCEEDED' : null);
+      }
+    }
+  });
+  nodeTest(name + ' rejects disturbed streams even after release', async () => {
+    for (const reads of [0, 1, 2]) {
+      const response = streamed([bytes(String.fromCharCode(0xfeff)), raw], type);
+      const reader = response.body.getReader();
+      for (let i = 0; i < reads; i++) await reader.read();
+      reader.releaseLock();
+      assert.equal(response.bodyUsed, reads > 0);
+      assert.equal(response.body.locked, false);
+      const acquire = response.body.getReader.bind(response.body);
+      let acquired = 0;
+      response.body.getReader = () => { acquired++; return acquire(); };
+      await run(response, raw.length + (reads ? 0 : 3), reads ? 'HTTP_ERROR' : null);
+      assert.equal(acquired, reads ? 0 : 1);
+    }
+  });
+}
+
+nodeTest('limited decoding preserves Fetch text, JSON and empty response contracts', async () => {
+  const read = (response, limit = Number.MAX_SAFE_INTEGER, method = 'GET') => {
+    const plan = bodyPlan();
+    plan.request.method = method;
+    return createHttpProbe({ transport: () => response, maxResponseBodyBytes: limit })(plan);
+  };
+  for (const json of [false, true]) {
+    const raw = bytes('\uFEFF' + (json ? '"한😀"' : '한😀'));
+    const chunks = Array.from(raw, n => Uint8Array.of(n));
+    const response = () => streamed(chunks, json ? 'application/json' : 'text/plain');
+    assert.equal((await read(response(), raw.length)).body, '한😀');
+    await assert.rejects(read(response(), raw.length - 1), { code: 'LIMIT_EXCEEDED' });
+  }
+  const foreign = runInNewContext('new Uint8Array([65])');
+  assert.equal((await read(streamed([foreign]), 1)).body, 'A');
+  assert.equal((await read(streamed([Uint8Array.of(0xe2)]))).body, '\uFFFD');
+  for (const status of [204, 205]) assert.equal((await read(new Response(null, { status }))).body, null);
+  assert.equal((await read(new Response('large'), 1, 'HEAD')).body, null);
+  assert.equal((await read(new Response(null, { headers: { 'content-type': 'text/plain' } }))).body, '');
+  const locked = new Response('locked');
+  const lock = locked.body.getReader();
+  for (const response of [locked, new Response('bad', { status: 400 }), streamed([], 'image/png'),
+    streamed(['not bytes']), streamed([new Uint16Array(1)]), ...[null, '', '{', '1e999'].map(body =>
+      new Response(body, { headers: { 'content-type': 'application/json' } }))]) {
+    await assert.rejects(read(response), { code: 'HTTP_ERROR' });
+  }
+  lock.releaseLock();
+});
+
+nodeTest('limited reads stop once and retain the first failure despite cleanup', { timeout: 3000 }, async () => {
+  for (const code of ['TIMEOUT', 'CANCELLED', 'LIMIT_EXCEEDED', 'HTTP_ERROR']) {
+    for (const cleanup of ['throw', 'reject', 'pending']) {
+      const clock = new Clock(), caller = new AbortController(), started = deferred(), pending = deferred();
+      let reads = 0, cancels = 0, releases = 0;
+      const reader = {
+        read() { reads++; started.resolve(); return pending.promise; },
+        cancel() {
+          cancels++;
+          caller.abort();
+          pending.resolve({ done: true });
+          if (cleanup === 'throw') throw Error('private');
+          return cleanup === 'reject' ? Promise.reject(Error('private')) : new Promise(() => {});
+        },
+        releaseLock() { releases++; },
+      };
+      const execute = createHttpProbe({ clock, requestTimeoutMs: 10, maxResponseBodyBytes: 1,
+        transport: () => ({ status: 200, headers: new Headers({ 'content-type': 'text/plain' }),
+          body: { getReader: () => reader } }) });
+      const result = execute(bodyPlan(), { signal: caller.signal });
+      await started.promise;
+      if (code === 'TIMEOUT') clock.advance(10);
+      if (code === 'CANCELLED') caller.abort();
+      if (code === 'LIMIT_EXCEEDED') pending.resolve({ done: false, value: bytes('private') });
+      if (code === 'HTTP_ERROR') pending.resolve(Promise.reject(Error('private')));
+      await assert.rejects(result, { code });
+      assert.deepEqual([reads, cancels, releases, clock.timers.size], [1, 1, 1, 0]);
+      assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
+    }
+  }
+});
+
+nodeTest('limited reads cancel late responses and check elapsed time before overflow', { timeout: 3000 }, async () => {
+  for (const late of [false, true]) {
+    const clock = new Clock(), sent = deferred(), response = deferred(), cancelled = deferred();
+    const result = createHttpProbe({ clock, requestTimeoutMs: 10, maxResponseBodyBytes: 1,
+      transport() { sent.resolve(); return response.promise; } })(bodyPlan());
+    await sent.promise;
+    if (late) {
+      clock.advance(10);
+      await assert.rejects(result, { code: 'TIMEOUT' });
+    }
+    let reads = 0;
+    const body = new ReadableStream({
+      pull(controller) { reads++; clock.time = 10; controller.enqueue(bytes('over')); },
+      cancel() { cancelled.resolve(); },
+    }, { highWaterMark: 0 });
+    response.resolve(new Response(body, { headers: { 'content-type': 'text/plain' } }));
+    await assert.rejects(result, { code: 'TIMEOUT' });
+    await cancelled.promise;
+    assert.equal(reads, late ? 0 : 1);
+    assert.equal(body.locked, false);
+    assert.equal(clock.timers.size, 0);
+  }
 });

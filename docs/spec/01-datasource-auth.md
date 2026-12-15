@@ -336,8 +336,11 @@ Viewstem 기본 실행기는 API 응답에서 secret과 같은 문자열을 찾�
 | body | 생략은 본문 없음. Content-Type 생략 시 문자열은 UTF-8 text/plain, 그 밖의 JSON 값은 application/json. 명시 application/json 또는 +json은 문자열을 포함해 JSON 직렬화. null은 JSON null이며 생략 아님 |
 | form·기타 | application/x-www-form-urlencoded는 params와 같은 값 프로필로 인코딩. 명시 text/*는 문자열만 허용. multipart·바이너리·기타 media type은 v1 기본 HTTP 실행기에서 지원하지 않으며 오류. GET/HEAD의 body도 오류 |
 | 응답 | 2xx만 성공, 3xx는 자동 추종 없이 오류. JSON media type은 JSON 파싱, 나머지 지원 text 응답은 문자열. HEAD·204·205의 body는 null. 잘못된 JSON·지원하지 않는 바이너리는 응답 오류 |
+| 응답 크기 | 내장 실행기의 `maxResponseBodyBytes`는 선택적 양의 안전 정수다. 생략·undefined는 기존 무제한 읽기를 유지하고 그 외 잘못된 값은 생성 시 INVALID_DEFINITION이다. Login과 본 요청의 응답마다 독립 적용한다. |
 | Login | 호출별로 독립 실행하고 진행 중 Login도 공유하지 않음. 완료 토큰 캐시 없음. 실패·잘못된 토큰·취소 시 실제 API 요청을 시작하지 않음 |
 | 시간 제한 | 요청 실행 계획의 Login+실제 HTTP 전체에 기본 30,000ms. 호스트 설정 requestTimeoutMs로 양의 안전 정수 범위에서 변경. 만료 시 TIMEOUT·협력 취소·늦은 결과 폐기. Action 전체나 Datasource의 고정 필드로 확대하지 않음 |
+
+상한을 설정하면 JSON·text 응답은 Content-Length와 무관하게 Fetch가 제공한 본문 스트림의 바이트를 디코딩 전에 센다. 상한과 같으면 끝까지 확인하고, 초과한 청크는 디코딩하지 않고 읽기를 중단해 취소를 요청한다. 최초 확정한 LIMIT_EXCEEDED·TIMEOUT·CANCELLED를 유지하며 부분 본문을 반환하지 않는다. HEAD·204·205는 읽지 않는다. 그 외 null 본문은 빈 문자열로 처리하며 JSON이면 오류다. 이미 소비했거나 잠긴 스트림, 스트림 미제공, 바이트가 아닌 청크와 읽기 실패는 HTTP_ERROR다. 호스트의 별도 실행기나 전체 메모리 사용량에는 이 상한을 적용하지 않는다.
 
 HTTP 실행기에 주입하는 `clock`의 `now()`와 타이머는 같은 단조 시계의 밀리초 값을 기준으로 전진한다. 시간 읽기와 예약 실패는 [공통 HTTP 오류 규칙](07-host-integration.md#공통-오류와-진단)으로 처리한다. 타이머 정리 실패가 발생해도 확정한 실행 결과를 유지하고 취소 연결을 해제한다.
 
