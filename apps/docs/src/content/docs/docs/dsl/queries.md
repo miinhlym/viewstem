@@ -56,6 +56,8 @@ This standalone resource has no sources and returns `[ { "name": "Plan" } ]`. A 
 
 A nested Query also accepts an input expression that yields the entire input object. Null is invalid. Sources cannot read sibling results. Combine the results in the transform. The registry rejects cycles among nested Query definitions. Each required source and transform step must succeed. Failures carry the source or transform location, and nested errors can retain their original location in `cause`. A successful empty array is a result. See [HTTP Datasources](/docs/dsl/datasources/).
 
+Each direct HTTP source passes all prepared inputs of the current Query to the executor. To pass different inputs to each source, use nested Queries that declare only the ports each source needs. [Limit execution plan inputs](../../core/guides/http-and-actions/#limit-inputs-sent-to-a-remote-executor)
+
 ## TransformStep
 
 Expressions in `input`, `Concat.with`, and `Join.right` can read `/ports` and `/sources`. The preceding result becomes the left operand for each step.

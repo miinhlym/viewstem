@@ -59,7 +59,9 @@ const runtime = createRuntime({
 | `requestId` | 요청 식별 문자열 |
 | `datasource` | `kind: 'Http'`인 `DatasourceSpec` |
 | `request` | method/path와 선택적 덮어쓰기 값을 가진 `HttpRequest` |
-| `inputs` | JSON으로 안전하게 전달할 입력의 읽기 전용 레코드 |
+| `inputs` | 현재 Query에서 준비된 Value 입력 전체를 JSON 전송 형식으로 변환한 읽기 전용 레코드입니다. 적용된 기본값과 요청에서 읽지 않는 입력도 포함합니다. |
+
+[실행 계획 입력 제한 예제](../guides/http-and-actions/#원격-실행기에-전달할-입력-제한하기)
 
 `RequestExecutor`는 `(plan, { signal: AbortSignal })`을 받아 `HttpResponse`를 동기 또는 비동기로 반환합니다. 원격 실행을 연결하는 호스트 경계이며 클라이언트가 보낸 계획을 임의 목적지에 접근할 권한으로 취급하면 안 됩니다. Runtime은 지원하는 네이티브 컬렉션을 이 경계 전에 전송 표현으로 변환합니다.
 
