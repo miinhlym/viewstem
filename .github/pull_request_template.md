@@ -16,7 +16,6 @@ Describe changes to public APIs, declarations, supported behavior, or dependenci
 Identify third-party material and its license if any was added.
 List the affected npm package changeset and bump, or explain why the PR can skip one.
 
-- [ ] I reviewed the change and have the right to submit it under the contribution licensing terms.
 - [ ] Relevant tests and owning documentation are updated, or I explained why they are not needed.
 - [ ] Generated files were changed through their source/generator where applicable.
 
