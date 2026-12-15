@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { inspect } from 'node:util';
 import { createRuntime } from '@viewstem/core';
 import { createHttpExecutor } from '@viewstem/core/http';
 import { createTestRuntime } from './fixtures/components.mjs';
@@ -14,7 +15,7 @@ function query(extra = {}, headers = {}) {
     transform: { input: { '@path': '/sources' } },
   };
 }
-const invoke = (runtime, spec = query()) => runtime.invokeAction({ action: { steps: [{ kind: 'Query', spec }] } });
+const invoke = (runtime, spec = query(), signal) => runtime.invokeAction({ signal, action: { steps: [{ kind: 'Query', spec }] } });
 
 test('http requires a policy at construction and rejects conflicting options', () => {
   let calls = 0;
@@ -33,8 +34,8 @@ test('http requires a policy at construction and rejects conflicting options', (
   assert.equal(calls, 0);
 });
 
-test('automatic View queries check both destinations independently of Runtime authorization', async t => {
-  for (const denyAt of [1, 2, 0]) {
+test('Runtime authorization gates Actions but both query paths check HTTP destinations', async t => {
+  for (const allowAction of [true, false]) for (const denyAt of [1, 2, 0]) {
     const checks = [];
     let sends = 0, actions = 0;
     const http = {
@@ -43,19 +44,83 @@ test('automatic View queries check both destinations independently of Runtime au
     };
     const runtime = createTestRuntime({
       componentContracts: [{ kind: 'Component', id: 'Leaf', spec: {} }],
-      authorize() { actions++; return false; }, http,
+      authorize() { actions++; return allowAction; }, http,
     });
     t.after(() => runtime.dispose());
     http.authorize = () => true;
     const view = await runtime.createView({ queries: { result: { query: query() } }, render: { id: 'leaf', componentRef: 'Leaf' } });
     const report = await view.whenSettled(view.initial);
     assert.deepEqual(report.queryErrors.map(item => item.error.code), denyAt ? ['EXECUTION_BLOCKED'] : []);
-    assert.deepEqual(checks, [baseUrl + '/data', baseUrl + '/data?page=1'].slice(0, denyAt || 2));
+    const expected = [baseUrl + '/data', baseUrl + '/data?page=1'].slice(0, denyAt || 2);
+    assert.deepEqual(checks, expected);
     assert.equal(actions, 0);
-    await assert.rejects(invoke(runtime), { code: 'EXECUTION_BLOCKED' });
-    assert.equal(actions, 1);
-    assert.equal(checks.length, denyAt || 2);
     assert.equal(sends, denyAt ? 0 : 1);
+
+    checks.length = 0;
+    sends = 0;
+    if (allowAction && !denyAt) await invoke(runtime);
+    else await assert.rejects(invoke(runtime), { code: 'EXECUTION_BLOCKED' });
+    assert.equal(actions, 1);
+    assert.deepEqual(checks, allowAction ? expected : []);
+    assert.equal(sends, allowAction && !denyAt ? 1 : 0);
+  }
+});
+
+test('late HTTP approval cannot resume a cancelled or timed-out Action query', async t => {
+  const spec = query({ secrets: { key: 'ref' } }, { 'X-Key': { '@path': '/secrets/key' } });
+  for (const stage of [1, 2]) for (const code of ['CANCELLED', 'TIMEOUT']) {
+    const entered = Promise.withResolvers();
+    const approval = Promise.withResolvers();
+    const controller = new AbortController();
+    let checks = 0, secrets = 0, sends = 0, now = 0, expire;
+    const runtime = createRuntime({ requestTimeoutMs: 30000, http: {
+      clock: {
+        now: () => now,
+        set(callback, delay) { expire = () => { now += delay; callback(); }; return 1; },
+        clear() { expire = undefined; },
+      },
+      authorize() {
+        if (++checks !== stage) return true;
+        entered.resolve();
+        return approval.promise;
+      },
+      resolveSecret() { secrets++; return 'value'; },
+      transport() { sends++; return Response.json({}); },
+    } });
+    t.after(() => runtime.dispose());
+    const pending = invoke(runtime, spec, controller.signal);
+    await Promise.race([entered.promise, pending]);
+    assert.equal(checks, stage);
+    if (code === 'CANCELLED') controller.abort();
+    else expire();
+    await assert.rejects(pending, { code });
+    approval.resolve(true);
+    // Drain the policy continuation and any subsequent request microtasks.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(expire, undefined);
+    assert.deepEqual([checks, secrets, sends], [stage, stage - 1, 0]);
+  }
+});
+
+test('HTTP policy throws and rejections do not expose private diagnostics', async t => {
+  for (const stage of [1, 2]) for (const asyncFailure of [true, false]) {
+    let checks = 0, sends = 0;
+    const runtime = createRuntime({ http: {
+      authorize() {
+        if (++checks !== stage) return true;
+        const error = new Error('private-policy-detail');
+        if (asyncFailure) return Promise.reject(error);
+        throw error;
+      },
+      transport() { sends++; return Response.json({}); },
+    } });
+    t.after(() => runtime.dispose());
+    await assert.rejects(invoke(runtime), error => {
+      assert.equal(error.code, 'HTTP_ERROR');
+      assert.doesNotMatch(inspect(error, { showHidden: true, depth: null }), /private-policy-detail/);
+      return true;
+    });
+    assert.deepEqual([checks, sends], [stage, 0]);
   }
 });
 
