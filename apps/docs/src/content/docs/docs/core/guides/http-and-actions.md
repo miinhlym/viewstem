@@ -64,6 +64,90 @@ The Query transforms the response body into `Project`. The code Action receives 
 
 Omit `transport` to use `fetch`. For authenticated requests, run secret resolution on a trusted server and supply an explicit destination `authorize` callback. A browser can forward a serialized `HttpExecutionPlan` to that server through `requestExecutor(plan, { signal })`; validate the plan and the actual caller on the server. `caller` is host context, not a value that an untrusted browser should be allowed to assert.
 
+## Limit inputs sent to a remote executor
+
+A direct HTTP source includes the display title (`caption`) in the execution plan even when the request uses only `color`. To keep the title local, move the request into a nested Query that declares only the `color` port. Add the title in the parent transform.
+
+| Source | Plan `inputs` | Final request path |
+|---|---|---|
+| Direct HTTP | `{"color":"red","caption":"Featured"}` | `/products?color=red` |
+| Nested Query | `{"color":"red"}` | `/products?color=red` |
+
+Save this as `query-plan-inputs.mjs` and run it with Node. The example serializes each plan to JSON and reads it back locally, first for the direct source and then for the nested Query. It prints the inputs, mock transport URL and View result for each case. No data leaves the process.
+
+```js title="query-plan-inputs.mjs"
+import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
+import { createHttpExecutor } from '@viewstem/core/http';
+
+const text = { kind: 'Value', schema: { type: 'string' }, required: true };
+const products = {
+  datasourceRef: 'catalog',
+  request: {
+    method: 'GET', path: '/products',
+    params: { color: { '@path': '/ports/color' } },
+  },
+};
+const registry = createRegistry([
+  { kind: 'Datasource', id: 'catalog',
+    spec: { kind: 'Http', baseUrl: 'https://api.example.test' } },
+  { kind: 'Query', id: 'productsByColor', spec: {
+    ports: { color: text },
+    sources: { main: products },
+    transform: { input: { '@path': '/sources/main' } },
+  } },
+]);
+registry.registerResourceSet(defineResourceSet({
+  id: 'preview', version: '1',
+  components: [{
+    contract: { kind: 'Component', id: 'Empty', spec: {} },
+    connectorId: 'preview', implementation: {},
+  }],
+}));
+
+const execute = createHttpExecutor({
+  authorize: ({ destination }) => new URL(destination).origin === 'https://api.example.test',
+  transport(url) {
+    console.log(String(url));
+    return Response.json(['shirt']);
+  },
+});
+const runtime = createRuntime({
+  registry,
+  requestExecutor(plan, context) {
+    const copy = JSON.parse(JSON.stringify(plan));
+    console.log(JSON.stringify(copy.inputs));
+    return execute(copy, context);
+  },
+});
+
+const nested = {
+  queryRef: 'productsByColor',
+  inputs: { color: { '@path': '/ports/color' } },
+};
+for (const source of [products, nested]) {
+  const query = {
+    ports: { color: text, caption: text },
+    sources: { products: source },
+    transform: { input: {
+      title: { '@path': '/ports/caption' },
+      items: { '@path': '/sources/products' },
+    } },
+  };
+  const view = await runtime.createView({
+    queries: { list: { query, inputs: { color: 'red', caption: 'Featured' } } },
+    render: { id: 'empty', componentRef: 'Empty' },
+  });
+  const report = await view.whenSettled(view.initial);
+  if (report.queryErrors.length) throw report.queryErrors[0].error;
+  console.log(JSON.stringify(view.getQuery('list').getSnapshot().data));
+}
+await runtime.dispose();
+```
+
+Both Views return `{"title":"Featured","items":["shirt"]}`. The executor also receives any defaults applied to the nested Query’s ports. Supply any ports its Datasource defaults and Login request read.
+
+Other HTTP sources connected directly to the parent still receive `caption`. Check every source you forward and validate the plan and the caller’s permissions on the server.
+
 ## Handle cancellation and errors
 
 Use the Action handler's `signal` for cancellable work. `context.invokeAction()` creates a child call with the parent's cancellation and recursion context. A separate `view.invokeAction({ ... })` is an independent call owned by that View. Cancellation prevents later State writes and Query refreshes but does not undo external effects already completed.

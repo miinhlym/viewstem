@@ -64,6 +64,90 @@ Query는 응답 본문을 `Project`로 변환합니다. 코드 Action은 준비�
 
 `transport`를 생략하면 `fetch`를 사용합니다. 인증 요청의 비밀값 해석은 신뢰하는 서버에서 수행하고, 목적지를 검사하는 `authorize` 콜백을 명시하세요. 브라우저는 `requestExecutor(plan, { signal })`를 통해 직렬화된 `HttpExecutionPlan`을 서버에 전달할 수 있습니다. 서버에서는 계획과 실제 호출자를 검증해야 합니다. `caller`는 호스트 문맥이며 신뢰하지 않는 브라우저가 자신의 권한을 주장하는 값으로 쓰면 안 됩니다.
 
+## 원격 실행기에 전달할 입력 제한하기
+
+상품 조회에 `color`만 사용해도 HTTP 소스를 직접 연결하면 화면 제목인 `caption`까지 실행 계획에 포함됩니다. 제목을 로컬에 남기려면 `color` 포트만 선언한 중첩 Query에 조회를 맡기고 상위 Query의 변환에서 제목을 붙이세요.
+
+| 연결 방식 | 실행 계획의 `inputs` | 최종 요청 경로 |
+|---|---|---|
+| 직접 연결 | `{"color":"red","caption":"Featured"}` | `/products?color=red` |
+| 중첩 Query | `{"color":"red"}` | `/products?color=red` |
+
+아래 코드를 `query-plan-inputs.mjs`로 저장하고 Node에서 실행하세요. 직접 연결과 중첩 Query 순으로 실행 계획을 JSON으로 직렬화한 뒤 로컬에서 다시 읽습니다. 각 경우의 입력, 모의 전송 URL, View의 조회 결과를 출력합니다. 외부 서버에는 전송하지 않습니다.
+
+```js title="query-plan-inputs.mjs"
+import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
+import { createHttpExecutor } from '@viewstem/core/http';
+
+const text = { kind: 'Value', schema: { type: 'string' }, required: true };
+const products = {
+  datasourceRef: 'catalog',
+  request: {
+    method: 'GET', path: '/products',
+    params: { color: { '@path': '/ports/color' } },
+  },
+};
+const registry = createRegistry([
+  { kind: 'Datasource', id: 'catalog',
+    spec: { kind: 'Http', baseUrl: 'https://api.example.test' } },
+  { kind: 'Query', id: 'productsByColor', spec: {
+    ports: { color: text },
+    sources: { main: products },
+    transform: { input: { '@path': '/sources/main' } },
+  } },
+]);
+registry.registerResourceSet(defineResourceSet({
+  id: 'preview', version: '1',
+  components: [{
+    contract: { kind: 'Component', id: 'Empty', spec: {} },
+    connectorId: 'preview', implementation: {},
+  }],
+}));
+
+const execute = createHttpExecutor({
+  authorize: ({ destination }) => new URL(destination).origin === 'https://api.example.test',
+  transport(url) {
+    console.log(String(url));
+    return Response.json(['shirt']);
+  },
+});
+const runtime = createRuntime({
+  registry,
+  requestExecutor(plan, context) {
+    const copy = JSON.parse(JSON.stringify(plan));
+    console.log(JSON.stringify(copy.inputs));
+    return execute(copy, context);
+  },
+});
+
+const nested = {
+  queryRef: 'productsByColor',
+  inputs: { color: { '@path': '/ports/color' } },
+};
+for (const source of [products, nested]) {
+  const query = {
+    ports: { color: text, caption: text },
+    sources: { products: source },
+    transform: { input: {
+      title: { '@path': '/ports/caption' },
+      items: { '@path': '/sources/products' },
+    } },
+  };
+  const view = await runtime.createView({
+    queries: { list: { query, inputs: { color: 'red', caption: 'Featured' } } },
+    render: { id: 'empty', componentRef: 'Empty' },
+  });
+  const report = await view.whenSettled(view.initial);
+  if (report.queryErrors.length) throw report.queryErrors[0].error;
+  console.log(JSON.stringify(view.getQuery('list').getSnapshot().data));
+}
+await runtime.dispose();
+```
+
+두 경우 모두 View의 결과는 `{"title":"Featured","items":["shirt"]}`입니다. 중첩 Query의 포트에 기본값이 적용되면 그 값도 실행기에 전달됩니다. 데이터소스 공통 설정과 Login 요청에서 읽는 포트도 중첩 Query에 준비하세요.
+
+상위 Query에 직접 연결한 다른 HTTP 소스에는 여전히 `caption`이 전달됩니다. 서버로 중계하는 모든 소스를 확인하고 서버에서 실행 계획과 호출 권한을 검증하세요.
+
 ## 취소와 오류 처리하기
 
 취소 가능한 작업에는 Action 핸들러의 `signal`을 전달합니다. `context.invokeAction()`은 부모의 취소·재귀 문맥을 상속하는 하위 호출을 만듭니다. 별도 `view.invokeAction({ ... })`은 해당 View가 소유하는 독립 실행입니다. 취소 뒤 State 쓰기와 Query 갱신은 거절하지만 이미 완료된 외부 효과까지 되돌리지는 않습니다.

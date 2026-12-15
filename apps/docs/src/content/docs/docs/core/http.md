@@ -59,7 +59,9 @@ With a limit, a custom `transport` must return an unread Fetch response. A consu
 | `requestId` | Request identifier string |
 | `datasource` | `DatasourceSpec` with `kind: 'Http'` |
 | `request` | `HttpRequest` with method/path and optional overrides |
-| `inputs` | Readonly record of JSON-safe input values |
+| `inputs` | Read-only record of all prepared Value inputs for the current Query in JSON-safe form, including applied defaults and inputs the request never reads. |
+
+[Limit execution plan inputs](../guides/http-and-actions/#limit-inputs-sent-to-a-remote-executor)
 
 A `RequestExecutor` receives `(plan, { signal: AbortSignal })` and may return an `HttpResponse` synchronously or asynchronously. This is the host boundary for remote execution; do not treat a client-provided plan as permission to contact any destination. Runtime converts supported native collections into the transport representation before this boundary.
 
