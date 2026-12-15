@@ -110,6 +110,11 @@ function cancelBody(stream) {
   catch { /* A custom transport may throw synchronously. */ }
 }
 
+// Read internal slots across realms without consulting transport-defined properties.
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
+
 async function readLimitedBody(response, limit, json, signal, check, stop) {
   let reader;
   let finished = false;
@@ -135,15 +140,13 @@ async function readLimitedBody(response, limit, json, signal, check, stop) {
       const { done, value } = await reader.read();
       check();
       if (done) break;
-      // A transport can supply a Fetch stream from another realm.
-      if (!ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== '[object Uint8Array]') {
-        throw failure('HTTP_ERROR');
-      }
-      if (value.byteLength > remaining) {
+      if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
+      const size = arrayByteLength.call(value);
+      if (size > remaining) {
         stop('LIMIT_EXCEEDED');
         check();
       }
-      remaining -= value.byteLength;
+      remaining -= size;
       text += decoder.decode(value, { stream: true });
     }
     finished = true;

@@ -1164,3 +1164,21 @@ nodeTest('limited reads cancel late responses and check elapsed time before over
     assert.equal(clock.timers.size, 0);
   }
 });
+
+nodeTest('limited reads count intrinsic chunk bytes even with shadowed properties', async () => {
+  for (const limit of [5, 6]) {
+    const first = runInNewContext('new Uint8Array([97, 98, 99])');
+    let accesses = 0;
+    Object.defineProperty(first, 'byteLength', { get() { accesses++; return 1; } });
+    const last = bytes('def');
+    Object.defineProperty(last, 'byteLength', { value: 1 });
+    const execute = createHttpProbe({ maxResponseBodyBytes: limit, transport: () => streamed([first, last]) });
+    if (limit === 5) await assert.rejects(execute(bodyPlan()), { code: 'LIMIT_EXCEEDED' });
+    else assert.equal((await execute(bodyPlan())).body, 'abcdef');
+    assert.equal(accesses, 0);
+  }
+  const wrongType = new Uint16Array([65]);
+  Object.defineProperty(wrongType, Symbol.toStringTag, { value: 'Uint8Array' });
+  const execute = createHttpProbe({ maxResponseBodyBytes: 2, transport: () => streamed([wrongType]) });
+  await assert.rejects(execute(bodyPlan()), { code: 'HTTP_ERROR' });
+});
