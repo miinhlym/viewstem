@@ -169,6 +169,7 @@ export function createHttpExecutor({
     }
     async function readLimitedBody(response, json) {
       let reader;
+      let output;
       let finished = false;
       function cleanup() {
         if (!reader) return;
@@ -177,7 +178,11 @@ export function createHttpExecutor({
         const active = reader;
         reader = undefined;
         cleanupBody = undefined;
-        if (!finished) cancelBody(active);
+        if (!finished) {
+          // End Fetch consumption even when the transport never settles read().
+          output?.error(failure(terminal ?? 'HTTP_ERROR'));
+          cancelBody(active);
+        }
         try { active.releaseLock(); }
         catch { /* Preserve the execution result. */ }
       }
@@ -190,28 +195,35 @@ export function createHttpExecutor({
         }
         reader = body.getReader();
         cleanupBody = cleanup;
-        const decoder = new TextDecoder();
         let remaining = maxResponseBodyBytes;
-        let text = '';
-        for (;;) {
-          check();
-          const { done, value } = await reader.read();
-          check();
-          if (done) break;
-          if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
-          const size = arrayByteLength.call(value);
-          if (size > remaining) {
-            stop('LIMIT_EXCEEDED');
+        const stream = new ReadableStream({
+          start(controller) { output = controller; },
+          async pull(controller) {
             check();
-          }
-          remaining -= size;
-          text += decoder.decode(value, { stream: true });
-        }
-        finished = true;
-        text += decoder.decode();
+            const { done, value } = await reader.read();
+            check();
+            if (done) {
+              finished = true;
+              controller.close();
+              cleanup();
+              return;
+            }
+            if (arrayKind.call(value) !== 'Uint8Array') throw failure('HTTP_ERROR');
+            const size = arrayByteLength.call(value);
+            if (size > remaining) {
+              stop('LIMIT_EXCEEDED');
+              return;
+            }
+            remaining -= size;
+            // Fetch can retain a chunk after the transport reuses its buffer.
+            controller.enqueue(new Uint8Array(value));
+          },
+        }, { highWaterMark: 0 });
         check();
-        if (!json) return text;
-        const result = JSON.parse(text);
+        const limited = new Response(stream);
+        const result = await (json ? limited.json() : limited.text());
+        check();
+        if (!json) return result;
         jsonValue(result);
         check();
         return result;

@@ -1281,3 +1281,23 @@ nodeTest('abort releases only the active data reader and ignores late chunks', {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 6);
 });
+
+nodeTest('limited decoding matches host Fetch for split BOMs, UTF-8 and Login', async () => {
+  const { checkHttpDecoding } = await import('./fixtures/http-decoding.mjs');
+  assert.equal(await checkHttpDecoding(), 144);
+});
+
+nodeTest('limited decoding snapshots reused transport chunks', async () => {
+  let i = 0;
+  const chunk = new Uint8Array(1);
+  const body = new ReadableStream({
+    pull(controller) {
+      if (i === 3) return controller.close();
+      chunk[0] = 97 + i++;
+      controller.enqueue(chunk);
+    },
+  }, { highWaterMark: 0 });
+  const execute = createHttpProbe({ maxResponseBodyBytes: 3,
+    transport: () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
+  assert.equal((await execute(bodyPlan())).body, 'abc');
+});

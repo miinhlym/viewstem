@@ -29,6 +29,9 @@ try{
  await page.evaluate(()=>fixture.replace());await page.waitForFunction(()=>document.querySelector('#result').textContent==='result:7');
  await check('replacement removes old URL key, uses new initial, preserves service State',async()=>{assert.equal(new URL(page.url()).search,'?external=%2f%2F&empty=');assert.equal(await page.locator('#count').inputValue(),'7');assert.equal(await page.evaluate(()=>fixture.shared.read()),42);});
  await check('no runtime or browser errors',async()=>{assert.deepEqual(pageErrors,[]);assert.deepEqual(await page.evaluate(()=>window.errors),[]);});
+ await check('limited decoding matches Chromium Fetch for split BOMs, UTF-8 and Login', async () => {
+   assert.equal(await page.evaluate(() => Fixture.checkHttpDecoding()), 144);
+ });
  await check('Fetch stops an open gzip response at the decoded byte limit', async () => {
    const code = await page.evaluate(async () => {
      const execute = Fixture.createHttpExecutor({ maxResponseBodyBytes: 100, requestTimeoutMs: 3000 });
