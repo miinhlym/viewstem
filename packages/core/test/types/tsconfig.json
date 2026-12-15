@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "strict": true,
+    "allowJs": true,
     "noEmit": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
@@ -11,5 +12,5 @@
     "skipLibCheck": false,
     "types": []
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../fixtures/runtime-options.mjs"]
 }

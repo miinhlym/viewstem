@@ -228,11 +228,18 @@ export function createRuntime(settings = {}) {
   if (hasHttp && 'requestExecutor' in settings) {
     fail('INVALID_DEFINITION', { location: '/requestExecutor', message: 'Choose either http or requestExecutor' });
   }
-  const { registry, resources, componentContracts, functions, stateStore, authorize, http, ...options } = settings;
-  if (hasHttp) options.requestExecutor = runtimeHttp(http, options.requestTimeoutMs);
+  // Read named properties directly so class and non-enumerable options survive.
+  const {
+    registry, resources, componentContracts, functions, stateStore, authorize,
+    requestExecutor, resourceResolver, hostCapabilities, maxConcurrentQueryRequests,
+    requestTimeoutMs, urlCleanupTimeoutMs, clock, http,
+  } = settings;
+  const executor = hasHttp ? runtimeHttp(http, requestTimeoutMs) : requestExecutor;
   if (registry !== undefined && [resources, componentContracts, functions].some(value => value !== undefined)) fail('INVALID_DEFINITION');
   const implementation = new Runtime({
-    ...options, registry: registry === undefined ? new Registry({ resources, componentContracts, functions }) : unwrap(registries, registry),
+    requestExecutor: executor, resourceResolver, hostCapabilities, maxConcurrentQueryRequests,
+    requestTimeoutMs, urlCleanupTimeoutMs, clock,
+    registry: registry === undefined ? new Registry({ resources, componentContracts, functions }) : unwrap(registries, registry),
     ...(stateStore === undefined ? {} : { stateStore: unwrap(stores, stateStore) }),
     authorize: authorization(authorize),
   });

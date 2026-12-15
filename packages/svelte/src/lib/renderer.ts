@@ -6,7 +6,7 @@ import { createRenderer as createBrowserRenderer, type BrowserDisplayOptions, ty
 import ComponentMount from './ComponentMount.svelte';
 import FallbackMount from './FallbackMount.svelte';
 import { cancelled, failure, rendererStates, transformError } from './lifecycle.js';
-import type { ComponentAdapter, RendererDiagnostic, RendererErrorListener, RenderAttachment, RenderOptions, Renderer, RendererOptions } from './types.js';
+import type { ComponentAdapter, RendererDiagnostic, RendererErrorListener, RenderAttachment, RenderOptions, Renderer, RendererOptions, RuntimeKey } from './types.js';
 
 export const SVELTE_CONNECTOR_ID = 'svelte';
 export function svelteComponent<const C extends ComponentContract>(
@@ -94,14 +94,21 @@ export function attachComponentView(renderer: Renderer, view: View, target: HTML
   });
 }
 
+const runtimeKeys = Object.keys({
+  registry: true, resources: true, functions: true, componentContracts: true,
+  stateStore: true, authorize: true, hostCapabilities: true, resourceResolver: true,
+  requestExecutor: true, http: true, maxConcurrentQueryRequests: true,
+  requestTimeoutMs: true, urlCleanupTimeoutMs: true, clock: true,
+} satisfies Record<RuntimeKey, true>);
+
 export function createRenderer(options: RendererOptions = {}): Renderer {
-  // Object rest omits inherited getters and non-enumerable policy settings.
-  const hasHttp = 'http' in options;
-  if (hasHttp && 'requestExecutor' in options) throw failure('INVALID_DEFINITION', 'Choose either http or requestExecutor.');
-  const { runtime: injected, onError, connectors = [], http, ...rest } = options;
-  if (injected && (hasHttp || Object.keys(rest).length)) throw failure('INVALID_DEFINITION', 'Runtime injection and Runtime options are mutually exclusive.');
-  const runtimeOptions = hasHttp ? { ...rest, http } : rest;
-  const runtime = injected ?? createRuntime(runtimeOptions as Parameters<typeof createRuntime>[0]);
+  const { runtime: injected, onError, connectors = [] } = options;
+  // Check presence without evaluating conflicting getters on a borrowed Runtime.
+  if (injected && (runtimeKeys.some(key => key in options)
+    || Object.keys(options).some(key => !['runtime', 'connectors', 'onError'].includes(key)))) {
+    throw failure('INVALID_DEFINITION', 'Runtime injection and Runtime options are mutually exclusive.');
+  }
+  const runtime = injected ?? createRuntime(options as Parameters<typeof createRuntime>[0]);
   const browserConnectors = [svelteConnector, ...connectors];
   const browser = createBrowserRenderer({ runtime, connectors: browserConnectors, ...(onError ? { onError } : {}) });
   const state = { alive: true, runtime, ownsRuntime: !injected, browser, ownedCleanups: new Set<() => Promise<void>>(), ...(onError ? { onError } : {}) };

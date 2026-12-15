@@ -1534,3 +1534,11 @@ test('borrowed waits stay on the original connection and cached reports end with
   });
   assert.deepEqual(result, { old: 'CANCELLED', wrong: 'INVALID_DEFINITION', after: 'CANCELLED', before: { generation: 1, queryErrors: [] }, shown: 'next' });
 }));
+
+test('Svelte applies all Runtime options and rejects them without reading when borrowing', t => browserTest(t, async page => {
+  const counts = await page.evaluate(async () => [
+    await Fixture.verifyCreation(Fixture.publicRenderer),
+    await Fixture.verifyInjection(Fixture.publicRenderer, Fixture.publicRuntime),
+  ]);
+  assert.deepEqual(counts, [42, 42]);
+}));
