@@ -66,14 +66,14 @@ Query는 응답 본문을 `Project`로 변환합니다. 코드 Action은 준비�
 
 ## 원격 실행기에 전달할 입력 제한하기
 
-상품 조회에 `color`만 사용해도 HTTP 소스를 직접 연결하면 화면 제목인 `caption`까지 실행 계획에 포함됩니다. 제목을 로컬에 남기려면 `color` 포트만 선언한 하위 Query에 조회를 맡기고 상위 Query의 변환에서 제목을 붙이세요.
+상품 조회에 `color`만 사용해도 HTTP 소스를 직접 연결하면 화면 제목인 `caption`까지 실행 계획에 포함됩니다. 제목을 로컬에 남기려면 `color` 포트만 선언한 중첩 Query에 조회를 맡기고 상위 Query의 변환에서 제목을 붙이세요.
 
 | 연결 방식 | 실행 계획의 `inputs` | 최종 요청 경로 |
 |---|---|---|
 | 직접 연결 | `{"color":"red","caption":"Featured"}` | `/products?color=red` |
-| 하위 Query | `{"color":"red"}` | `/products?color=red` |
+| 중첩 Query | `{"color":"red"}` | `/products?color=red` |
 
-아래 코드를 `query-plan-inputs.mjs`로 저장하고 Node에서 실행하세요. 직접 연결과 하위 Query 순으로 실행 계획을 JSON으로 직렬화한 뒤 로컬에서 다시 읽습니다. 각 경우의 입력, 모의 전송 URL, View의 조회 결과를 출력합니다. 외부 서버에는 전송하지 않습니다.
+아래 코드를 `query-plan-inputs.mjs`로 저장하고 Node에서 실행하세요. 직접 연결과 중첩 Query 순으로 실행 계획을 JSON으로 직렬화한 뒤 로컬에서 다시 읽습니다. 각 경우의 입력, 모의 전송 URL, View의 조회 결과를 출력합니다. 외부 서버에는 전송하지 않습니다.
 
 ```js title="query-plan-inputs.mjs"
 import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
@@ -144,7 +144,7 @@ for (const source of [products, nested]) {
 await runtime.dispose();
 ```
 
-두 경우 모두 View의 결과는 `{"title":"Featured","items":["shirt"]}`입니다. 하위 Query는 자체 포트의 기본값도 실행기에 전달합니다. 데이터소스 공통 설정과 Login 요청에서 읽는 포트도 하위 Query에 준비하세요.
+두 경우 모두 View의 결과는 `{"title":"Featured","items":["shirt"]}`입니다. 중첩 Query의 포트에 기본값이 적용되면 그 값도 실행기에 전달됩니다. 데이터소스 공통 설정과 Login 요청에서 읽는 포트도 중첩 Query에 준비하세요.
 
 상위 Query에 직접 연결한 다른 HTTP 소스에는 여전히 `caption`이 전달됩니다. 서버로 중계하는 모든 소스를 확인하고 서버에서 실행 계획과 호출 권한을 검증하세요.
 

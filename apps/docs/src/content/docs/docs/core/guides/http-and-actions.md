@@ -144,7 +144,7 @@ for (const source of [products, nested]) {
 await runtime.dispose();
 ```
 
-Both Views return `{"title":"Featured","items":["shirt"]}`. The nested Query also passes its own port defaults to the executor. Supply any ports its Datasource defaults and Login request read.
+Both Views return `{"title":"Featured","items":["shirt"]}`. The executor also receives any defaults applied to the nested Query’s ports. Supply any ports its Datasource defaults and Login request read.
 
 Other HTTP sources connected directly to the parent still receive `caption`. Check every source you forward and validate the plan and the caller’s permissions on the server.
 
