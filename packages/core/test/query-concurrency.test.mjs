@@ -15,8 +15,8 @@ const composite = query({
   x: { query: query({ a: source('/xa'), b: source('/xb') }) },
   y: { query: query({ a: source('/ya'), b: source('/yb') }) },
 });
-function runtimeFor(t, options) {
-  const registry = createRegistry();
+function runtimeFor(t, { functions, ...options }) {
+  const registry = createRegistry({ functions });
   bindTestComponents(registry, [{ kind: 'Component', id: 'Empty', spec: {} }]);
   const runtime = createRuntime({ registry, ...options });
   t.after(() => runtime.dispose());
@@ -130,3 +130,48 @@ for (const limit of [1, 2]) {
     assert.deepEqual((await settled(pending)).queryErrors, []);
   });
 }
+
+test('a sibling failure stops a queued request even after a slot was handed off', async t => {
+  const { runtime, calls, paths } = controlled(t, 2);
+  const view = await open(runtime, composite);
+  await setImmediate();
+  const independent = await open(runtime, single('/independent'));
+  await setImmediate();
+  assert.deepEqual(paths(), ['/xa', '/xb']);
+
+  // The first completion transfers a slot before the failed plan's await resumes.
+  calls[0].reply();
+  queueMicrotask(() => calls[1].reject({ code: 'HTTP_ERROR' }));
+  const { queryErrors } = await settled(view);
+  assert.equal(queryErrors[0].error.code, 'HTTP_ERROR');
+  assert.match(queryErrors[0].error.location, /\/sources\/x$/);
+  assert.match(queryErrors[0].error.cause.location, /\/sources\/x\/query\/sources\/b$/);
+  await setImmediate();
+  assert.deepEqual(paths(), ['/xa', '/xb', '/independent']);
+  calls[2].reply();
+  assert.deepEqual((await settled(independent)).queryErrors, []);
+});
+
+test('a child transform failure prevents a queued sibling from replacing the first error', async t => {
+  const events = [];
+  const runtime = runtimeFor(t, {
+    maxConcurrentQueryRequests: 1,
+    functions: [{ name: 'failTransform', inputs: [], output: { type: 'number' }, run() {
+      events.push('transform');
+      throw Error('invalid output');
+    } }],
+    requestExecutor: ({ request }) => {
+      events.push(request.path);
+      if (request.path === '/c') throw { code: 'HTTP_ERROR' };
+      return Promise.resolve({ body: 1 });
+    },
+  });
+  const view = await open(runtime, query({
+    x: { query: { ...single('/a'), transform: { input: { '@call': 'failTransform', args: [] } } } },
+    y: { query: query({ b: source('/b'), c: source('/c') }) },
+  }));
+  const { queryErrors } = await settled(view);
+  assert.deepEqual(events, ['/a', '/b', 'transform']);
+  assert.equal(queryErrors[0].error.code, 'TYPE_MISMATCH');
+  assert.match(queryErrors[0].error.cause.location, /\/sources\/x\/query\/transform\/input$/);
+});

@@ -117,7 +117,7 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
     return compilePorts({ resourceKind: 'Query', ports: spec.ports ?? {}, types: configuration.types?.() ?? {} }).prepare(inputs, { mode });
   };
   // Timeouts belong to each request plan, never to an entire composite execution.
-  const executePlan = (plan, signal, isOpen, onCleanupError) => new Promise((resolve, reject) => {
+  const executePlan = (plan, signal, isOpen, onCleanupError, onFailure) => new Promise((resolve, reject) => {
     const controller = new AbortController();
     let done = false, timer;
     const clear = handle => {
@@ -129,6 +129,8 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
       if (done) return;
       done = true;
       signal?.removeEventListener('abort', abort);
+      // A waiter may already have a slot and resume before the caller's catch.
+      if (error && !signal.aborted) onFailure?.(error);
       controller.abort();
       clear(timer);
       if (error) reject(error); else resolve(value);
@@ -170,6 +172,18 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
     const committed = owner === undefined ? new Map() : caches.get(owner) ?? new Map();
     const check = () => { if (signal.aborted || !isOpen()) fail('CANCELLED'); };
     const evaluate = createValueEvaluator(check, functions);
+    const recordFailure = (error, location, resource, parentSource) => {
+      if (firstFailure) return firstFailure;
+      const failure = wrap(error, location, resource);
+      if (!slots || signal.aborted) return failure;
+      // Preserve the full source chain before cancellation can win Promise.all.
+      firstFailure = failure;
+      for (let parent = parentSource; parent; parent = parent.parent) {
+        firstFailure = wrap(firstFailure, parent.location, parent.resource);
+      }
+      controller.abort();
+      return firstFailure;
+    };
     const node = async (definition, originalValues, path, location, resource, cacheable, lineage = [], parentSource) => {
       check();
       const spec = objectSpec(definition); record(spec); record(spec.sources); record(spec.transform);
@@ -189,6 +203,7 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
       await Promise.all(Object.entries(spec.sources).map(async ([alias, source]) => {
         let admitted = false;
         const sourceLocation = `${location}/sources/${escape(alias)}`;
+        const sourceFailure = error => recordFailure(error, sourceLocation, resource, parentSource);
         try {
           record(source);
           const declarations = ['queryRef', 'query', 'datasourceRef', 'datasource'].filter(key => own(source, key));
@@ -196,7 +211,9 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
           if (own(source, 'queryRef') || own(source, 'query')) {
             if (own(source, 'request')) fail('INVALID_DEFINITION');
             const child = own(source, 'queryRef') ? get(configuration, 'Query', source.queryRef) : source.query;
-            const nestedInputs = await evaluate(source.inputs === undefined ? {} : source.inputs, { values: { ports: values } });
+            const nestedInputs = await evaluate(source.inputs === undefined ? {} : source.inputs, {
+              values: { ports: values }, onFailure: slots && sourceFailure,
+            });
             record(nestedInputs);
             const referenced = own(source, 'queryRef');
             output[alias] = await node(child, nestedInputs, [...path, alias],
@@ -216,34 +233,28 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
               admitted = true;
               check();
             }
-            const response = await executePlan(plan, signal, isOpen, onCleanupError);
+            const response = await executePlan(plan, signal, isOpen, onCleanupError, slots && sourceFailure);
             check(); output[alias] = normalize(response.body);
           }
         } catch (error) {
-          if (firstFailure) throw firstFailure;
-          const failure = wrap(error, sourceLocation, resource);
-          if (!slots || signal.aborted) throw failure;
-          // Cancellation can win a nested Promise.all race. Capture the full
-          // source chain before aborting siblings and releasing the slot.
-          firstFailure = failure;
-          for (let parent = parentSource; parent; parent = parent.parent) {
-            firstFailure = wrap(firstFailure, parent.location, parent.resource);
-          }
-          controller.abort();
-          throw firstFailure;
+          throw sourceFailure(error);
         } finally {
           if (admitted) slots.release();
         }
       }));
       check();
       const scope = { values: { ports: values, sources: output } };
+      let transformLocation = `${location}/transform/input`;
+      const transformFailure = error => recordFailure(error, transformLocation, resource, parentSource);
+      if (slots) scope.onFailure = transformFailure;
       if (!own(spec.transform, 'input')) fail('INVALID_DEFINITION');
       let value;
       try { validateTemplate(spec.transform.input, new WeakSet(), functions); value = await evaluate(spec.transform.input, scope); }
-      catch (error) { throw wrap(error, `${location}/transform/input`, resource); }
+      catch (error) { throw transformFailure(error); }
       const steps = spec.transform.steps === undefined ? [] : spec.transform.steps;
       if (!Array.isArray(steps)) fail('INVALID_DEFINITION');
       for (const [index, step] of steps.entries()) {
+        transformLocation = `${location}/transform/steps/${index}`;
         try {
           if (step.kind === 'Concat') {
             if (!Array.isArray(step.with)) fail('INVALID_DEFINITION');
@@ -258,7 +269,7 @@ export function createQueryEngine({ registry, requestExecutor, maxConcurrentQuer
             value = joinRows(value, await evaluate(step.right, scope), step);
           } else fail('INVALID_DEFINITION');
           check();
-        } catch (error) { throw wrap(error, `${location}/transform/steps/${index}`, resource); }
+        } catch (error) { throw transformFailure(error); }
       }
       value = protect(normalize(value));
       staged.set(key, { definition, inputs: values, value });
