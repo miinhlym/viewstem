@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import postcss from 'postcss';
 import { compile, VERSION as svelteVersion } from 'svelte/compiler';
+import { assertInstalledPeers, createViewstemPeerDependencies } from '../../../test/consumer-peers.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtures = fileURLToPath(new URL('./fixtures/style-scope/', import.meta.url));
@@ -20,25 +21,31 @@ async function packConsumer(t) {
   const directory = await mkdtemp(join(tmpdir(), 'viewstem-ui-style-scope-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const pack = (cwd, paths) => {
-    const results = JSON.parse(npm(cwd, ['pack', ...paths, '--pack-destination', directory, '--ignore-scripts', '--json']));
-    return results.map(({ filename }) => join(directory, filename));
+    return JSON.parse(npm(cwd, ['pack', ...paths, '--pack-destination', directory, '--ignore-scripts', '--json']));
   };
-  const install = (...archives) => {
-    npm(directory, ['install', ...archives, '--ignore-scripts', '--no-audit', '--no-fund']);
+  const install = (packed, ...extra) => {
+    const archives = packed.map(({ filename }) => join(directory, filename));
+    npm(directory, ['install', ...archives, ...extra, '--ignore-scripts', '--no-audit', '--no-fund']);
   };
   await writeFile(join(directory, 'package.json'), '{"private":true,"type":"module"}\n');
-  install(...pack(workspace, ['./packages/core', './packages/dom', './packages/ui']), `svelte@${svelteVersion}`);
+  const packed = pack(workspace, ['./packages/core', './packages/dom', './packages/ui']);
+  install(packed, `svelte@${svelteVersion}`);
 
   const author = join(directory, 'acme-forms');
   const pluginEntry = join(author, 'load-postcss.mjs');
   await cp(join(fixtures, 'acme-forms'), author, { recursive: true });
+  const manifest = join(author, 'package.json');
+  const metadata = JSON.parse(await readFile(manifest, 'utf8'));
+  metadata.peerDependencies = createViewstemPeerDependencies(packed);
+  await writeFile(manifest, JSON.stringify(metadata));
   await writeFile(pluginEntry, "export { scopeUiCss } from '@viewstem/dom/styles/postcss';\n");
   const { scopeUiCss } = await import(pathToFileURL(pluginEntry).href);
   const source = await readFile(join(author, 'source.css'), 'utf8');
   const { css } = await postcss([scopeUiCss('acme-forms')]).process(source, { from: undefined });
   await writeFile(join(author, 'styles.css'), css);
 
-  install(...pack(directory, ['./acme-forms']));
+  install(pack(directory, ['./acme-forms']));
+  await assertInstalledPeers(directory, '@acme/forms', packed);
   await Promise.all([
     cp(join(fixtures, 'host.mjs'), join(directory, 'host.mjs')),
     cp(join(fixtures, 'SvelteHost.svelte'), join(directory, 'SvelteHost.svelte')),

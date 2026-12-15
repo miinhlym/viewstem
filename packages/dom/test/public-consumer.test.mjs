@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import { assertInstalledPeers, createViewstemPeerDependencies } from '../../../test/consumer-peers.mjs';
 
 const workspace = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtures = fileURLToPath(new URL('./fixtures/public-consumer/', import.meta.url));
@@ -68,7 +69,7 @@ test('independent consumers use the packed headless, DOM and mixed packages', { 
       name: 'viewstem-test-author',
       version: '1.0.0',
       type: 'module',
-      peerDependencies: { '@viewstem/core': '^0.1.0', '@viewstem/dom': '^0.1.0', '@viewstem/ui': '^0.1.0' },
+      peerDependencies: createViewstemPeerDependencies(packed),
       exports: Object.fromEntries(['external-set', 'external-connector', 'common-set'].map(name =>
         ['./' + name, { types: './dist/' + name + '.d.ts', import: './dist/' + name + '.js' }])),
       files: ['dist'],
@@ -77,10 +78,7 @@ test('independent consumers use the packed headless, DOM and mixed packages', { 
     execute(process.execPath, [tsc, '-p', 'tsconfig.json', '--noEmit', 'false', '--declaration', '--outDir', 'dist'], author);
     const [pack] = JSON.parse(execute('npm', ['pack', '--pack-destination', packRoot, '--ignore-scripts', '--json'], author));
     execute('npm', ['install', join(packRoot, pack.filename), '--ignore-scripts', '--no-audit', '--no-fund'], directory);
-    const resolveCore = ['--input-type=module', '-e', "console.log(import.meta.resolve('@viewstem/core'))"];
-    const coreFromApp = execute(process.execPath, resolveCore, directory);
-    const coreFromAuthor = execute(process.execPath, resolveCore, join(directory, 'node_modules/viewstem-test-author'));
-    assert.equal(coreFromAuthor, coreFromApp);
+    await assertInstalledPeers(directory, 'viewstem-test-author', packed);
   }
 
   let browser;
