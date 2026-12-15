@@ -79,10 +79,6 @@ test('independent consumers use the packed headless, DOM and mixed packages', { 
     const [pack] = JSON.parse(execute('npm', ['pack', '--pack-destination', packRoot, '--ignore-scripts', '--json'], author));
     execute('npm', ['install', join(packRoot, pack.filename), '--ignore-scripts', '--no-audit', '--no-fund'], directory);
     await assertInstalledPeers(directory, 'viewstem-test-author', packed);
-    const resolveCore = ['--input-type=module', '-e', "console.log(import.meta.resolve('@viewstem/core'))"];
-    const coreFromApp = execute(process.execPath, resolveCore, directory);
-    const coreFromAuthor = execute(process.execPath, resolveCore, join(directory, 'node_modules/viewstem-test-author'));
-    assert.equal(coreFromAuthor, coreFromApp);
   }
 
   let browser;

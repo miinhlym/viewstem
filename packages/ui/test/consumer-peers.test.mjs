@@ -34,17 +34,25 @@ test('missing, duplicate and invalid peer metadata fail before installation', ()
   }
 });
 
-test('installed author must declare all peers and use the packed versions', async t => {
+async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'viewstem-peer-check-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  async function install(name, fields) {
-    const path = join(directory, 'node_modules', name);
+  async function install(name, fields, base = directory) {
+    const path = join(base, 'node_modules', name);
     await mkdir(path, { recursive: true });
-    await writeFile(join(path, 'package.json'), JSON.stringify({ name, ...fields }));
+    const exports = { browser: './browser.js', import: './index.js' };
+    await writeFile(join(path, 'package.json'), JSON.stringify({ name, exports, ...fields }));
+    await writeFile(join(path, 'index.js'), '');
+    await writeFile(join(path, 'browser.js'), '');
   }
   const packed = tarballs('0.2.0', '0.1.3', '0.1.3');
   for (const pack of packed) await install(pack.name, pack);
   const check = () => assertInstalledPeers(directory, 'author', packed);
+  return { install, check, author: join(directory, 'node_modules', 'author'), packed };
+}
+
+test('installed author must declare all peers and use the packed versions', async t => {
+  const { install, check } = await fixture(t);
   const peers = { '@viewstem/core': '^0.2.0', '@viewstem/dom': '^0.1.3' };
   await install('author', {});
   await assert.rejects(check(), /Unexpected peers/);
@@ -54,4 +62,11 @@ test('installed author must declare all peers and use the packed versions', asyn
   await check();
   await install('@viewstem/dom', { version: '0.1.4' });
   await assert.rejects(check(), /Unexpected installed version of @viewstem\/dom/);
+});
+
+for (const version of ['0.1.3', '0.1.4']) test(`external author rejects a nested DOM copy at ${version}`, async t => {
+  const { install, check, author, packed } = await fixture(t);
+  await install('author', { peerDependencies: createViewstemPeerDependencies(packed) });
+  await install('@viewstem/dom', { version }, author);
+  await assert.rejects(check(), /author resolves a different copy of @viewstem\/dom/);
 });
