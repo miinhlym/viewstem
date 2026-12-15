@@ -195,13 +195,26 @@ test('http forwards the response limit and HTTP clock with the Runtime timeout',
   assert.deepEqual(timers, [1234]);
 });
 
-test('omitting http preserves public fetch and injected executor behavior', async t => {
-  let sends = 0;
-  t.mock.method(globalThis, 'fetch', async () => { sends++; return Response.json({}); });
-  for (const options of [{}, { requestExecutor: createHttpExecutor({ authorize: () => 1 }) }]) {
-    const runtime = createRuntime(options);
-    t.after(() => runtime.dispose());
-    await invoke(runtime);
-  }
-  assert.equal(sends, 2);
+test('omitting http uses fetch for a public query by default', async t => {
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const runtime = createRuntime();
+  t.after(() => runtime.dispose());
+  await invoke(runtime);
+  assert.equal(transport.mock.callCount(), 1);
+});
+
+test('omitting http honors the injected executor at both authorization stages', async t => {
+  const transport = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const destinations = [];
+  const requestExecutor = createHttpExecutor({
+    authorize({ destination }) {
+      destinations.push(destination);
+      return true;
+    },
+  });
+  const runtime = createRuntime({ requestExecutor });
+  t.after(() => runtime.dispose());
+  await invoke(runtime);
+  assert.deepEqual(destinations, [baseUrl + '/data', baseUrl + '/data?page=1']);
+  assert.equal(transport.mock.callCount(), 1);
 });
