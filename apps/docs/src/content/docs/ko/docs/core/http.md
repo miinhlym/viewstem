@@ -8,7 +8,7 @@ sidebar:
 명시적인 전송·제한 시간·호스트 권한으로 버전이 있는 HTTP 계획을 실행합니다.
 
 ```ts
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
@@ -91,3 +91,61 @@ console.log(response.body); // { ok: true }
 ```
 
 전송을 mock으로 대체하므로 실제 네트워크 요청은 보내지 않습니다. Query에 연결하는 전체 흐름은 [HTTP와 코드 Action 연결하기](../guides/http-and-actions/)에 있습니다.
+
+## createServerExecutor(options)
+
+서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
+
+아래 예제는 전송과 사용자를 모의로 구성합니다. 실제 서비스에서는 서버가 세션에서 `caller`를 결정하고 호출마다 `{ caller, signal }`을 전달하세요.
+
+Core는 전달한 `caller`를 참조합니다. 호출마다 인증된 세션에서 필요한 신원과 권한을 복사하고 호출이 끝날 때까지 변경하지 마세요. 중첩 객체를 포함한다면 해당 값도 별도로 복사해 고정하세요. Login 응답에서 토큰을 추출할 수 없으면 `HTTP_ERROR`로 종료하고 데이터 요청을 보내지 않습니다.
+
+```js title="server-executor.mjs"
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+const registry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: { kind: 'Http', baseUrl: 'https://catalog.example.test' },
+}]);
+
+const execute = createServerExecutor({
+  registry,
+  datasources: {
+    catalog: {
+      '/products': {
+        ports: {
+          color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } },
+        },
+        select: (items, { caller }) => items
+          .filter(item => item.tenant === caller.tenant)
+          .map(({ name }) => ({ name })),
+      },
+    },
+  },
+  authorize: ({ caller }) => caller.canReadCatalog,
+  http: {
+    authorize: ({ method, destination }) => method === 'GET'
+      && new URL(destination).origin === 'https://catalog.example.test',
+    maxResponseBodyBytes: 1048576,
+    transport: async () => Response.json([
+      { tenant: 'A', name: 'Keyboard', cost: 40 },
+      { tenant: 'B', name: 'Monitor', cost: 90 },
+    ]),
+  },
+  requestTimeoutMs: 5000,
+});
+
+const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
+const result = await execute(
+  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
+  { caller },
+);
+console.log(JSON.stringify(result));
+```
+
+실행기 생성 시 등록된 연결과 정책을 고정합니다. 경로의 각 구간에는 ASCII 영문, 숫자, 하이픈과 밑줄만 사용하세요. `params`에는 선언된 문자열만 허용합니다. 포트는 문자열 스키마, 선택적 문자열 enum과 `required`를 지원합니다. 기본값과 `typeRef`는 지원하지 않습니다. 고정 파라미터와 이름이 겹치면 등록이 거부됩니다. 대상 API가 대소문자나 별칭을 같은 키로 해석하는지도 호스트에서 확인하세요.
+
+작업 `authorize`와 목적지 `http.authorize`는 모두 명시적으로 true를 반환해야 합니다. Secret을 등록했다면 `http.resolveSecret`을 제공하세요. `select`는 호출자가 볼 수 있는 행과 필드만 반환해야 합니다. `requestTimeoutMs`는 승인부터 결과 검증까지 적용되며 `http.maxResponseBodyBytes`는 Login 응답, 데이터 응답, 선택한 JSON 각각에 적용됩니다. 두 값은 양의 안전 정수입니다.
+
+호스트에서 중복 키, 모호한 경로, GET 이외 메서드와 본문을 거부하세요. 브라우저 메뉴를 제한하는 것만으로는 같은 HTTP 요청을 구분할 수 없습니다. 비공개 연결이나 실행 계획을 입력으로 받지 말고 기존 중계 경로도 격리하세요. 성공과 오류 모두 `Cache-Control: private, no-store`를 설정하고 내부 오류를 노출하지 마세요.

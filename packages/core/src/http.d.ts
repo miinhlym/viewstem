@@ -1,4 +1,4 @@
-import type { Awaitable, HttpExecutionPlan, HttpResponse } from './index.js';
+import type { Awaitable, HttpExecutionPlan, HttpResponse, JsonValue, Registry } from './index.js';
 export type { HttpExecutionPlan, HttpResponse, RequestExecutor } from './index.js';
 
 export interface HttpExecutorOptions {
@@ -14,5 +14,59 @@ export interface HttpExecutorOptions {
   readonly resolveSecret?: (reference: string, context: { readonly caller: unknown; readonly destination: string; readonly signal: AbortSignal }) => Awaitable<string>;
 }
 export function createHttpExecutor(options?: HttpExecutorOptions): (plan: HttpExecutionPlan, context?: { readonly signal?: AbortSignal }) => Promise<HttpResponse>;
+
+type ServerRequest = {
+  readonly datasourceRef: string;
+  readonly path: string;
+  readonly params?: Readonly<Record<string, string>>;
+};
+type ServerContext<Caller> = Required<ServerRequest> & {
+  readonly caller: Caller;
+  readonly signal: AbortSignal;
+};
+type ServerPort = {
+  readonly kind: 'Value';
+  readonly required?: boolean;
+  readonly schema: { readonly type: 'string'; readonly enum?: readonly string[] };
+  readonly default?: never;
+  readonly typeRef?: never;
+};
+type ServerRoute<Caller> = {
+  readonly ports?: Readonly<Record<string, ServerPort>>;
+  readonly select: (body: JsonValue, context: ServerContext<Caller>) => Awaitable<JsonValue>;
+};
+type ServerHttpOptions<Caller> = Pick<HttpExecutorOptions, 'transport' | 'clock'> & {
+  readonly caller?: never;
+  readonly requestTimeoutMs?: never;
+  /** Enforced separately on Login, data and the serialized public result. */
+  readonly maxResponseBodyBytes: number;
+  readonly authorize: (context: {
+    readonly caller: Caller;
+    readonly destination: string;
+    readonly method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
+  }) => Awaitable<boolean>;
+  readonly resolveSecret?: (reference: string, context: {
+    readonly caller: Caller;
+    readonly destination: string;
+    readonly signal: AbortSignal;
+  }) => Awaitable<string>;
+};
+
+/**
+ * Publish selected GET paths from a private Registry.
+ * Pass a stable, authenticated caller snapshot per invocation. The executor retains
+ * the reference. Keep identity and permissions immutable until the call settles.
+ */
+export function createServerExecutor<Caller>(options: {
+  readonly registry: Registry;
+  readonly datasources: Readonly<Record<string, Readonly<Record<string, ServerRoute<Caller>>>>>;
+  readonly authorize: (context: ServerContext<Caller>) => Awaitable<boolean>;
+  readonly http: ServerHttpOptions<Caller>;
+  /** Single deadline from operation approval through result selection. */
+  readonly requestTimeoutMs: number;
+}): (request: ServerRequest, context: {
+  readonly caller: Caller;
+  readonly signal?: AbortSignal;
+}) => Promise<JsonValue>;
 
 export {};

@@ -122,6 +122,7 @@ type JsonValue = null | boolean | number | string
 | `RequestExecutor` | [http](/docs/core/http/) |
 | <a id="httpexecutoroptions"></a>`HttpExecutorOptions` | [http](/docs/core/http/) |
 | <a id="createhttpexecutor"></a>`createHttpExecutor` | [http](/docs/core/http/) |
+| <a id="createserverexecutor"></a>`createServerExecutor` | [http](/docs/core/http/) |
 
 ## @viewstem/core/cel
 

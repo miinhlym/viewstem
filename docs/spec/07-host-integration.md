@@ -155,3 +155,48 @@ code는 INVALID_DEFINITION, REFERENCE_NOT_FOUND, TYPE_MISMATCH, TYPE_CONTRACT_MI
 브라우저 기본 UI는 `@viewstem/ui`의 `ui` 셋을 `registry.registerResourceSet(ui)`로 등록하거나 다른 셋의 의존성으로 제공한다. 실제 입력·이벤트·슬롯의 범위는 [UI 사용법](../../packages/ui/README.ko.md)과 패키지의 `support.json`을 따른다.
 
 코드 Component 셋은 계약, 연결자 ID, 구현을 한 바인딩으로 등록한다. Svelte는 `svelteComponent(contract, component)`로 바인딩을 만들 수 있다. 이미 등록한 코드 Component의 바인딩을 명시적으로 교체하려면 `registry.replaceResource({ component })`를 호출한다. [Svelte 등록 API](../../apps/docs/src/content/docs/ko/docs/svelte/renderer.md)를 참고한다.
+
+## 서버 소유 HTTP 작업 연결
+
+서버는 실제 업스트림 주소와 자격 증명을 가진 비공개 Registry를 유지하고 공개 작업표를 등록한다. 브라우저 Registry에는 같은 ID로 호스트의 공개 URL을 등록한다. 브라우저 메뉴 제한은 신뢰 경계가 아니다. 같은 공개 URL의 인라인 요청이나 직접 작성한 GET도 서버에서 동일하게 승인해야 하며 v1 실행 계획이나 비공개 연결 정의를 서버에 전달하지 않는다.
+
+```ts
+import { createRegistry } from '@viewstem/core'
+import { createServerExecutor } from '@viewstem/core/http'
+
+const privateRegistry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: {
+    kind: 'Http', baseUrl: 'https://catalog.example.test',
+    secrets: { key: 'catalog-api-key' },
+    headers: { 'X-API-Key': { '@path': '/secrets/key' } }
+  }
+}])
+const productPorts = {
+  color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } }
+} as const
+const execute = createServerExecutor({
+  registry: privateRegistry,
+  datasources: { catalog: {
+    '/products': { ports: productPorts, select: publicProducts },
+    '/categories': { select: publicCategories }
+  } },
+  authorize: canRead,
+  http: { authorize: allowDestination, resolveSecret, maxResponseBodyBytes: 1048576 },
+  requestTimeoutMs: 5000
+})
+// 호스트가 GET /data/catalog/products?color=red를 검증하고 파싱한 결과
+const { id, tenantId, role } = session.user
+const caller = Object.freeze({ id, tenantId, role })
+const result = await execute(
+  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
+  { caller, signal: request.signal }
+)
+return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
+```
+
+실행기는 `caller` 참조를 유지한다. 호스트는 인증된 세션의 신원과 권한을 호출별로 복사해 작업 승인부터 결과 선별이 끝날 때까지 고정한다. 예시는 원시 값만 사용한다. 중첩 객체는 별도 복사와 불변 처리가 필요하다.
+
+같은 ID라도 서버 실행기는 생성 시 서버의 `registry.get('Datasource', 'catalog')`에서만 원본을 가져온다. 브라우저에서 `https://app.example.test/data/catalog`를 등록했다면 기존 Query의 `GET /products`가 호스트에 도달한다. 호스트가 제공하는 `resolveSecret(reference, { caller, destination, signal })`은 승인된 목적지와 호출자에 대해 비밀 사용 권한을 확인하고 거부 시 예외를 던진다. 해당 요청은 전송되지 않는다.
+
+호스트는 라우팅과 인증 후 중복 키, 모호한 인코딩, 비정규 경로, 과도한 입력, GET 이외 메서드와 본문을 거절한다. 들어온 자격 증명은 전달하지 않는다. 성공과 오류 모두 공유 캐시에 저장되지 않도록 설정하고 오류는 내부 주소와 비밀을 제거한다. 호스트는 호출자의 행·필드 권한, 속도 및 전체 동시성 제한을 책임진다. 기존 특권 v1 릴레이는 교체하거나 서버 자격 증명에서 격리한다. 설정 변경은 실행기를 교체하고 긴급 철회에는 진행 중 호출을 취소한다.

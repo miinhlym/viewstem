@@ -21,6 +21,7 @@ const expected = {
     '{"title":"Featured","items":["shirt"]}',
   ],
   'merge-url.mjs': ['https://example.test/?campaign=a%20b&filter=active#list'],
+  'server-executor.mjs': ['[{"name":"Keyboard"}]'],
   'http-executor.mjs': ['{ ok: true }'],
   'cel-evaluation.mjs': ['3','5'],
   'grid-layout.mjs': ['{ rowSpan: 1, columnSpan: 6, row: 1, column: 7 }'],

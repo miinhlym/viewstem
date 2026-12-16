@@ -9,7 +9,7 @@ export const routes = {
   view: 'View ViewSnapshot NodeSnapshot QueryHandle QuerySnapshot ActionSnapshot',
   'state-store': 'StateStore createStateStore StateScope StateHandle StateAddress StateDeclaration StoreObservation ValueSnapshot Clock',
   url: 'UrlAdapter UrlConnection UrlDiagnostic mergeOwnedUrl',
-  http: 'HttpExecutorOptions createHttpExecutor HttpExecutionPlan HttpResponse RequestExecutor',
+  http: 'HttpExecutorOptions createHttpExecutor createServerExecutor HttpExecutionPlan HttpResponse RequestExecutor',
   cel: 'CelOptions CelLimits CelFunction CelValue compileCel evaluateCel defaultCelLimits',
   utilities: 'GridConfig GridPlacement computeGridLayout',
   types: 'Awaitable DeepReadonly JsonValue',
