@@ -344,3 +344,44 @@ test('a settled cancellation wins over later expiry and direct HTTP keeps its de
     version: 1, requestId: 'direct', datasource: resource().spec, request: { method: 'GET', path }, inputs: {},
   }), { code: 'EXECUTION_BLOCKED' });
 });
+
+for (const mode of ['server', 'direct']) {
+  test(`${mode} HTTP observes caller abort even when another listener stops propagation`, async () => {
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const effects = [];
+    const wait = () => { started.resolve(); return pending.promise; };
+    const config = options(login);
+    config.authorize = wait;
+    config.http.authorize = mode === 'direct' ? wait : () => { effects.push('authorize'); return true; };
+    config.http.resolveSecret = () => { effects.push('secret'); return 'key'; };
+    config.http.transport = (_, init) => { effects.push(init.method); return Response.json({ token: 'ok' }); };
+    const context = { ...user, signal: controller.signal };
+    const run = mode === 'server' ? createServerExecutor(config)(lookup, context)
+      : createHttpExecutor(config.http)({
+        version: 1, requestId: 'direct', datasource: resource(login).spec, request: { method: 'GET', path }, inputs: {},
+      }, context);
+    await started.promise;
+    const outcome = run.then(() => 'resolved', error => error.code);
+    controller.abort();
+    // The caller must be released even if the pending policy never settles.
+    const early = await Promise.race([outcome, new Promise(resolve => setImmediate(resolve, 'waiting'))]);
+    pending.resolve(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(effects, []);
+    assert.equal(early, 'CANCELLED');
+    assert.equal(await outcome, 'CANCELLED');
+  });
+}
+
+test('an interrupted abort event during selection cannot release a late result', async () => {
+  const controller = new AbortController();
+  controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+  const config = options({}, (_, { signal }) => {
+    controller.abort();
+    return { aborted: signal.aborted };
+  });
+  await assert.rejects(createServerExecutor(config)(lookup, { ...user, signal: controller.signal }), { code: 'CANCELLED' });
+});

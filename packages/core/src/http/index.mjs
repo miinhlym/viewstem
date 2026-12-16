@@ -140,6 +140,9 @@ export function createExecution({
       try { plan = structuredClone(input); } catch { throw failure('INVALID_DEFINITION'); }
     }
     const controller = new AbortController();
+    // Keep the cancellation listener private. Another consumer of the caller's
+    // signal can stop event propagation, but cannot block a dependent signal.
+    const cancellation = signal && AbortSignal.any([signal]);
     let timer;
     let terminal;
     let cleanupBody;
@@ -168,6 +171,7 @@ export function createExecution({
       catch (error) { if (!terminal) stop(publicErrorCode(error)); }
     }
     function check() {
+      if (!terminal && signal?.aborted) stop('CANCELLED');
       // Preserve clock failures before a body or expression handler can remap them.
       try { if (!terminal && clock.now() >= deadline) stop('TIMEOUT'); }
       catch (error) { if (!terminal) stop(publicErrorCode(error)); }
@@ -333,7 +337,7 @@ export function createExecution({
     }
     async function work() {
       if (signal?.aborted) throw failure('CANCELLED');
-      signal?.addEventListener('abort', cancelled, { once: true });
+      cancellation?.addEventListener('abort', cancelled, { once: true });
       deadline = clock.now() + requestTimeoutMs;
       arm();
       check();
@@ -387,7 +391,7 @@ export function createExecution({
       throw failure(code);
     } finally {
       closed = true;
-      signal?.removeEventListener('abort', cancelled);
+      cancellation?.removeEventListener('abort', cancelled);
       try { if (timer) clock.clear(timer.token); }
       catch { /* Timer cleanup cannot replace the settled execution result. */ }
       controller.abort();
