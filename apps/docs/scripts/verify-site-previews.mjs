@@ -455,6 +455,29 @@ function lessonChecks(t) {
       await see(t('Media room', '미디어실'));
       await see(seats(4, 6));
     },
+    'server-lookup': async ({ see, edit, status, showSolution, hideSolution, reset }) => {
+      const reading = t('Reading room', '열람실');
+      const denied = status.getByText(t('The simulated server denied this lookup.', '모의 서버가 조회를 거절했습니다.'), { exact: false });
+      await see(reading);
+      await see(seats(8));
+      await showSolution();
+      await see(t('Media room', '미디어실'));
+      await see(seats(4, 6));
+      await hideSolution();
+      await see(reading);
+      for (const change of [
+        ['"room": "reading"', '"room": "staff"'],
+        ['"/rooms"', '"/unlisted"'],
+        ['"room": "reading"', '"room": "reading", "extra": "unknown"'],
+      ]) {
+        await edit(change, { invalid: true });
+        await denied.waitFor();
+        await see(seats(8));
+        await reset();
+        await status.waitFor({ state: 'hidden' });
+        await see(reading);
+      }
+    },
     'query-on-click': async ({ field, click, see, showSolution }) => {
       const name = field(t('Name on reservation', '예약자 이름'));
       await name.fill('Kim');

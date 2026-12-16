@@ -9,7 +9,7 @@ export type ExampleDefinition = {
   view: ViewSpec;
   resources?: readonly AnyResource[];
   inputs?: Record<string, JsonValue>;
-  fixture?: 'availability' | 'reservation';
+  fixture?: 'availability' | 'reservation' | 'rooms';
 };
 
 const path = (value: string) => ({ '@path': value });
@@ -337,6 +337,19 @@ export function exampleDefinitions(locale: Locale) {
       fixture: 'availability', resources: [library],
       view: { queries: { seats: { query: availability } }, render: stack('availability',
         heading('room', data('seats', 'room')), seatCount(), meter('seat-meter', t('Available seats', '빈자리 수'), data('seats', 'free'), data('seats', 'total'))) },
+    },
+    'server-lookup': {
+      fixture: 'rooms', resources: [library],
+      view: {
+        queries: { seats: { query: {
+          sources: { main: { datasourceRef: 'library-api', request: {
+            method: 'GET', path: '/rooms', params: { room: 'reading' },
+          } } },
+          transform: { input: path('/sources/main') },
+        } } },
+        render: stack('rooms', heading('room', data('seats', 'room')), seatCount(),
+          meter('seat-meter', t('Available seats', '빈자리 수'), data('seats', 'free'), data('seats', 'total'))),
+      },
     },
     'query-on-click': {
       fixture: 'reservation', resources: [library],
