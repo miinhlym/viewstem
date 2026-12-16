@@ -6,7 +6,7 @@
 
 1. `docs/README.md`: 패키지 사용과 저장소 변경의 문서 진입점.
 2. `docs/architecture.md`: 구현 경계. `docs/VIEWSTEM-SPEC.md`와 연결된 명세에서 현재 제품 계약을 확인한다.
-3. `docs/verification.md`: 변경 범위별 검사와 검증 자료의 재현 기준.
+3. [검증 절차](docs/verification.md#choose-checks-by-change): 착수 시 내부 문서·공개 Docs·Examples·Playground에 미치는 영향을 검토하고, 완료 전 최종 변경 범위에 맞는 검증과 누락 여부를 확인한다.
 4. `docs/releasing.md`: 패키지 및 사이트 배포 절차. 사이트 내용과 동작은 `apps/docs/README.md`에서 시작한다.
 
 ## 설계와 구현 원칙
