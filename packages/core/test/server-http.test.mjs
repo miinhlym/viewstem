@@ -345,7 +345,52 @@ test('a settled cancellation wins over later expiry and direct HTTP keeps its de
   }), { code: 'EXECUTION_BLOCKED' });
 });
 
+test('completed direct and server requests reuse one private cancellation signal per source', async t => {
+  const any = t.mock.method(AbortSignal, 'any');
+  const signal = new AbortController().signal;
+  const plan = { version: 1, requestId: 'shared', datasource: resource().spec, request: { method: 'GET', path }, inputs: {} };
+  for (let i = 0; i < 8; i++) {
+    const config = options();
+    await createHttpExecutor(config.http)(plan, { signal });
+    await createServerExecutor(config)(lookup, { ...user, signal });
+  }
+  assert.equal(any.mock.calls.filter(call => call.arguments[0].includes(signal)).length, 1);
+});
+
 for (const mode of ['server', 'direct']) {
+  test(`${mode} HTTP cancels only pending requests sharing the aborted signal`, async () => {
+    const shared = new AbortController();
+    const other = new AbortController();
+    shared.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+    const config = options();
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const signals = [];
+    config.http.transport = (_, { signal }) => {
+      signals.push(signal);
+      if (signals.length === 1) return Response.json([]);
+      if (signals.length === 18) started.resolve();
+      return pending.promise.then(() => Response.json([]));
+    };
+    const execute = mode === 'server' ? createServerExecutor(config) : createHttpExecutor(config.http);
+    const input = mode === 'server' ? lookup : {
+      version: 1, requestId: 'direct', datasource: resource().spec, request: { method: 'GET', path }, inputs: {},
+    };
+    const run = signal => execute(input, { ...user, signal });
+    await run(shared.signal);
+    const independent = run(other.signal);
+    const cancelled = Promise.all(Array.from({ length: 16 }, () =>
+      assert.rejects(run(shared.signal), { code: 'CANCELLED' })));
+    await started.promise;
+    shared.abort();
+    await cancelled;
+    assert.equal(signals.filter(signal => !signal.aborted).length, 1);
+    await assert.rejects(run(shared.signal), { code: 'CANCELLED' });
+    assert.equal(signals.length, 18);
+    pending.resolve();
+    await independent;
+  });
+
   test(`${mode} HTTP observes caller abort even when another listener stops propagation`, async () => {
     const controller = new AbortController();
     controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());

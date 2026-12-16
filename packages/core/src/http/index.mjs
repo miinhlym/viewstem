@@ -117,6 +117,24 @@ const arrayBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer').get;
 const arrayByteOffset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset').get;
 const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
 
+// Some runtimes retain a record for each dependent signal until its source
+// is collected. Share one private signal even across executor instances.
+const cancellations = new WeakMap();
+function cancellationGroup(signal) {
+  let group = cancellations.get(signal);
+  if (!group) {
+    // A listener on the caller's signal could be blocked by stopImmediatePropagation.
+    const dependent = AbortSignal.any([signal]);
+    const pending = new Set();
+    dependent.addEventListener('abort', () => {
+      for (const cancel of pending) cancel();
+    }, { once: true });
+    group = { dependent, pending };
+    cancellations.set(signal, group);
+  }
+  return group.pending;
+}
+
 export function createHttpExecutor(options = {}) {
   return createExecution(options);
 }
@@ -140,9 +158,7 @@ export function createExecution({
       try { plan = structuredClone(input); } catch { throw failure('INVALID_DEFINITION'); }
     }
     const controller = new AbortController();
-    // Keep the cancellation listener private. Another consumer of the caller's
-    // signal can stop event propagation, but cannot block a dependent signal.
-    const cancellation = signal && AbortSignal.any([signal]);
+    const pending = signal && cancellationGroup(signal);
     let timer;
     let terminal;
     let cleanupBody;
@@ -337,7 +353,7 @@ export function createExecution({
     }
     async function work() {
       if (signal?.aborted) throw failure('CANCELLED');
-      cancellation?.addEventListener('abort', cancelled, { once: true });
+      pending?.add(cancelled);
       deadline = clock.now() + requestTimeoutMs;
       arm();
       check();
@@ -391,7 +407,7 @@ export function createExecution({
       throw failure(code);
     } finally {
       closed = true;
-      cancellation?.removeEventListener('abort', cancelled);
+      pending?.delete(cancelled);
       try { if (timer) clock.clear(timer.token); }
       catch { /* Timer cleanup cannot replace the settled execution result. */ }
       controller.abort();
