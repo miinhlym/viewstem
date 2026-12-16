@@ -8,7 +8,7 @@ sidebar:
 Execute a versioned HTTP plan with explicit transport, timeout and host authorization.
 
 ```ts
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
@@ -91,3 +91,59 @@ console.log(response.body); // { ok: true }
 ```
 
 This example mocks transport and does not make a network request. Follow [Connect HTTP and code Actions](../guides/http-and-actions/) to connect it to a Query.
+
+## createServerExecutor(options)
+
+Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
+
+The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
+
+```js title="server-executor.mjs"
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+const registry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: { kind: 'Http', baseUrl: 'https://catalog.example.test' },
+}]);
+
+const execute = createServerExecutor({
+  registry,
+  datasources: {
+    catalog: {
+      '/products': {
+        ports: {
+          color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } },
+        },
+        select: (items, { caller }) => items
+          .filter(item => item.tenant === caller.tenant)
+          .map(({ name }) => ({ name })),
+      },
+    },
+  },
+  authorize: ({ caller }) => caller.canReadCatalog,
+  http: {
+    authorize: ({ method, destination }) => method === 'GET'
+      && new URL(destination).origin === 'https://catalog.example.test',
+    maxResponseBodyBytes: 1048576,
+    transport: async () => Response.json([
+      { tenant: 'A', name: 'Keyboard', cost: 40 },
+      { tenant: 'B', name: 'Monitor', cost: 90 },
+    ]),
+  },
+  requestTimeoutMs: 5000,
+});
+
+const caller = { tenant: 'A', canReadCatalog: true };
+const result = await execute(
+  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
+  { caller },
+);
+console.log(JSON.stringify(result));
+```
+
+Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API.
+
+Both operation `authorize` and destination `http.authorize` must explicitly return true. Supply `http.resolveSecret` for configured secrets. Each required `select` must release only permitted rows and fields. Set positive safe integers for `requestTimeoutMs` (approval through output validation) and `http.maxResponseBodyBytes` (applied separately to Login, data and selected JSON).
+
+Reject duplicate keys, ambiguous paths, non-GET methods and request bodies at the host. Browser menus cannot distinguish identical HTTP calls. Never accept private definitions or plans as input. Isolate any existing privileged relays. Use `Cache-Control: private, no-store` on successes and sanitized errors.

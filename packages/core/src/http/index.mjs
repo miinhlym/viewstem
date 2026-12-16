@@ -9,7 +9,7 @@ const messages = {
   HTTP_ERROR: 'HTTP execution failed', TIMEOUT: 'HTTP execution timed out',
   CANCELLED: 'HTTP execution cancelled', EXECUTION_BLOCKED: 'HTTP execution blocked',
 };
-const failure = code => ({ code, message: code === 'LIMIT_EXCEEDED' ? 'HTTP response body limit exceeded' : messages[code] });
+export const failure = code => ({ code, message: code === 'LIMIT_EXCEEDED' ? 'HTTP response body limit exceeded' : messages[code] });
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -117,17 +117,28 @@ const arrayBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer').get;
 const arrayByteOffset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset').get;
 const arrayByteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength').get;
 
-export function createHttpExecutor({
+export function createHttpExecutor(options = {}) {
+  return createExecution(options);
+}
+
+// Only the private server entry can supply admission. Both modes use the same
+// clock, terminal state and response cleanup from entry through selection.
+export function createExecution({
   transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
-  caller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
-} = {}) {
+  caller: fixedCaller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
+} = {}, admit) {
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) invalid();
   if (maxResponseBodyBytes !== undefined && (!Number.isSafeInteger(maxResponseBodyBytes) || maxResponseBodyBytes <= 0)) invalid();
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
   const authorizeRequest = authorize ?? (() => true);
-  return async function executeRequest(originalPlan, { signal } = {}) {
+  return async function executeRequest(input, context = {}) {
+    if (admit && (context == null || !Object.hasOwn(context, 'caller'))) throw failure('EXECUTION_BLOCKED');
+    const { signal } = context;
+    const caller = admit ? context.caller : fixedCaller;
     let plan;
-    try { plan = structuredClone(originalPlan); } catch { throw failure('INVALID_DEFINITION'); }
+    if (!admit) {
+      try { plan = structuredClone(input); } catch { throw failure('INVALID_DEFINITION'); }
+    }
     const controller = new AbortController();
     let timer;
     let terminal;
@@ -247,10 +258,10 @@ export function createHttpExecutor({
       }
     }
 
-    async function send(template, defaults, context, allowWhole = false) {
+    async function send(template, defaults, context, { login = false, approvedParams } = {}) {
       check();
       const addressScope = { values: context };
-      const literal = allowWhole && expressionKind(template) !== null;
+      const literal = login && expressionKind(template) !== null;
       const request = recordObject(literal ? await evaluate(template, addressScope) : template);
       if (literal) headerNames(request.headers, true);
       const field = value => literal ? value : evaluate(value, addressScope);
@@ -277,7 +288,9 @@ export function createHttpExecutor({
       const headers = prepareHeaders(await evaluateHeaders(defaults.headers, scope), await evaluateHeaders(request.headers, scope, literal));
       // Validate each evaluated declaration before merging can erase its type.
       const commonParams = defaults.params === undefined ? undefined : recordObject(await evaluate(defaults.params, scope));
-      const requestParams = request.params === undefined ? undefined : recordObject(literal ? request.params : await evaluate(request.params, scope));
+      // Server parameters are approved values, never expression templates.
+      const requestParams = approvedParams ?? (request.params === undefined ? undefined
+        : recordObject(literal ? request.params : await evaluate(request.params, scope)));
       const query = Object.assign(Object.create(null), commonParams, requestParams);
       url.search = params(query).toString();
       const evaluated = { method };
@@ -294,12 +307,19 @@ export function createHttpExecutor({
         }
         throw error;
       }
-      if (response.status < 200 || response.status > 299) throw failure('HTTP_ERROR');
+      const empty = method === 'HEAD' || [204, 205].includes(response.status);
+      if (response.status < 200 || response.status > 299 || (admit && !login && empty)) {
+        if (admit && response.body) cancelBody(response.body);
+        throw failure('HTTP_ERROR');
+      }
       let resultBody = null;
-      if (method !== 'HEAD' && ![204, 205].includes(response.status)) {
+      if (!empty) {
         const type = mediaType(response.headers.get('content-type'));
         const json = jsonType(type);
-        if (!json && !type.startsWith('text/')) throw failure('HTTP_ERROR');
+        if (!json && ((admit && !login) || !type.startsWith('text/'))) {
+          if (admit && response.body) cancelBody(response.body);
+          throw failure('HTTP_ERROR');
+        }
         if (maxResponseBodyBytes !== undefined) {
           resultBody = await readLimitedBody(response, json);
         } else if (json) {
@@ -316,6 +336,12 @@ export function createHttpExecutor({
       deadline = clock.now() + requestTimeoutMs;
       arm();
       check();
+      let operation;
+      if (admit) {
+        operation = await admit(input, caller, controller.signal, check);
+        check();
+        plan = operation.plan;
+      }
       if (plan.version !== 1 || plan.datasource?.kind !== 'Http' || !plan.request) invalid();
       recordObject(plan.datasource);
       if (!authorize && (plan.datasource.auth || Object.keys(plan.datasource.secrets ?? {}).length)) throw failure('EXECUTION_BLOCKED');
@@ -331,12 +357,19 @@ export function createHttpExecutor({
       if (plan.datasource.auth) {
         const auth = plan.datasource.auth;
         if (auth.kind !== 'Login') invalid();
-        const response = await send(auth.request, { baseUrl: plan.datasource.baseUrl }, context, true);
+        const response = await send(auth.request, { baseUrl: plan.datasource.baseUrl }, context, { login: true });
         const token = await evaluate(auth.token, { values: { response } });
         if (typeof token !== 'string' || token.length === 0 || /[\u0000-\u0020\u007f]/.test(token)) throw failure('HTTP_ERROR');
         context.auth = { token };
       }
-      return await send(plan.request, plan.datasource, context);
+      const response = await send(plan.request, plan.datasource, context, { approvedParams: operation?.params });
+      if (!operation) return response;
+      check();
+      const result = await operation.select(response.body);
+      check();
+      if (new TextEncoder().encode(JSON.stringify(result)).byteLength > maxResponseBodyBytes) stop('LIMIT_EXCEEDED');
+      check();
+      return result;
     }
     try { return await Promise.race([work(), stopped]); }
     catch (error) {

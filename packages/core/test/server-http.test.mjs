@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+const baseUrl = 'https://private.example.test/api';
+const path = '/products';
+const ref = value => ({ '@path': value });
+const port = { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } };
+const lookup = { datasourceRef: 'catalog', path, params: { color: 'red' } };
+const user = { caller: 'alice' };
+const identity = value => value;
+const login = {
+  secrets: { key: 'catalog-key' },
+  auth: {
+    kind: 'Login',
+    request: { method: 'POST', path: '/login', body: { key: ref('/secrets/key') } },
+    token: ref('/response/body/token'),
+  },
+  headers: { Authorization: { '@call': 'concat', args: ['Bearer ', ref('/auth/token')] }, 'X-Key': ref('/secrets/key') },
+};
+function resource(extra) {
+  return { kind: 'Datasource', id: 'catalog', spec: { kind: 'Http', baseUrl, ...extra } };
+}
+function options(extra = {}, select = identity) {
+  return {
+    registry: createRegistry([resource(extra)]),
+    datasources: { catalog: { [path]: { ports: { color: port }, select } } },
+    authorize: () => true, requestTimeoutMs: 5000,
+    http: { authorize: () => true, maxResponseBodyBytes: 1024, transport: () => Response.json([]) },
+  };
+}
+
+test('server publication rejects incomplete policies, ambiguous connections and invalid port profiles', () => {
+  const invalid = configure => {
+    const config = options();
+    configure(config);
+    assert.throws(() => createServerExecutor(config), { code: 'INVALID_DEFINITION' });
+  };
+  for (const key of ['registry', 'datasources', 'authorize', 'http', 'requestTimeoutMs']) invalid(o => delete o[key]);
+  for (const key of ['authorize', 'maxResponseBodyBytes']) invalid(o => delete o.http[key]);
+  for (const key of ['caller', 'requestTimeoutMs']) invalid(o => { o.http[key] = 1; });
+  for (const value of [0, Infinity, 1.5]) {
+    invalid(o => { o.requestTimeoutMs = value; });
+    invalid(o => { o.http.maxResponseBodyBytes = value; });
+  }
+  invalid(o => { o.registry = createRegistry(); });
+  invalid(o => { o.registry = { get() { throw Error('private'); } }; });
+  invalid(o => { delete o.datasources.catalog[path].select; });
+  for (const route of ['/a//b', '/a/', '/', '/a?b', '/a%20b', 'relative', '/a/..']) {
+    invalid(o => { o.datasources.catalog[route] = { select: identity }; });
+  }
+  for (const p of [{ ...port, default: 'red' }, { kind: 'Value', typeRef: 'color' },
+    { ...port, schema: { type: 'number' } }, { ...port, schema: { type: 'string', enum: [1] } },
+    { ...port, schema: { type: 'string', pattern: 'a' } }]) {
+    invalid(o => { o.datasources.catalog[path].ports.color = p; });
+  }
+  const format = { '@call': 'formatString', args: { value: '${/ports/color}' } };
+  for (const extra of [
+    { baseUrl: ref('/ports/server') }, { params: { color: 'fixed' } },
+    { params: { tenant: ref('/ports/tenant') } }, { headers: { 'X-Color': format } },
+    { headers: { 'X-Foo': { '@call': 'concat', args: ['prefix', ref('/ports/value')] } } },
+    { ...login, auth: { ...login.auth, request: { ...login.auth.request, body: { x: [format] } } } },
+  ]) {
+    const config = options(extra);
+    config.http.resolveSecret = () => 'key';
+    assert.throws(() => createServerExecutor(config), { code: 'INVALID_DEFINITION' });
+  }
+  assert.throws(() => createServerExecutor(options(login)), { code: 'INVALID_DEFINITION' });
+});
+
+test('invalid or unapproved operations cannot start HTTP, Login or Secret resolution', async () => {
+  const config = options(login);
+  let effects = 0, admissions = 0;
+  config.http.authorize = config.http.resolveSecret = config.http.transport = () => { effects++; };
+  config.authorize = () => { admissions++; return true; };
+  const execute = createServerExecutor(config);
+  const blocked = { code: 'EXECUTION_BLOCKED' };
+  for (const input of [
+    null, {}, { ...lookup, datasourceRef: 'constructor' }, { ...lookup, path: '/unknown' },
+    ...['request', 'datasource', 'headers', 'auth', 'baseUrl', 'caller', 'method', 'version'].map(key => ({ ...lookup, [key]: 'extra' })),
+    ...[null, [], {}, { color: 'green' }, { color: ['red'] }, { color: ref('/secrets/key') },
+      { color: 'red', extra: 'x' }, { color: 1 }].map(params => ({ ...lookup, params })),
+    { ...lookup, get params() { effects++; return {}; } },
+  ]) await assert.rejects(execute(input, user), blocked);
+  await assert.rejects(execute(lookup, {}), blocked);
+  await assert.rejects(createServerExecutor({ ...config, datasources: {} })(lookup, user), blocked);
+  assert.equal(admissions, 0);
+  for (const authorize of [() => 1, async () => false, () => { throw Error('private'); }]) {
+    await assert.rejects(createServerExecutor({ ...config, authorize })(lookup, user), blocked);
+  }
+  assert.equal(effects, 0);
+});
+
+test('server approves each Login and data destination before secrets and before sending', async () => {
+  const expected = ['operation', '/api/login', 'secret', '/api/login', 'POST', '/api/products', 'secret', '/api/products?color=red', 'GET'];
+  for (const deny of [1, 3, 5, 7, -1]) {
+    const calls = [];
+    const config = options(login);
+    config.authorize = () => { calls.push('operation'); return true; };
+    config.http.authorize = async ({ destination }) => {
+      calls.push(destination.slice(new URL(destination).origin.length));
+      return calls.length - 1 === deny ? 'truthy' : true;
+    };
+    config.http.resolveSecret = () => { calls.push('secret'); return 'key'; };
+    config.http.transport = (_, { method }) => { calls.push(method); return Response.json({ token: 'ok' }); };
+    const run = createServerExecutor(config)(lookup, user);
+    if (deny === -1) await run;
+    else await assert.rejects(run, { code: 'EXECUTION_BLOCKED' });
+    assert.deepEqual(calls, deny === -1 ? expected : expected.slice(0, deny + 1));
+  }
+});
+
+test('server pins configuration and literal input before async approval', async () => {
+  const config = options({ params: { tenant: 'fixed' } });
+  const route = config.datasources.catalog[path];
+  route.ports.color = { kind: 'Value', schema: { type: 'string' } };
+  const urls = [];
+  config.http.transport = url => { urls.push(url.href); return Response.json('ok'); };
+  const gate = Promise.withResolvers();
+  config.authorize = async context => {
+    assert.ok(Object.isFrozen(context.params));
+    await gate.promise;
+    return true;
+  };
+  const execute = createServerExecutor(config);
+  const value = '${/secrets/key}';
+  const input = { ...lookup, params: { color: value } };
+  const pending = execute(input, user);
+  input.params.color = 'changed';
+  config.registry.updateResource(resource({ baseUrl: 'https://new.example.test' }));
+  route.select = () => 'replacement';
+  const replacement = createServerExecutor(config);
+  gate.resolve();
+  assert.equal(await pending, 'ok');
+  assert.equal(await replacement({ datasourceRef: 'catalog', path }, user), 'replacement');
+  assert.deepEqual(urls, [baseUrl + path + '?tenant=fixed&color=%24%7B%2Fsecrets%2Fkey%7D', 'https://new.example.test/products']);
+});
+
+test('concurrent callers keep distinct Login tokens, credentials and selected rows', async () => {
+  const gate = Promise.withResolvers();
+  const config = options(login, async (body, { caller }) => body.filter(row => row.owner === caller));
+  config.http.resolveSecret = async (_, { caller }) => {
+    if (caller === 'alice') await gate.promise;
+    else gate.resolve();
+    return caller;
+  };
+  config.http.transport = (_, init) => {
+    if (init.method === 'POST') return Response.json({ token: JSON.parse(init.body).key });
+    const headers = new Headers(init.headers);
+    const owner = headers.get('X-Key');
+    assert.equal(headers.get('Authorization'), 'Bearer ' + owner);
+    return Response.json([{ owner }, { owner: 'private' }]);
+  };
+  const execute = createServerExecutor(config);
+  const results = await Promise.all(['alice', 'bob'].map(caller => execute(lookup, { caller })));
+  assert.deepEqual(results, [[{ owner: 'alice' }], [{ owner: 'bob' }]]);
+});
+
+test('server selects JSON only and bounds Login, data and selected UTF-8 separately', async () => {
+  for (const value of [null, 'text']) {
+    const config = options();
+    config.http.transport = () => Response.json(value);
+    assert.equal(await createServerExecutor(config)(lookup, user), value);
+  }
+  for (const response of [new Response('null'), new Response(null, { status: 204 }),
+    new Response(null, { status: 205 }), new Response('', { headers: { 'Content-Type': 'application/json' } }),
+    new Response(null, { status: 302, headers: { Location: '/other' } })]) {
+    let selected = false, sends = 0;
+    const config = options({}, () => { selected = true; });
+    config.http.transport = (_, init) => { sends++; assert.equal(init.redirect, 'manual'); return response; };
+    await assert.rejects(createServerExecutor(config)(lookup, user), { code: 'HTTP_ERROR' });
+    assert.equal(selected, false);
+    assert.equal(sends, 1);
+  }
+  for (const stage of ['login', 'data', 'select']) for (const overflow of [false, true]) {
+    const value = overflow ? '한a' : '한'; // 6 vs 5 bytes including JSON quotes
+    const config = options(stage === 'login' ? { ...login, headers: {}, auth: { ...login.auth, token: ref('/response/body') } } : {},
+      () => stage === 'select' ? value : null);
+    config.http.maxResponseBodyBytes = 5;
+    config.http.resolveSecret = () => 'key';
+    config.http.transport = (_, { method }) => Response.json(stage === 'data' || method === 'POST' ? value : null);
+    const run = createServerExecutor(config)(lookup, user);
+    if (overflow) await assert.rejects(run, { code: 'LIMIT_EXCEEDED' });
+    else assert.equal(await run, stage === 'select' ? value : null);
+  }
+  for (const select of [() => undefined, () => new Map(), () => { throw Error('private'); }]) {
+    await assert.rejects(createServerExecutor(options({}, select))(lookup, user), error =>
+      error.code === 'HTTP_ERROR' && !JSON.stringify(error).includes('private'));
+  }
+});
+
+test('one deadline covers admission through selection and late approval cannot restart transport', async () => {
+  for (const stage of ['abort', 'authorize', 'transport', 'select']) {
+    let now = 0, sends = 0, timer;
+    const controller = new AbortController();
+    const gate = Promise.withResolvers();
+    const config = options({}, () => { if (stage === 'select') now = 5; return []; });
+    config.requestTimeoutMs = 5;
+    config.http.clock = { now: () => now, set(fn) { timer = fn; }, clear() { timer = undefined; } };
+    config.authorize = () => { now = 0.25; return stage === 'abort' || stage === 'authorize' ? gate.promise : true; };
+    config.http.authorize = () => { if (stage === 'transport') now = 5; return true; };
+    config.http.transport = () => { sends++; return Response.json([]); };
+    const run = createServerExecutor(config)(lookup, { ...user, signal: controller.signal });
+    if (stage === 'abort') controller.abort();
+    if (stage === 'authorize') { now = 5; timer(); }
+    await assert.rejects(run, { code: stage === 'abort' ? 'CANCELLED' : 'TIMEOUT' });
+    gate.resolve(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sends, stage === 'select' ? 1 : 0);
+    assert.equal(timer, undefined);
+  }
+});
+
+test('a failed server Secret lookup or Login redirect never starts a data request', async () => {
+  for (const redirect of [true, false]) {
+    const config = options(login);
+    const sends = [];
+    config.http.resolveSecret = () => {
+      if (!redirect) throw Error('sensitive resolver detail');
+      return 'test-only';
+    };
+    config.http.transport = (url, init) => {
+      sends.push([url.pathname, init.redirect]);
+      return new Response(null, { status: 302, headers: { Location: '/other' } });
+    };
+    await assert.rejects(createServerExecutor(config)(lookup, user), error =>
+      error.code === 'HTTP_ERROR' && !JSON.stringify(error).includes('sensitive'));
+    assert.deepEqual(sends, redirect ? [['/api/login', 'manual']] : []);
+  }
+});
+
+test('host checks upstream aliases before publishing and no string changes during encoding', async () => {
+  const config = options({ params: { Tenant: 'fixed' } });
+  const publish = settings => {
+    const fixed = settings.registry.get('Datasource', 'catalog').spec.params;
+    const names = new Set(Object.keys(fixed).map(key => key.toLowerCase()));
+    for (const route of Object.values(settings.datasources.catalog)) {
+      if (Object.keys(route.ports).some(key => names.has(key.toLowerCase()))) throw Error('alias collision');
+    }
+    return createServerExecutor(settings);
+  };
+  const ports = config.datasources.catalog[path].ports;
+  ports.tenant = port;
+  assert.throws(() => publish(config), /alias collision/);
+  delete ports.tenant;
+  ports.color = { kind: 'Value', schema: { type: 'string' } };
+  let approvals = 0;
+  config.authorize = () => { approvals++; return true; };
+  await assert.rejects(publish(config)({ ...lookup, params: { color: '\ud800' } }, user), { code: 'EXECUTION_BLOCKED' });
+  assert.equal(approvals, 0);
+});

@@ -228,6 +228,7 @@
 | D181 | 내장 HTTP 실행기에 응답별 바이트 상한을 선택적으로 설정 | 기존 대용량 응답을 허용하면서 호스트가 Login과 데이터 응답을 각각 제한할 수 있다. 헤더가 없거나 압축된 응답도 일관되게 처리하도록 Fetch 본문 스트림에서 크기를 확인한다. [HTTP 계약](spec/01-datasource-auth.md) | 2026-12-15 [#33](https://github.com/miinhlym/viewstem/issues/33) |
 | D182 | `createRuntime`에 `http.authorize` 정책과 `HttpRuntimeOptions` 타입 추가 | 기존 생성 함수와 공개 요청 기본값을 유지하면서 서버가 자동 Query까지 승인하도록 한다. TypeScript에서 옵션 전체 누락을 검사하며 실행 시 정책을 선택하면 생성 단계부터 검사한다. [HTTP 계약](spec/01-datasource-auth.md) | 2026-12-15 [#37](https://github.com/miinhlym/viewstem/issues/37) |
 | D183 | Core에서 Runtime 생성 옵션을 직접 읽고 Svelte는 원본 설정 전달 | 객체 복사 과정에서 상속된 권한 정책과 비열거 제한값이 누락되지 않도록 한다. 주입 Runtime과의 충돌은 옵션 값을 읽지 않고 검사한다. [호스트 계약](spec/07-host-integration.md) | 2026-12-15 [#37](https://github.com/miinhlym/viewstem/issues/37) |
+| D184 | 서버 소유 HTTP 조회 | 비공개 Registry와 명시적인 GET 작업표, 호출자별 승인 및 필수 결과 선택으로 공개 요청의 권한 경계를 설정한다. [HTTP 계약](spec/01-datasource-auth.md#서버-소유-http-조회) · [호스트 연결](spec/07-host-integration.md#서버-소유-http-작업-연결) | 2026-12-16 [#41](https://github.com/miinhlym/viewstem/issues/41) |
 
 리소스 셋과 혼합 렌더링의 후속 선택은 [별도 결정 이력](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/history/resource-sets-browser-2026-11-16.md)에 있다. D144의 패키지 역할에서 바뀌는 부분과 D150–D158의 현재 호스트 구현 기준을 함께 확인할 수 있다.
 
