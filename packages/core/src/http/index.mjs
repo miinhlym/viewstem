@@ -381,6 +381,8 @@ export function createExecution({
     }
     try { return await Promise.race([work(), stopped]); }
     catch (error) {
+      // A server callback can fail after the deadline before the timer gets a turn.
+      if (admit && deadline !== undefined && !terminal) check();
       const code = terminal ?? publicErrorCode(error);
       throw failure(code);
     } finally {

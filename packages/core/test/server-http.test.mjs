@@ -296,3 +296,51 @@ test('a per-call identity snapshot stays consistent while the host session chang
   assert.equal(seen.length, 8);
   assert.ok(seen.every(value => value === caller));
 });
+
+// No timer can fire while a synchronous host callback occupies the event loop.
+for (const stage of ['initial denial', 'final denial', 'policy exception', 'selector exception']) {
+  test(`server deadline takes precedence over a late ${stage}`, async () => {
+    for (const elapsed of [4.75, 5, 10]) {
+      let now = 0, checks = 0, sends = 0;
+      const config = options({}, () => {
+        now = elapsed;
+        throw Error('selection failed');
+      });
+      config.requestTimeoutMs = 5;
+      config.http.clock = { now: () => now, set() {}, clear() {} };
+      config.http.authorize = () => {
+        checks++;
+        if (stage === 'selector exception' || (stage === 'final denial' && checks === 1)) return true;
+        now = elapsed;
+        if (stage === 'policy exception') throw Error('policy failed');
+        return false;
+      };
+      config.http.transport = () => { sends++; return Response.json([]); };
+      const selecting = stage === 'selector exception';
+      const original = selecting ? 'HTTP_ERROR' : 'EXECUTION_BLOCKED';
+      await assert.rejects(createServerExecutor(config)(lookup, user), { code: elapsed >= 5 ? 'TIMEOUT' : original });
+      assert.equal(checks, selecting || stage === 'final denial' ? 2 : 1);
+      assert.equal(sends, selecting ? 1 : 0);
+    }
+  });
+}
+
+test('a settled cancellation wins over later expiry and direct HTTP keeps its denial contract', async () => {
+  const controller = new AbortController();
+  let now = 0;
+  const config = options();
+  config.requestTimeoutMs = 5;
+  config.http.clock = { now: () => now, set() {}, clear() {} };
+  config.http.authorize = () => {
+    controller.abort();
+    now = 10;
+    return false;
+  };
+  const execute = createServerExecutor(config);
+  await assert.rejects(execute(lookup, { ...user, signal: controller.signal }), { code: 'CANCELLED' });
+  now = 0;
+  const direct = createHttpExecutor({ ...config.http, requestTimeoutMs: 5 });
+  await assert.rejects(direct({
+    version: 1, requestId: 'direct', datasource: resource().spec, request: { method: 'GET', path }, inputs: {},
+  }), { code: 'EXECUTION_BLOCKED' });
+});
