@@ -1,18 +1,23 @@
 ---
 title: "HTTP 실행기"
-description: "명시적인 전송·제한 시간·호스트 권한으로 버전이 있는 HTTP 계획을 실행합니다."
+description: "브라우저에서 HTTP 요청을 실행하거나 서버가 관리하는 Datasource의 조회 경로를 공개합니다."
 sidebar:
   order: 15
 ---
 
-명시적인 전송·제한 시간·호스트 권한으로 버전이 있는 HTTP 계획을 실행합니다.
+브라우저에서 HTTP 요청을 실행하거나 서버가 관리하는 Datasource의 조회 경로를 공개합니다.
 
 ```ts
 import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
-자동 Query를 포함한 모든 내장 HTTP 요청에 승인을 요구하려면 [Runtime](../runtime/)의 `http.authorize`를 사용하세요.
+| 목적 | 사용할 API |
+| --- | --- |
+| 브라우저에서 공개 API 직접 조회 | `createRuntime()` |
+| 자동 Query를 포함한 내장 HTTP 요청마다 권한 검사 | [`createRuntime({ http: { authorize } })`](../runtime/) |
+| 신뢰하는 실행 계획을 받아 상태, 헤더, 본문 반환 | [`createHttpExecutor()`](#createhttpexecutoroptions) |
+| 서버가 관리하는 경로와 조회 조건만 허용하고 선별한 JSON 반환 | [`createServerExecutor()`](#createserverexecutoroptions) |
 
 ## createHttpExecutor(options?)
 
@@ -95,6 +100,18 @@ console.log(response.body); // { ok: true }
 ## createServerExecutor(options)
 
 서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
+
+[상품 조회 예제](../guides/http-and-actions/#서버에서-상품-조회-허용하기)에서 브라우저 Query와 서버를 연결하는 방법을 확인하세요.
+
+`execute({ datasourceRef, path, params? }, { caller, signal? })`는 선별한 JSON으로 이행하는 Promise를 반환합니다. `ports`를 생략한 경로에는 조회 조건을 보낼 수 없습니다. 연결이나 정책을 변경하면 실행기를 다시 생성하세요. 진행 중인 요청까지 중단하려면 기존 요청의 신호도 취소하세요.
+
+| 상황 | 오류 코드 |
+| --- | --- |
+| 실행기 생성 시 필수 정책이 없거나 연결 설정이 잘못됨 | `INVALID_DEFINITION` |
+| 미등록 ID·경로, 선언하지 않은 입력, 필수 값 누락 또는 승인 거부 | `EXECUTION_BLOCKED` |
+| 데이터 응답이 JSON이 아니거나 204·205인 경우, Login 토큰 추출 또는 결과 선별 실패 | `HTTP_ERROR` |
+| Login 응답, 데이터 응답 또는 선별 결과가 각각의 크기 제한을 초과함 | `LIMIT_EXCEEDED` |
+| 호출 취소 또는 제한 시간 초과 | `CANCELLED` 또는 `TIMEOUT` |
 
 아래 예제는 전송과 사용자를 모의로 구성합니다. 실제 서비스에서는 서버가 세션에서 `caller`를 결정하고 호출마다 `{ caller, signal }`을 전달하세요.
 

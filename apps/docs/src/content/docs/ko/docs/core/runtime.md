@@ -57,6 +57,8 @@ Login과 데이터 요청은 각각 Secret 조회 전과 최종 URL 전송 직�
 
 `http`에는 [HTTP 실행기](../http/)의 `caller`, `resolveSecret`, `transport`, `clock`, `maxResponseBodyBytes`도 지정할 수 있습니다. `http.clock`은 HTTP 전용입니다. `requestTimeoutMs`는 최상위에만 설정하고 `http`와 `requestExecutor`는 함께 지정하지 마세요. 사용자 정의 실행기의 권한 검사는 호스트가 책임집니다.
 
+서버가 관리하는 Datasource를 조회하려면 브라우저에서 호스트의 공개 URL을 호출하세요. [`createServerExecutor`](../http/#createserverexecutoroptions)는 서버의 요청 처리 함수에서 사용하며 Runtime의 `requestExecutor`에 전달할 수 없습니다.
+
 ### Query 요청 동시 실행 제한
 
 `createRuntime({ maxConcurrentQueryRequests: 2 })`로 설정하면 모든 View의 조회와 Action에서 실행한 Query가 최대 두 요청을 동시에 실행합니다. 예를 들어 하위 Query 두 개가 각각 두 요청을 보내면 먼저 두 건이 시작되고, 한 건이 끝날 때마다 다음 요청이 시작됩니다. 상위 Query와 캐시에서 읽은 결과는 자리를 차지하지 않습니다.

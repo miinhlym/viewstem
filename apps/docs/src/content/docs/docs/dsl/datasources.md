@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+The browser resolves `datasourceRef` in its own Registry. To keep the upstream address and credentials on the server, register only the host's public URL in the browser and a private Datasource on the server. The [product lookup example](../../core/guides/http-and-actions/#publish-a-product-lookup) uses the existing Query syntax to send permitted filters.
+
 ## Examples by form
 
 Each link opens runnable JSON with its required resources, inputs, and expected result. This table locates forms; the reference below defines required fields and constraints.

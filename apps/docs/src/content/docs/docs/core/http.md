@@ -1,18 +1,23 @@
 ---
 title: "HTTP executor"
-description: "Execute a versioned HTTP plan with explicit transport, timeout and host authorization."
+description: "Run HTTP requests in the browser or publish selected GET paths from a server-owned Datasource."
 sidebar:
   order: 15
 ---
 
-Execute a versioned HTTP plan with explicit transport, timeout and host authorization.
+Run HTTP requests in the browser or publish selected GET paths from a server-owned Datasource.
 
 ```ts
 import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
-Use [Runtime](../runtime/) `http.authorize` to require approval for all built-in HTTP requests, including automatic Queries.
+| Goal | API |
+| --- | --- |
+| Query a public API directly from the browser | `createRuntime()` |
+| Require approval for every built-in HTTP request, including automatic Queries | [`createRuntime({ http: { authorize } })`](../runtime/) |
+| Execute a trusted plan and return status, headers and body | [`createHttpExecutor()`](#createhttpexecutoroptions) |
+| Publish server-owned paths and filters and return selected JSON | [`createServerExecutor()`](#createserverexecutoroptions) |
 
 ## createHttpExecutor(options?)
 
@@ -95,6 +100,18 @@ This example mocks transport and does not make a network request. Follow [Connec
 ## createServerExecutor(options)
 
 Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
+
+See [the product lookup example](../guides/http-and-actions/#publish-a-product-lookup) to connect a browser Query to the server.
+
+`execute({ datasourceRef, path, params? }, { caller, signal? })` returns a promise for the selected JSON. Paths without `ports` accept no filters. Recreate the executor when connections or policies change. To revoke access immediately, also cancel any calls in progress.
+
+| Condition | Error code |
+| --- | --- |
+| Missing required policy or invalid connection at construction | `INVALID_DEFINITION` |
+| Unpublished ID or path, undeclared input, missing required value or denied approval | `EXECUTION_BLOCKED` |
+| Non-JSON data response, status 204 or 205, failed Login token extraction or failed selection | `HTTP_ERROR` |
+| Login response, data response or selected result exceeds its own byte limit | `LIMIT_EXCEEDED` |
+| Cancellation or deadline expiry | `CANCELLED` or `TIMEOUT` |
 
 The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
 

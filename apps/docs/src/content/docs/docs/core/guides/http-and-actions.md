@@ -62,7 +62,131 @@ The Query transforms the response body into `Project`. The code Action receives 
 
 ## Connect a real transport
 
-Omit `transport` to use `fetch`. For authenticated requests, run secret resolution on a trusted server and supply an explicit destination `authorize` callback. A browser can forward a serialized `HttpExecutionPlan` to that server through `requestExecutor(plan, { signal })`; validate the plan and the actual caller on the server. `caller` is host context, not a value that an untrusted browser should be allowed to assert.
+The default transport is `fetch`. If your host forwards plans through `requestExecutor(plan, { signal })`, validate the plan and the authenticated caller's permissions on the server. To allow only server-owned connections, publish a GET endpoint as shown below. The browser then sends no execution plan.
+
+## Publish a product lookup
+
+The user chooses a color. The server controls the upstream address, allowed colors and visible product details. Each Registry resolves the same ID, `catalog`, to a different address.
+
+1. The browser Query sends `GET /data/catalog/products?color=red` to the host.
+2. The host derives the caller from an authenticated session, validates the request and passes the lookup and caller context separately to the function returned by [`createServerExecutor`](../../http/#createserverexecutoroptions).
+3. The server checks access and the destination before calling the private API. The selector returns only product names for the caller's tenant.
+
+Save this as `catalog-lookup.mjs` and run it with Node. It simulates both transports and authenticated sessions in one file. In production, keep the server code and private Registry out of the browser bundle.
+
+```js title="catalog-lookup.mjs"
+import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+// Server
+let upstreamCalls = 0;
+const execute = createServerExecutor({
+  registry: createRegistry([{
+    kind: 'Datasource', id: 'catalog',
+    spec: { kind: 'Http', baseUrl: 'https://catalog.example.test' },
+  }]),
+  datasources: {
+    catalog: {
+      '/products': {
+        ports: {
+          color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } },
+        },
+        select: (rows, { caller }) => rows
+          .filter(row => row.tenant === caller.tenant)
+          .map(({ name }) => ({ name })),
+      },
+    },
+  },
+  authorize: ({ caller }) => caller.canReadCatalog,
+  requestTimeoutMs: 5000,
+  http: {
+    maxResponseBodyBytes: 1048576,
+    authorize: ({ destination, method }) => method === 'GET'
+      && new URL(destination).origin === 'https://catalog.example.test',
+    transport(url) {
+      upstreamCalls++;
+      const rows = [
+        { tenant: 'A', color: 'red', name: 'Shirt', cost: 10 },
+        { tenant: 'B', color: 'red', name: 'Hat', cost: 5 },
+      ];
+      return Response.json(rows.filter(row => row.color === url.searchParams.get('color')));
+    },
+  },
+});
+
+async function handle(url, init, session) {
+  const headers = { 'Cache-Control': 'private, no-store' };
+  const match = /^\?color=([a-z]+)$/.exec(url.search);
+  if (init.method !== 'GET' || init.body != null || url.pathname !== '/data/catalog/products' || !match) {
+    return new Response(null, { status: 400, headers });
+  }
+  const caller = Object.freeze({ tenant: session.tenant, canReadCatalog: session.canReadCatalog });
+  try {
+    const result = await execute(
+      { datasourceRef: 'catalog', path: '/products', params: { color: match[1] } },
+      { caller, signal: init.signal },
+    );
+    return Response.json(result, { headers });
+  } catch (error) {
+    return new Response(null, { status: error.code === 'EXECUTION_BLOCKED' ? 403 : 502, headers });
+  }
+}
+
+// Browser
+const registry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: { kind: 'Http', baseUrl: 'https://app.example.test/data/catalog' },
+}]);
+registry.registerResourceSet(defineResourceSet({
+  id: 'preview', version: '1',
+  components: [{
+    contract: { kind: 'Component', id: 'Empty', spec: {} },
+    connectorId: 'preview', implementation: {},
+  }],
+}));
+const query = {
+  ports: { color: { kind: 'Value', required: true, schema: { type: 'string' } } },
+  sources: { products: {
+    datasourceRef: 'catalog',
+    request: { method: 'GET', path: '/products', params: { color: { '@path': '/ports/color' } } },
+  } },
+  transform: { input: { '@path': '/sources/products' } },
+};
+
+async function lookup(color, transport) {
+  const runtime = createRuntime({ registry, http: {
+    authorize: ({ destination, method }) => method === 'GET'
+      && new URL(destination).origin === 'https://app.example.test',
+    transport,
+  } });
+  try {
+    const view = await runtime.createView({
+      queries: { list: { query, inputs: { color } } },
+      render: { id: 'empty', componentRef: 'Empty' },
+    });
+    const report = await view.whenSettled(view.initial);
+    if (report.queryErrors.length) throw report.queryErrors[0].error;
+    console.log(JSON.stringify(view.getQuery('list').getSnapshot().data));
+  } finally {
+    await runtime.dispose();
+  }
+}
+
+// Simulate authenticated sessions on the host.
+for (const [color, canReadCatalog] of [['red', true], ['red', false], ['green', true]]) {
+  const session = { tenant: 'A', canReadCatalog };
+  await lookup(color, async (url, init) => {
+    const response = await handle(url, init, session);
+    console.log(init.method, url.pathname + url.search, response.status);
+    return response;
+  }).catch(error => console.log(error.code));
+}
+console.log('Upstream calls:', upstreamCalls);
+```
+
+The first request returns `200` and `[{"name":"Shirt"}]`. The other tenant's product and the cost field stay private. The server rejects both the caller without access and the unsupported color (`green`) with `EXECUTION_BLOCKED`. The host maps this to `403`, which the browser Query reports as `HTTP_ERROR`. Only the first of the three requests reaches the private API.
+
+In production, check the raw path and duplicate keys before URL normalization and bound the input size. Derive identity and permissions from the authenticated session. The default HTTP transport uses `credentials: 'omit'`. For cookie sessions, use `fetch(url, { ...init, credentials: 'same-origin' })` in the browser's `http.transport` only for the approved same-origin endpoint. Keep browser cookies out of upstream requests.
 
 ## Limit inputs sent to a remote executor
 
