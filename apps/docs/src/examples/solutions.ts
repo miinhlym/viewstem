@@ -67,7 +67,7 @@ const solutions: Record<ExampleId, Solution> = {
   'query-inputs': { view: replace('"departure": "14:40"', '"departure": "15:10"') },
   'query-ref': { resources: (source, locale) => source.replace('°C', tr(locale, 'degrees Celsius', ' 섭씨')) },
   'http-datasource': { view: replace('/sources/main/availability', '/sources/main/mediaRoom') },
-  'server-lookup': { view: replace('"room": "reading"', '"room": "media"') },
+  'server-lookup': { view: replace('"path": "/rooms"', '"path": "/unlisted"') },
   'query-on-click': { view: replace('"slot": "14:00"', '"slot": "16:30"') },
   'query-gate': { view: replace(/"executeWhen": \{\s*"@path": "\/states\/open"\s*\}/, '"executeWhen": true') },
   'refresh-query': { view: source => {

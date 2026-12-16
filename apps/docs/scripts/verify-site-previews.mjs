@@ -455,28 +455,48 @@ function lessonChecks(t) {
       await see(t('Media room', '미디어실'));
       await see(seats(4, 6));
     },
-    'server-lookup': async ({ see, edit, status, showSolution, hideSolution, reset }) => {
-      const reading = t('Reading room', '열람실');
-      const denied = status.getByText(t('The simulated server denied this lookup.', '모의 서버가 조회를 거절했습니다.'), { exact: false });
-      await see(reading);
-      await see(seats(8));
-      await showSolution();
-      await see(t('Media room', '미디어실'));
-      await see(seats(4, 6));
-      await hideSolution();
-      await see(reading);
-      for (const change of [
-        ['"room": "reading"', '"room": "staff"'],
-        ['"/rooms"', '"/unlisted"'],
-        ['"room": "reading"', '"room": "reading", "extra": "unknown"'],
-      ]) {
-        await edit(change, { invalid: true });
+    'server-lookup': async ({ field, click, see, hide, edit, showSolution, hideSolution, reset, preview }) => {
+      const room = field(t('Room', '열람실 선택'));
+      const lookup = () => click(t('Check availability', '조회하기'));
+      const idle = t('No request yet', '아직 요청하지 않았습니다');
+      const approved = t('Approved', '승인됨');
+      const denied = preview.getByRole('alert').filter({ hasText: t('Denied.', '조회 거부') });
+      const checkDenial = async request => {
+        await lookup();
+        await see(request);
         await denied.waitFor();
-        await see(seats(8));
-        await reset();
-        await status.waitFor({ state: 'hidden' });
-        await see(reading);
-      }
+        await hide(approved);
+        assert.equal(await preview.getByRole('progressbar').count(), 0);
+        await hide(seats(4, 6));
+        await hide(seats(8));
+      };
+      await see(idle);
+      await lookup();
+      await see('GET /rooms?room=reading');
+      await see(approved);
+      await see(seats(8));
+      await room.selectOption('media');
+      await see('GET /rooms?room=reading');
+      await lookup();
+      await see('GET /rooms?room=media');
+      await see(seats(4, 6));
+      await room.selectOption('staff');
+      await checkDenial('GET /rooms?room=staff');
+      await room.selectOption('reading');
+      await lookup();
+      await see(seats(8));
+      await denied.waitFor({ state: 'hidden' });
+      await showSolution();
+      await see(idle);
+      await checkDenial('GET /unlisted?room=reading');
+      await hideSolution();
+      await see(seats(8));
+      await edit(['"params": {', '"params": { "extra": "unknown",']);
+      await checkDenial('GET /rooms?extra=unknown&room=reading');
+      await reset();
+      await see(idle);
+      await lookup();
+      await see(seats(8));
     },
     'query-on-click': async ({ field, click, see, showSolution }) => {
       const name = field(t('Name on reservation', '예약자 이름'));

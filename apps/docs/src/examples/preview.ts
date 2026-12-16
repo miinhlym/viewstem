@@ -36,8 +36,17 @@ function createRoomLookup(locale: Locale) {
   return async (url: URL, signal?: AbortSignal) => {
     const params = Object.fromEntries(url.searchParams);
     if (url.searchParams.size !== Object.keys(params).length) return new Response(null, { status: 400 });
-    const result = await execute({ datasourceRef: 'library-api', path: url.pathname, params }, { caller: 'reader', signal });
-    return Response.json(result);
+    // The lesson displays the host's decision alongside the actual public request.
+    const request = 'GET ' + url.pathname + url.search;
+    try {
+      const seats = await execute({ datasourceRef: 'library-api', path: url.pathname, params }, { caller: 'reader', signal });
+      return Response.json({ request, approved: true, denied: false, seats });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'EXECUTION_BLOCKED') {
+        return Response.json({ request, approved: false, denied: true });
+      }
+      throw error;
+    }
   };
 }
 
@@ -92,11 +101,6 @@ export function createExamplePreview(
       const view = await screen.ready;
       const report = await screen.whenSettled(view.initial);
       const failure = report.queryErrors[0]?.error ?? view.getSnapshot().errors[0];
-      if (lookup && failure?.code === 'EXECUTION_BLOCKED') {
-        throw new Error(locale === 'ko'
-          ? '모의 서버가 조회를 거절했습니다. /rooms 경로에 room 값으로 reading 또는 media만 보내세요.'
-          : 'The simulated server denied this lookup. Send only room=reading or room=media to /rooms.');
-      }
       if (failure) throw new Error(failure.message);
     },
     async dispose() { await renderer.dispose(); runtime.dispose(); },
