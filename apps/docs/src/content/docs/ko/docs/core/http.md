@@ -98,6 +98,8 @@ console.log(response.body); // { ok: true }
 
 아래 예제는 전송과 사용자를 모의로 구성합니다. 실제 서비스에서는 서버가 세션에서 `caller`를 결정하고 호출마다 `{ caller, signal }`을 전달하세요.
 
+Core는 전달한 `caller`를 참조합니다. 호출마다 인증된 세션에서 필요한 신원과 권한을 복사하고 호출이 끝날 때까지 변경하지 마세요. 중첩 객체를 포함한다면 해당 값도 별도로 복사해 고정하세요. Login 응답에서 토큰을 추출할 수 없으면 `HTTP_ERROR`로 종료하고 데이터 요청을 보내지 않습니다.
+
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';
@@ -134,7 +136,7 @@ const execute = createServerExecutor({
   requestTimeoutMs: 5000,
 });
 
-const caller = { tenant: 'A', canReadCatalog: true };
+const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
 const result = await execute(
   { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
   { caller },

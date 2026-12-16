@@ -296,6 +296,7 @@ export function createExecution({
       const evaluated = { method };
       if (own(request, 'body')) evaluated.body = literal ? request.body : await evaluate(request.body, scope);
       const body = encodeBody(evaluated, headers);
+      check();
       if (!await authorizeRequest({ caller, method, destination: url.href })) throw failure('EXECUTION_BLOCKED');
       check();
       const response = await transport(url, { method, headers, body,
@@ -358,7 +359,14 @@ export function createExecution({
         const auth = plan.datasource.auth;
         if (auth.kind !== 'Login') invalid();
         const response = await send(auth.request, { baseUrl: plan.datasource.baseUrl }, context, { login: true });
-        const token = await evaluate(auth.token, { values: { response } });
+        let token;
+        try { token = await evaluate(auth.token, { values: { response } }); }
+        catch (error) {
+          // A server-owned token path reads the upstream response, never caller inputs.
+          if (!operation) throw error;
+          check();
+          throw failure('HTTP_ERROR');
+        }
         if (typeof token !== 'string' || token.length === 0 || /[\u0000-\u0020\u007f]/.test(token)) throw failure('HTTP_ERROR');
         context.auth = { token };
       }

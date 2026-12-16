@@ -405,4 +405,4 @@ HTTP 실험에서 수정한 동적 평가·오류 정제와 당시 실행 결과
 
 성공한 JSON 본문만 필수 `select`에 전달하고 결과를 JSON으로 검증해 크기를 제한한다. Login, 데이터 본문과 선택된 결과에 각각 상한을 적용한다. 원본 헤더, Login 출력과 내부 오류를 반환하지 않는다. 선택기는 행과 필드의 공개를 결정하므로 공유 자격 증명을 쓸 때에도 호출자별 권한과 필터링이 필요하다.
 
-등록 오류는 `INVALID_DEFINITION`, 입력·승인 거부는 `EXECUTION_BLOCKED`, 잘못된 JSON·선택기 오류는 `HTTP_ERROR`, 크기 초과는 `LIMIT_EXCEEDED`로 보고한다. 선택 입력이 없으면 브라우저에서 해당 매핑을 생략하거나 별도 nullable 포트의 기본값을 null로 두어 전송에서 제외한다. 누락된 포트를 `@path`로 바로 읽으면 브라우저에서 `REFERENCE_NOT_FOUND`가 발생한다. 서버에는 null을 보낼 수 없다.
+등록 오류는 `INVALID_DEFINITION`, 입력·승인 거부는 `EXECUTION_BLOCKED`, Login 토큰 추출 실패·잘못된 JSON·선택기 오류는 `HTTP_ERROR`, 크기 초과는 `LIMIT_EXCEEDED`로 보고한다. 선택 입력이 없으면 브라우저에서 해당 매핑을 생략하거나 별도 nullable 포트의 기본값을 null로 두어 전송에서 제외한다. 누락된 포트를 `@path`로 바로 읽으면 브라우저에서 `REFERENCE_NOT_FOUND`가 발생한다. 서버에는 null을 보낼 수 없다.

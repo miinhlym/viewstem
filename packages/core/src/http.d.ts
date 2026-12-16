@@ -52,7 +52,11 @@ type ServerHttpOptions<Caller> = Pick<HttpExecutorOptions, 'transport' | 'clock'
   }) => Awaitable<string>;
 };
 
-/** Publish selected GET paths from a private Registry. Pass the authenticated caller on every invocation. */
+/**
+ * Publish selected GET paths from a private Registry.
+ * Pass a stable, authenticated caller snapshot per invocation. The executor retains
+ * the reference. Keep identity and permissions immutable until the call settles.
+ */
 export function createServerExecutor<Caller>(options: {
   readonly registry: Registry;
   readonly datasources: Readonly<Record<string, Readonly<Record<string, ServerRoute<Caller>>>>>;

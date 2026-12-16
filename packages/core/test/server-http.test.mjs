@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRegistry } from '@viewstem/core';
-import { createServerExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 
 const baseUrl = 'https://private.example.test/api';
 const path = '/products';
@@ -249,4 +249,50 @@ test('host checks upstream aliases before publishing and no string changes durin
   config.authorize = () => { approvals++; return true; };
   await assert.rejects(publish(config)({ ...lookup, params: { color: '\ud800' } }, user), { code: 'EXECUTION_BLOCKED' });
   assert.equal(approvals, 0);
+});
+
+test('cancelling between HTTP checks prevents the final policy call and transport', async () => {
+  const config = options();
+  const controller = new AbortController();
+  let approvals = 0, sends = 0;
+  config.http.authorize = () => {
+    approvals++;
+    // Let the initial approval settle, then abort during async request preparation.
+    queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => controller.abort())));
+    return true;
+  };
+  config.http.transport = () => { sends++; return Response.json([]); };
+  await assert.rejects(createServerExecutor(config)(lookup, { ...user, signal: controller.signal }), { code: 'CANCELLED' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(approvals, 1);
+  assert.equal(sends, 0);
+});
+
+test('missing Login token is an upstream failure only on the server path', async () => {
+  const config = options(login);
+  const sends = [];
+  config.http.resolveSecret = () => 'test-key';
+  config.http.transport = url => { sends.push(url.pathname); return Response.json({}); };
+  await assert.rejects(createServerExecutor(config)(lookup, user), { code: 'HTTP_ERROR' });
+  await assert.rejects(createHttpExecutor(config.http)({
+    version: 1, requestId: 'direct', datasource: resource(login).spec,
+    request: { method: 'GET', path }, inputs: {},
+  }), { code: 'INPUT_NOT_READY' });
+  assert.deepEqual(sends, ['/api/login', '/api/login']);
+});
+
+test('a per-call identity snapshot stays consistent while the host session changes', async () => {
+  const session = { tenant: 'A' };
+  const caller = Object.freeze({ tenant: session.tenant });
+  const seen = [];
+  const config = options(login, (_, context) => { seen.push(context.caller); return context.caller.tenant; });
+  config.authorize = context => { seen.push(context.caller); return true; };
+  config.http.authorize = context => { seen.push(context.caller); return true; };
+  config.http.resolveSecret = (_, context) => { seen.push(context.caller); return 'key'; };
+  config.http.transport = () => Response.json({ token: 'ok' });
+  const running = createServerExecutor(config)(lookup, { caller });
+  session.tenant = 'B';
+  assert.equal(await running, 'A');
+  assert.equal(seen.length, 8);
+  assert.ok(seen.every(value => value === caller));
 });

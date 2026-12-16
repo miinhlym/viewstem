@@ -98,6 +98,8 @@ Publish exact GET paths under private server Registry IDs. The returned function
 
 The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
 
+Core keeps the caller reference. Copy the identity and permissions needed by the operation from the authenticated session on each call and keep them immutable until it settles. If you include nested objects, snapshot those too. A missing Login token returns `HTTP_ERROR` and stops the data request.
+
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';
@@ -134,7 +136,7 @@ const execute = createServerExecutor({
   requestTimeoutMs: 5000,
 });
 
-const caller = { tenant: 'A', canReadCatalog: true };
+const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
 const result = await execute(
   { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
   { caller },

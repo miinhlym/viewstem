@@ -186,12 +186,16 @@ const execute = createServerExecutor({
   requestTimeoutMs: 5000
 })
 // 호스트가 GET /data/catalog/products?color=red를 검증하고 파싱한 결과
+const { id, tenantId, role } = session.user
+const caller = Object.freeze({ id, tenantId, role })
 const result = await execute(
   { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
-  { caller: session.user, signal: request.signal }
+  { caller, signal: request.signal }
 )
 return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
 ```
+
+실행기는 `caller` 참조를 유지한다. 호스트는 인증된 세션의 신원과 권한을 호출별로 복사해 작업 승인부터 결과 선별이 끝날 때까지 고정한다. 예시는 원시 값만 사용한다. 중첩 객체는 별도 복사와 불변 처리가 필요하다.
 
 같은 ID라도 서버 실행기는 생성 시 서버의 `registry.get('Datasource', 'catalog')`에서만 원본을 가져온다. 브라우저에서 `https://app.example.test/data/catalog`를 등록했다면 기존 Query의 `GET /products`가 호스트에 도달한다. 호스트가 제공하는 `resolveSecret(reference, { caller, destination, signal })`은 승인된 목적지와 호출자에 대해 비밀 사용 권한을 확인하고 거부 시 예외를 던진다. 해당 요청은 전송되지 않는다.
 
