@@ -6,7 +6,7 @@ English and Korean are welcome.
 ## Verification
 
 Use the [verification guide](https://github.com/miinhlym/viewstem/blob/main/CONTRIBUTING.md#verification) to choose the checks relevant to your change.
-List the commands you ran and their results. Explain any checks you could not run.
+List the commands you ran and their results, including the scope of Examples and Playground checks. Explain any skipped checks.
 For bug fixes, name the regression test (file and test case) that fails before the fix and passes afterward. If you could not add or run that test, explain why and describe the evidence you checked instead.
 For visible changes, include a screenshot or describe the before and after behavior.
 
@@ -16,7 +16,7 @@ Describe changes to public APIs, declarations, supported behavior, or dependenci
 Identify third-party material and its license if any was added.
 List the affected npm package changeset and bump, or explain why the PR can skip one.
 
-- [ ] Relevant tests and owning documentation are updated, or I explained why they are not needed.
+- [ ] I updated relevant tests, internal documentation and English and Korean Docs, or explained why no updates were needed. I explained whether to revise or add Examples.
 - [ ] Generated files were changed through their source/generator where applicable.
 
 <!-- AI-assisted changes have the same review and verification requirements. -->

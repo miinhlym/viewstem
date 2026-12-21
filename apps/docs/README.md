@@ -135,6 +135,13 @@ Tab changes preserve runtime state, and rerunning restores the initial state.
 
 ### Lessons and playground
 
+Use a realistic task that lets readers change an input or trigger an action
+and observe the result. Extend an existing lesson when it teaches the same
+skill. Add a lesson when the reader needs to make a different decision or see
+a different outcome. In both languages, show how to recognize success and,
+where relevant, a rejected input or a limit. Use the actual runtime behavior
+and identify which services or data the preview simulates.
+
 For a lesson, update its definition, bilingual catalog entry, and runnable change in
 [solutions.ts](src/examples/solutions.ts) together. The preview toolbar opens the
 changed JSON and result, then restores the reader's draft and its preview on return.
@@ -162,6 +169,19 @@ include checks that launch installed Google Chrome.
 | Component example and tabs | `node --test apps/docs/scripts/component-demo-session.test.mjs`; `node apps/docs/scripts/verify-component-demos.mjs` |
 | Examples and playground | `node apps/docs/scripts/verify-site-previews.mjs` against the built site at `DOCS_ORIGIN` |
 | Sidebar persistence/ScrollArea | `node apps/docs/scripts/verify-sidebar-scroll.mjs`; `node apps/docs/scripts/verify-sidebar-scrollarea.mjs`; live checks below for shared markup and text |
+
+The [repository verification guide](../../docs/verification.md#choose-checks-by-change)
+defines when to run the full preview suite. Run `npm run build:docs` if the
+build is missing or stale, then set `DOCS_ORIGIN` to the URL serving that
+`apps/docs/dist` directory. The suite checks each built lesson and
+its edit in both languages. It also runs a representative Playground example,
+checks that an error preserves the last result, and reruns valid input.
+Run the separate snippet and component demo checks above when affected.
+
+For changes to editing, draft storage or language switching, also check in a
+browser that an unrun edit is marked, survives a language switch in the same
+tab and stays unexecuted until the reader selects Run. Record this separately
+from the preview suite.
 
 Snippet/setup checks consume built library exports: rebuild changed packages with
 `npm run build:ui` first. Link, site-source, component-setup, sidebar, component examples, and
