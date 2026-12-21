@@ -18,6 +18,35 @@ CI uses Playwright Chromium’s headless shell.
 
 ## Choose checks by change
 
+### Assess documentation and examples
+
+1. **At the start**, consider all four areas below for every change, even if
+   the proposed diff only touches a package.
+2. **During implementation**, update affected material and run the applicable
+   package and site checks. Use the [website maintenance guide](../apps/docs/README.md#choose-checks-by-the-changed-boundary)
+   for commands and the [lesson criteria](../apps/docs/README.md#lessons-and-playground)
+   to decide whether an interactive example would help.
+3. **Before completion or PR handoff**, revisit the full diff, including review
+   fixes. Report what changed or why no update was needed, which checks ran,
+   and any gaps. Reuse evidence only while the code, inputs, build and
+   environment it covers still apply.
+
+| Area | Decision |
+|---|---|
+| Internal documentation | Does the behavior still match the specification, architecture and recorded decisions? |
+| Public Docs | Can readers find and use the feature from both English and Korean guides, API references and snippets? Check defaults, limits and migration advice. |
+| Examples | Does an existing lesson need a correction or a new interaction? Would a separate lesson teach a distinct use case? |
+| Playground | Can users still edit and run supported definitions, recover from errors and keep their drafts? |
+
+Run the full bilingual Examples and Playground preview suite when changing
+public APIs, DSL or Runtime behavior, rendering, authorization, runnable lessons
+or the preview and Playground execution paths. Serve the same build the suite
+inspects. For isolated changes such as wording, internal refactoring or CI
+maintenance, select checks by impact. If a shared behavior changes, run the
+full suite even when no website files changed.
+
+### Select checks
+
 | Change | Checks |
 |---|---|
 | Core behavior or contracts | `npm run check`; add `npm run test:browser` for browser behavior |
