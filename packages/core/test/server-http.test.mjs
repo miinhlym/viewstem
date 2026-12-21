@@ -707,3 +707,282 @@ test('direct HTTP keeps URLSearchParams conversion while server publication requ
   const { body } = await direct(plan);
   assert.deepEqual(body, [['tag', 'x\ufffd'], ['tag', 'false'], ['tag', '0'], ['tag', '']]);
 });
+
+const single = { maxActive: 1, maxQueued: 1 };
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test('concurrency validates both own limits and snapshots them once per executor', async () => {
+  const invalid = [null, [], {}, { maxActive: 1 }, { maxQueued: 1 }, { ...single, extra: 1 },
+    Object.assign(Object.setPrototypeOf([], null), single),
+    { ...single, get maxActive() { throw Error(); } }, { ...single, maxActive: 0 }];
+  for (const value of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1, '1', NaN]) {
+    invalid.push({ ...single, maxActive: value }, { ...single, maxQueued: value });
+  }
+  for (const concurrency of invalid) {
+    assert.throws(() => createServerExecutor({ ...options(), concurrency }), { code: 'INVALID_DEFINITION' });
+  }
+  let reads = 0, capacity = 1;
+  const run = createServerExecutor({ ...options(), get concurrency() {
+    reads++;
+    return { get maxActive() { reads++; return capacity; }, get maxQueued() { reads++; return 0; } };
+  } });
+  capacity = 2;
+  const first = run(lookup, user);
+  await assert.rejects(run(lookup, user), { code: 'QUEUE_FULL' });
+  await first;
+  assert.equal(reads, 3);
+  const unlimited = createServerExecutor({ ...options(), concurrency: undefined });
+  await Promise.all(Array.from({ length: 8 }, () => unlimited(lookup, user)));
+});
+
+test('2+2 shares FIFO across routes, isolates Login and rejects overflow before any policy', async () => {
+  const seen = [], effects = [], gates = new Map();
+  let active = 0, peak = 0;
+  const config = options(login, (body, { caller, params }) => {
+    effects.push(caller);
+    return [body.owner, params.color];
+  });
+  config.datasources.catalog['/other'] = config.datasources.catalog[path];
+  config.concurrency = { maxActive: 2, maxQueued: 2 };
+  config.authorize = ({ caller }) => { seen.push(caller); return true; };
+  config.http.authorize = ({ caller }) => { effects.push(caller); return true; };
+  config.http.resolveSecret = (_, { caller }) => { effects.push(caller); return caller; };
+  config.http.transport = async (_, init) => {
+    if (init.method === 'POST') return Response.json({ token: JSON.parse(init.body).key });
+    const headers = new Headers(init.headers);
+    const owner = headers.get('X-Key');
+    assert.equal(headers.get('Authorization'), 'Bearer ' + owner);
+    const gate = Promise.withResolvers();
+    gates.set(owner, gate);
+    peak = Math.max(peak, ++active);
+    await gate.promise;
+    active--;
+    return Response.json({ owner });
+  };
+  const run = createServerExecutor(config);
+  const input = structuredClone(lookup);
+  const results = Promise.all(['a', 'b', 'c', 'd'].map(caller => run(
+    caller === 'c' ? input : { ...lookup, path: '/other' }, { caller })));
+  input.params.color = 'blue';
+  const abort = new AbortController();
+  const full = run(lookup, { caller: 'e', signal: abort.signal });
+  abort.abort();
+  await assert.rejects(full, { code: 'QUEUE_FULL', message: 'Server execution queue is full' });
+  await nextTurn();
+  assert.deepEqual(seen, ['a', 'b']);
+  for (const caller of ['b', 'a', 'c', 'd']) {
+    gates.get(caller).resolve();
+    await nextTurn();
+  }
+  assert.deepEqual(seen, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(await results, seen.map(name => [name, 'red']));
+  assert.equal(effects.includes('e'), false);
+  assert.equal(peak, 2);
+});
+
+function manualClock() {
+  const timers = new Set();
+  return {
+    time: 0, timers,
+    now() { return this.time; },
+    set(callback) { timers.add(callback); return callback; },
+    clear(callback) { timers.delete(callback); },
+    fire(callback) { timers.delete(callback); callback(); },
+  };
+}
+
+test('waiting cancellation immediately makes space and shared abort leaves unrelated calls intact', async () => {
+  const gate = Promise.withResolvers(), seen = [];
+  const run = createServerExecutor({ ...options(), concurrency: single, authorize({ caller }) {
+    seen.push(caller);
+    return caller === 'hold' ? gate.promise : true;
+  } });
+  const group = new AbortController(), other = new AbortController();
+  const a = run(lookup, { caller: 'hold', signal: group.signal });
+  const b = run(lookup, { caller: 'waiting', signal: other.signal });
+  other.abort();
+  const c = run(lookup, { caller: 'also waiting', signal: group.signal });
+  group.abort();
+  for (const result of await Promise.allSettled([a, b, c])) assert.equal(result.reason.code, 'CANCELLED');
+  await run(lookup, user);
+  gate.resolve(true);
+  await nextTurn();
+  assert.deepEqual(seen, ['hold', 'alice']);
+});
+
+test('expired waiters free space on observation and cannot authorize even with delayed timers', async () => {
+  for (const waiterFirst of [true, false]) {
+    const clock = manualClock(), seen = [];
+    const config = options();
+    config.http.clock = clock;
+    const run = createServerExecutor({ ...config, concurrency: single, requestTimeoutMs: 5, authorize({ caller }) {
+      seen.push(caller);
+      return caller === 'a' ? new Promise(() => {}) : true;
+    } });
+    const a = run(lookup, { caller: 'a' });
+    clock.time = 1;
+    const b = run(lookup, { caller: 'b' });
+    const [expireA, expireB] = clock.timers;
+    clock.time = 6;
+    await assert.rejects(run(lookup, user), { code: 'QUEUE_FULL' });
+    if (waiterFirst) clock.fire(expireB);
+    const d = waiterFirst && run(lookup, user);
+    clock.fire(expireA);
+    await Promise.all([a, b].map(call => assert.rejects(call, { code: 'TIMEOUT' })));
+    await (d || run(lookup, user));
+    assert.deepEqual(seen, ['a', 'alice']);
+    assert.equal(clock.timers.size, 0);
+  }
+});
+
+test('stalled approval, transfer and selection release seats before late completion', async () => {
+  for (const stage of ['approve', 'send', 'select']) for (const timeout of [false, true]) {
+    const gate = Promise.withResolvers(), clock = manualClock(), abort = new AbortController();
+    let starts = 0, sends = 0, selections = 0;
+    const config = options({}, () => ++selections === 1 && stage === 'select' ? gate.promise : []);
+    config.http.clock = clock;
+    config.authorize = () => ++starts === 1 && stage === 'approve' ? gate.promise : true;
+    config.http.transport = () => ++sends === 1 && stage === 'send' ? gate.promise : Response.json([]);
+    const run = createServerExecutor({ ...config, concurrency: single, requestTimeoutMs: 5 });
+    const first = run(lookup, { ...user, signal: abort.signal });
+    await nextTurn();
+    clock.time = 2;
+    const second = run(lookup, user);
+    if (timeout) {
+      clock.time = 5;
+      clock.fire([...clock.timers][0]);
+      abort.abort();
+    } else abort.abort();
+    await assert.rejects(first, { code: timeout ? 'TIMEOUT' : 'CANCELLED' });
+    await second;
+    if (timeout) gate.reject(Error('late'));
+    else gate.resolve(stage === 'approve' ? true : stage === 'send' ? Response.json([]) : []);
+    await nextTurn();
+    assert.equal(starts, 2);
+    assert.equal(sends, stage === 'approve' ? 1 : 2);
+    assert.equal(selections, stage === 'select' ? 2 : 1);
+    assert.equal(clock.timers.size, 0);
+  }
+});
+
+test('waiting consumes the original deadline through selection', async () => {
+  const clock = manualClock();
+  const config = options({}, (_, { caller }) => {
+    clock.time = caller === 'a' ? 4 : 5;
+    return [];
+  });
+  config.http.clock = clock;
+  const run = createServerExecutor({ ...config, concurrency: single, requestTimeoutMs: 5 });
+  const first = run(lookup, { caller: 'a' });
+  const second = run(lookup, user);
+  await first;
+  await assert.rejects(second, { code: 'TIMEOUT' });
+});
+
+test('policy and upstream failures cannot forge saturation or block the next caller', async () => {
+  for (const stage of ['approval', 'secret', 'login', 'upstream', 'transport', 'select']) {
+    let failed = false;
+    function failOnce(where) {
+      if (where !== stage || failed) return false;
+      failed = true;
+      if (where === 'login' || where === 'upstream') return true;
+      throw { code: 'QUEUE_FULL' };
+    }
+    const config = options(login, () => { failOnce('select'); return []; });
+    config.authorize = () => { failOnce('approval'); return true; };
+    config.http.resolveSecret = () => { failOnce('secret'); return 'key'; };
+    config.http.transport = (_, { method }) => {
+      failOnce('transport');
+      if (failOnce(method === 'POST' ? 'login' : 'upstream')) return new Response(null, { status: 503 });
+      return Response.json({ token: 'ok' });
+    };
+    const run = createServerExecutor({ ...config, concurrency: single });
+    const first = run(lookup, user);
+    const second = run(lookup, user);
+    await assert.rejects(first, { code: stage === 'approval' ? 'EXECUTION_BLOCKED' : 'HTTP_ERROR' });
+    assert.deepEqual(await second, []);
+  }
+});
+
+test('handoff reserves before clock cleanup, including cancellation before resumption', async () => {
+  for (const cancel of [false, true]) {
+    const config = options(), clock = manualClock(), abort = new AbortController();
+    const seen = [];
+    config.http.clock = clock;
+    config.authorize = ({ caller }) => { seen.push(caller); return true; };
+    const run = createServerExecutor({ ...config, concurrency: single });
+    let nested;
+    const clear = clock.clear;
+    clock.clear = function (id) {
+      clear.call(clock, id);
+      clock.clear = clear;
+      nested = run(lookup, { caller: 'c' });
+      if (cancel) abort.abort();
+    };
+    const a = run(lookup, { caller: 'a' });
+    const b = run(lookup, { caller: 'b', signal: abort.signal });
+    await a;
+    if (cancel) await assert.rejects(b, { code: 'CANCELLED' });
+    else await b;
+    await nested;
+    assert.deepEqual(seen, cancel ? ['a', 'c'] : ['a', 'b', 'c']);
+  }
+});
+
+test('clock reentry orders calls by admission and final cleanup sees a free seat', async () => {
+  const config = options(), clock = manualClock();
+  const seen = [];
+  config.authorize = ({ caller }) => { seen.push(caller); return true; };
+  config.http.clock = clock;
+  const run = createServerExecutor({ ...config, concurrency: { maxActive: 1, maxQueued: 0 } });
+  let ticks = 0, nested, after;
+  clock.now = () => {
+    if (++ticks === 4) nested = run(lookup, { caller: 'nested' });
+    return 0;
+  };
+  await assert.rejects(run(lookup, user), { code: 'QUEUE_FULL' });
+  await nested;
+  const clear = clock.clear;
+  clock.clear = id => {
+    clock.clear = clear;
+    clear.call(clock, id);
+    after = run(lookup, { caller: 'after' });
+  };
+  await run(lookup, user);
+  await after;
+  assert.deepEqual(seen, ['nested', 'alice', 'after']);
+});
+
+test('abort reentry still counts the active seat and does not block another instance', async () => {
+  const abort = new AbortController();
+  let nested;
+  const config = { ...options(), concurrency: { maxActive: 1, maxQueued: 0 } };
+  const independent = createServerExecutor(config);
+  config.authorize = ({ signal }) => {
+    signal.addEventListener('abort', () => { nested = run(lookup, user); });
+    return new Promise(() => {});
+  };
+  const run = createServerExecutor(config);
+  const first = run(lookup, { ...user, signal: abort.signal });
+  await independent(lookup, user);
+  abort.abort();
+  await assert.rejects(nested, { code: 'QUEUE_FULL' });
+  await assert.rejects(first, { code: 'CANCELLED' });
+});
+
+test('a replacement queues synchronously after abort and succeeds when the holder finishes', async () => {
+  const seen = [], gate = Promise.withResolvers(), abort = new AbortController();
+  const run = createServerExecutor({ ...options(), concurrency: single, authorize({ caller }) {
+    seen.push(caller);
+    return caller === 'holder' ? gate.promise : true;
+  } });
+  const holder = run(lookup, { caller: 'holder' });
+  const waiting = run(lookup, { caller: 'cancelled', signal: abort.signal });
+  abort.abort();
+  const replacement = run(lookup, user);
+  await assert.rejects(waiting, { code: 'CANCELLED' });
+  assert.deepEqual(seen, ['holder']);
+  gate.resolve(true);
+  await Promise.all([holder, replacement]);
+  assert.deepEqual(seen, ['holder', 'alice']);
+});

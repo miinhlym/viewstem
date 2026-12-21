@@ -9,7 +9,12 @@ const messages = {
   HTTP_ERROR: 'HTTP execution failed', TIMEOUT: 'HTTP execution timed out',
   CANCELLED: 'HTTP execution cancelled', EXECUTION_BLOCKED: 'HTTP execution blocked',
 };
-export const failure = code => ({ code, message: code === 'LIMIT_EXCEEDED' ? 'HTTP response body limit exceeded' : messages[code] });
+// Internal terminal codes must not be accepted from arbitrary callback errors.
+export function failure(code) {
+  if (code === 'QUEUE_FULL') return { code, message: 'Server execution queue is full' };
+  if (code === 'LIMIT_EXCEEDED') return { code, message: 'HTTP response body limit exceeded' };
+  return { code, message: messages[code] };
+}
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
@@ -146,7 +151,7 @@ export function createHttpExecutor(options = {}) {
 export function createExecution({
   transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
   caller: fixedCaller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
-} = {}, admit) {
+} = {}, admit, ticket) {
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) invalid();
   if (maxResponseBodyBytes !== undefined && (!Number.isSafeInteger(maxResponseBodyBytes) || maxResponseBodyBytes <= 0)) invalid();
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
@@ -161,6 +166,7 @@ export function createExecution({
     }
     const controller = new AbortController();
     const pending = signal && cancellationGroup(signal);
+    const seat = ticket?.();
     let timer;
     let terminal;
     let cleanupBody;
@@ -171,6 +177,7 @@ export function createExecution({
     function stop(code) {
       if (terminal) return;
       terminal = code;
+      seat?.withdraw();
       // A transport may stop propagation of the shared abort event.
       cleanupBody?.();
       controller.abort();
@@ -361,7 +368,7 @@ export function createExecution({
       check();
       let operation;
       if (admit) {
-        operation = await admit(input, caller, controller.signal, check);
+        operation = await admit(input, caller, controller.signal, check, seat, stop);
         check();
         plan = operation.plan;
       }
@@ -412,6 +419,8 @@ export function createExecution({
     } finally {
       closed = true;
       pending?.delete(cancelled);
+      // Approval and transport can remain pending after the outer race settles.
+      seat?.finish();
       try { if (timer) clock.clear(timer.token); }
       catch { /* Timer cleanup cannot replace the settled execution result. */ }
       controller.abort();

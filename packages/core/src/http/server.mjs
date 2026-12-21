@@ -1,3 +1,4 @@
+import { createTickets } from './concurrency.mjs';
 import { capture } from './result.mjs';
 import { copy, fields, freeze, name, object, record } from '../definition.mjs';
 import { dataEntries, expressionKind, formatParts, pointerKeys } from '../expression-syntax.mjs';
@@ -140,9 +141,22 @@ function needsAwait(value) {
   return !then || !Object.hasOwn(then, 'value') || typeof then.value === 'function';
 }
 
+function serverTickets(options) {
+  const limits = Object.hasOwn(options, 'concurrency') ? options.concurrency : undefined;
+  if (limits === undefined) return;
+  if (Array.isArray(limits)) invalid();
+  fields(limits, ['maxActive', 'maxQueued']);
+  if (!Object.hasOwn(limits, 'maxActive') || !Object.hasOwn(limits, 'maxQueued')) invalid();
+  const { maxActive, maxQueued } = limits;
+  if (!Number.isSafeInteger(maxActive) || maxActive < 1 ||
+      !Number.isSafeInteger(maxQueued) || maxQueued < 0) invalid();
+  return createTickets(maxActive, maxQueued);
+}
+
 export function createServerExecutor(options) {
   try {
-    fields(options, ['registry', 'datasources', 'authorize', 'http', 'requestTimeoutMs']);
+    fields(options, ['registry', 'datasources', 'authorize', 'http', 'requestTimeoutMs', 'concurrency']);
+    const ticket = serverTickets(options);
     const { registry, datasources, authorize, http, requestTimeoutMs } = options;
     fields(http, ['authorize', 'resolveSecret', 'transport', 'clock', 'maxResponseBodyBytes']);
     const { authorize: destination, resolveSecret, transport, clock, maxResponseBodyBytes } = http;
@@ -155,12 +169,23 @@ export function createServerExecutor(options) {
     return createExecution({
       clock, transport, resolveSecret, maxResponseBodyBytes, requestTimeoutMs,
       authorize: context => approved(destination, context),
-    }, async (input, caller, signal, check) => {
+    }, async (input, caller, signal, check, seat, stop) => {
       let operation;
       try { operation = prepare(published, input, caller, signal); }
       catch { blocked(); }
       const { context, source, select } = operation;
       check();
+      if (seat) {
+        const entered = seat.enter();
+        if (entered === false) {
+          stop('QUEUE_FULL');
+          check();
+        } else if (entered !== true) {
+          await entered;
+          // Withdrawal wakes the waiter with a committed cancellation or timeout.
+          check();
+        }
+      }
       const allowed = await approved(authorize, context);
       check();
       if (!allowed) blocked();
@@ -177,6 +202,6 @@ export function createServerExecutor(options) {
           }
         },
       };
-    });
+    }, ticket);
   } catch { invalid(); }
 }
