@@ -644,3 +644,41 @@ test('long selected strings and collections check the deadline and cancellation 
       { code: cancel ? 'CANCELLED' : 'TIMEOUT' });
   }
 });
+
+test('synchronous selection snapshots nested data before another caller can reuse it', async () => {
+  const shared = { rows: [{ owner: '' }] };
+  const run = createServerExecutor(options({}, (_, { caller }) => {
+    shared.rows[0].owner = caller;
+    return shared;
+  }));
+  const callers = ['alice', 'bob'];
+  const results = await Promise.all(callers.map(caller => run(lookup, { caller })));
+  assert.deepEqual(results, callers.map(owner => ({ rows: [{ owner }] })));
+});
+
+test('synchronous selection captures arrays and ordinary then fields before queued changes', async () => {
+  for (const source of [[1], { then: 'text' }, { then: 0 }, { then: null }]) {
+    const expected = structuredClone(source);
+    const run = createServerExecutor(options({}, () => {
+      queueMicrotask(() => { source[0] = 2; });
+      return source;
+    }));
+    assert.deepEqual(await run(lookup, user), expected);
+    assert.equal(source[0], 2);
+  }
+});
+
+test('selection preserves PromiseLike receivers, single getter reads and sanitized rejection', async () => {
+  let reads = 0;
+  const thenable = {
+    get then() {
+      reads++;
+      return function (resolve) { resolve(this === thenable); };
+    },
+  };
+  assert.equal(await selected(thenable, 16), true);
+  assert.equal(reads, 1);
+  const inherited = Object.create({ then(resolve) { resolve('ok'); } });
+  assert.equal(await selected(inherited, 16), 'ok');
+  await assert.rejects(selected({ then(_, reject) { reject(Error('private')); } }, 16), { code: 'HTTP_ERROR' });
+});

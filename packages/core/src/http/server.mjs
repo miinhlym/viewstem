@@ -1,5 +1,5 @@
 import { capture } from './result.mjs';
-import { copy, fields, freeze, name, object } from '../definition.mjs';
+import { copy, fields, freeze, name, object, record } from '../definition.mjs';
 import { dataEntries, expressionKind, formatParts, pointerKeys } from '../expression-syntax.mjs';
 import { compilePorts } from '../ports.mjs';
 import { prepareHeaders } from './headers.mjs';
@@ -127,6 +127,16 @@ function prepare(published, input, caller, signal) {
   return { context, source: connection.source, select: route.select };
 }
 
+// Leave thenable assimilation to await so a then getter is read only once.
+// A plain JSON field named then must not delay the snapshot.
+function needsAwait(value) {
+  if (value === null || typeof value !== 'object') return typeof value === 'function';
+  if (!Array.isArray(value) && !record(value)) return true;
+  if (!('then' in value)) return false;
+  const then = Object.getOwnPropertyDescriptor(value, 'then');
+  return !then || !Object.hasOwn(then, 'value') || typeof then.value === 'function';
+}
+
 export function createServerExecutor(options) {
   try {
     fields(options, ['registry', 'datasources', 'authorize', 'http', 'requestTimeoutMs']);
@@ -156,8 +166,8 @@ export function createServerExecutor(options) {
         params: context.params,
         async select(body, overflow) {
           try {
-            const result = await select(body, context);
-            return capture(result, maxResponseBodyBytes, check, overflow);
+            const result = select(body, context);
+            return capture(needsAwait(result) ? await result : result, maxResponseBodyBytes, check, overflow);
           } catch {
             check();
             throw failure('HTTP_ERROR');
