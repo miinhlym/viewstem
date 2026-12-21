@@ -682,3 +682,28 @@ test('selection preserves PromiseLike receivers, single getter reads and sanitiz
   assert.equal(await selected(inherited, 16), 'ok');
   await assert.rejects(selected({ then(_, reject) { reject(Error('private')); } }, 16), { code: 'HTTP_ERROR' });
 });
+
+test('server publication rejects malformed enum strings even among valid choices', async () => {
+  const configure = choices => {
+    const config = options();
+    config.datasources.catalog[path].ports.color = { ...port, schema: { type: 'string', enum: choices } };
+    return config;
+  };
+  for (const choices of [['\ud800'], ['red', 'x\udfff'], ['\ud800x', 'blue']]) {
+    assert.throws(() => createServerExecutor(configure(choices)), { code: 'INVALID_DEFINITION' });
+  }
+  const config = configure(['한', '😀']);
+  config.http.transport = url => Response.json(url.searchParams.get('color'));
+  const run = createServerExecutor(config);
+  for (const color of ['한', '😀']) assert.equal(await run({ ...lookup, params: { color } }, user), color);
+});
+
+test('direct HTTP keeps URLSearchParams conversion while server publication requires well-formed strings', async () => {
+  const params = { tag: ['x\ud800', false, 0, ''], skip: null };
+  const config = options({ params });
+  assert.throws(() => createServerExecutor(config), { code: 'INVALID_DEFINITION' });
+  const direct = createHttpExecutor({ transport: url => Response.json([...url.searchParams]) });
+  const plan = { version: 1, datasource: resource({ params }).spec, request: { method: 'GET', path }, inputs: {} };
+  const { body } = await direct(plan);
+  assert.deepEqual(body, [['tag', 'x\ufffd'], ['tag', 'false'], ['tag', '0'], ['tag', '']]);
+});

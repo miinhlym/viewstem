@@ -48,14 +48,16 @@ function recordObject(value) {
   if (prototype !== null && prototype !== Object.prototype) invalid();
   return value;
 }
+export function isParam(value) {
+  return typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+}
 function params(value = {}) {
   recordObject(value);
   const result = new URLSearchParams();
   for (const [key, item] of Object.entries(value)) {
     if (item === null) continue;
     for (const entry of Array.isArray(item) ? item : [item]) {
-      if (!['string', 'number', 'boolean'].includes(typeof entry)
-          || (typeof entry === 'number' && !Number.isFinite(entry))) invalid();
+      if (!isParam(entry)) invalid();
       result.append(key, String(entry));
     }
   }

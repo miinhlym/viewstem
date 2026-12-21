@@ -3,7 +3,7 @@ import { copy, fields, freeze, name, object, record } from '../definition.mjs';
 import { dataEntries, expressionKind, formatParts, pointerKeys } from '../expression-syntax.mjs';
 import { compilePorts } from '../ports.mjs';
 import { prepareHeaders } from './headers.mjs';
-import { createExecution, failure, joinAddress } from './index.mjs';
+import { createExecution, failure, isParam, joinAddress } from './index.mjs';
 
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
 const blocked = () => { throw failure('EXECUTION_BLOCKED'); };
@@ -38,16 +38,20 @@ function checkHeaders(headers, roots) {
     [name, expressionKind(value) ? null : value])));
 }
 
-function validParam(value) {
-  if (typeof value === 'string') return value.isWellFormed();
-  return typeof value === 'boolean' || Number.isFinite(value);
+// URLSearchParams would silently replace unpaired surrogates after approval.
+function isParamString(value) {
+  return typeof value === 'string' && value.isWellFormed();
+}
+
+function isFixedParam(value) {
+  return isParam(value) && (typeof value !== 'string' || value.isWellFormed());
 }
 
 function fixedParams(params = {}) {
   if (expressionKind(object(params))) invalid();
   const keys = new Set();
   for (const [key, value] of dataEntries(params)) {
-    if (value !== null && !(Array.isArray(value) ? value.every(validParam) : validParam(value))) invalid();
+    if (value !== null && !(Array.isArray(value) ? value.every(isFixedParam) : isFixedParam(value))) invalid();
     if (!key.isWellFormed()) invalid();
     keys.add(key);
   }
@@ -82,7 +86,7 @@ function compileRoute(route, fixed) {
     fields(port.schema, ['type', 'enum']);
     const { type, enum: choices } = port.schema;
     if (type !== 'string' || (choices !== undefined &&
-        (!Array.isArray(choices) || choices.some(value => typeof value !== 'string')))) invalid();
+        (!Array.isArray(choices) || !choices.every(isParamString)))) invalid();
   }
   return { select, inputs: compilePorts({ resourceKind: 'Query', ports: declarations }) };
 }
@@ -120,8 +124,7 @@ function prepare(published, input, caller, signal) {
   const connection = published.get(datasourceRef);
   const route = connection?.routes.get(path);
   if (!route) blocked();
-  // URLSearchParams would silently replace unpaired surrogates after approval.
-  if (Object.values(params).some(value => typeof value !== 'string' || !value.isWellFormed())) blocked();
+  if (!Object.values(params).every(isParamString)) blocked();
   const prepared = route.inputs.prepare(params, { mode: 'explicit' });
   const context = Object.freeze({ caller, datasourceRef, path, params: prepared.ports, signal });
   return { context, source: connection.source, select: route.select };
