@@ -482,3 +482,31 @@ test('an interrupted abort event during selection cannot release a late result',
   });
   await assert.rejects(createServerExecutor(config)(lookup, { ...user, signal: controller.signal }), { code: 'CANCELLED' });
 });
+
+for (const stage of ['Login', 'data']) {
+  test(`server validates fixed ${stage} parameter strings before URL encoding`, async () => {
+    const configure = value => {
+      const source = structuredClone(login);
+      const target = stage === 'Login' ? source.auth.request : source;
+      target.params = { fixed: value, omitted: null, empty: [] };
+      return options(source);
+    };
+    for (const value of ['x\ud800', '\udfff', ['ok', '\ud800'], ['\udc00', 'ok']]) {
+      const config = configure(value);
+      let effects = 0;
+      config.authorize = config.http.authorize = config.http.resolveSecret = config.http.transport = () => { effects++; };
+      assert.throws(() => createServerExecutor(config), { code: 'INVALID_DEFINITION' });
+      assert.equal(effects, 0);
+    }
+    const config = configure(['한', '😀', '', false, 0]);
+    config.http.resolveSecret = () => 'key';
+    let params;
+    config.http.transport = (url, { method }) => {
+      if ((method === 'POST') === (stage === 'Login')) params = url.searchParams;
+      return Response.json({ token: 'ok' });
+    };
+    await createServerExecutor(config)(lookup, user);
+    assert.deepEqual(params.getAll('fixed'), ['한', '😀', '', 'false', '0']);
+    assert.equal(params.has('omitted') || params.has('empty'), false);
+  });
+}

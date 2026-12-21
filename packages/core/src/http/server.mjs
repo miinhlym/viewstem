@@ -37,12 +37,16 @@ function checkHeaders(headers, roots) {
     [name, expressionKind(value) ? null : value])));
 }
 
+function validParam(value) {
+  if (typeof value === 'string') return value.isWellFormed();
+  return typeof value === 'boolean' || Number.isFinite(value);
+}
+
 function fixedParams(params = {}) {
   if (expressionKind(object(params))) invalid();
   const keys = new Set();
   for (const [key, value] of dataEntries(params)) {
-    if (value !== null && typeof value === 'object' &&
-        (!Array.isArray(value) || value.some(item => !['string', 'number', 'boolean'].includes(typeof item)))) invalid();
+    if (value !== null && !(Array.isArray(value) ? value.every(validParam) : validParam(value))) invalid();
     if (!key.isWellFormed()) invalid();
     keys.add(key);
   }

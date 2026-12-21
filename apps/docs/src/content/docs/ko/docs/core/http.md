@@ -163,7 +163,7 @@ const result = await execute(
 console.log(JSON.stringify(result));
 ```
 
-실행기 생성 시 등록된 연결과 정책을 고정합니다. 경로의 각 구간에는 ASCII 영문, 숫자, 하이픈과 밑줄만 사용하세요. `params`에는 선언된 문자열만 허용합니다. 포트는 문자열 스키마, 선택적 문자열 enum과 `required`를 지원합니다. 기본값과 `typeRef`는 지원하지 않습니다. 고정 파라미터와 이름이 겹치면 등록이 거부됩니다. 대상 API가 대소문자나 별칭을 같은 키로 해석하는지도 호스트에서 확인하세요.
+실행기 생성 시 등록된 연결과 정책을 고정합니다. 경로의 각 구간에는 ASCII 영문, 숫자, 하이픈과 밑줄만 사용하세요. `params`에는 선언된 문자열만 허용합니다. 포트는 문자열 스키마, 선택적 문자열 enum과 `required`를 지원합니다. 기본값과 `typeRef`는 지원하지 않습니다. 고정 파라미터와 이름이 겹치면 등록이 거부됩니다. 대상 API가 대소문자나 별칭을 같은 키로 해석하는지도 호스트에서 확인하세요. Login과 데이터 요청의 고정 파라미터 이름과 문자열 값(배열 원소 포함)에 짝이 없는 UTF-16 서로게이트가 있으면 등록이 거부됩니다.
 
 작업 `authorize`와 목적지 `http.authorize`는 모두 명시적으로 true를 반환해야 합니다. Secret을 등록했다면 `http.resolveSecret`을 제공하세요. `select`는 호출자가 볼 수 있는 행과 필드만 반환해야 합니다. `requestTimeoutMs`는 승인부터 결과 검증까지 적용되며 `http.maxResponseBodyBytes`는 Login 응답, 데이터 응답, 선택한 JSON 각각에 적용됩니다. 두 값은 양의 안전 정수입니다.
 

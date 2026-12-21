@@ -163,7 +163,7 @@ const result = await execute(
 console.log(JSON.stringify(result));
 ```
 
-Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API.
+Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API. For Login and data requests, fixed parameter names and string values, including array elements, must contain no unpaired UTF-16 surrogates.
 
 Both operation `authorize` and destination `http.authorize` must explicitly return true. Supply `http.resolveSecret` for configured secrets. Each required `select` must release only permitted rows and fields. Set positive safe integers for `requestTimeoutMs` (approval through output validation) and `http.maxResponseBodyBytes` (applied separately to Login, data and selected JSON).
 
