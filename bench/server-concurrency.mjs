@@ -70,7 +70,29 @@ async function retention(shared) {
   assert.equal(timers.size, 0);
   return { heap, timers: timers.size };
 }
+// Hold one approval, queue the rest, then deny each without issuing HTTP.
+async function drain(depth) {
+  const gate = Promise.withResolvers();
+  const execute = executor({ maxActive: 1, maxQueued: depth }, ({ caller }) =>
+    caller === 0 ? gate.promise : false);
+  const calls = Array.from({ length: depth + 1 }, (_, caller) => execute(request, { caller }));
+  assert.equal(starts, 1);
+  const settled = Promise.allSettled(calls);
+  const start = performance.now();
+  gate.resolve(false);
+  const results = await settled;
+  const ms = performance.now() - start;
+  assert.equal(starts, depth + 1);
+  for (const result of results) assert.equal(result.reason?.code, 'EXECUTION_BLOCKED');
+  return { depth, ms };
+}
+
 async function run() {
+  if (mode === 'drain') {
+    const depth = Number(process.argv[4] ?? 32000);
+    assert.ok(Number.isSafeInteger(depth) && depth > 0);
+    return drain(depth);
+  }
   if (mode === 'shared' || mode === 'individual') return retention(mode === 'shared');
   if (mode === 'full') {
     const gate = Promise.withResolvers();
