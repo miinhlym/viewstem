@@ -101,6 +101,8 @@ This example mocks transport and does not make a network request. Follow [Connec
 
 Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
 
+When you create the executor, it checks literal header names and values for both Login and data requests. Invalid declarations fail with `INVALID_DEFINITION` before any secret lookup or network request. The executor checks headers supplied by expressions when they resolve.
+
 See [the product lookup example](../guides/http-and-actions/#publish-a-product-lookup) to connect a browser Query to the server.
 
 `execute({ datasourceRef, path, params? }, { caller, signal? })` returns a promise for the selected JSON. Paths without `ports` accept no filters. Recreate the executor when connections or policies change. To revoke access immediately, also cancel any calls in progress.

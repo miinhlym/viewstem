@@ -1,6 +1,7 @@
 import { copy, fields, freeze, name, object } from '../definition.mjs';
 import { dataEntries, expressionKind, formatParts, pointerKeys } from '../expression-syntax.mjs';
 import { compilePorts } from '../ports.mjs';
+import { prepareHeaders } from './headers.mjs';
 import { createExecution, failure, joinAddress } from './index.mjs';
 
 const invalid = () => { throw failure('INVALID_DEFINITION'); };
@@ -27,6 +28,15 @@ function checkTemplate(value, roots) {
   for (const child of Object.values(value)) checkTemplate(child, roots);
 }
 
+function checkHeaders(headers, roots) {
+  if (headers === undefined) return;
+  checkTemplate(headers, roots);
+  if (expressionKind(headers)) return;
+  // Check every declared name now, but defer expression results until execution.
+  prepareHeaders(Object.fromEntries(dataEntries(object(headers)).map(([name, value]) =>
+    [name, expressionKind(value) ? null : value])));
+}
+
 function fixedParams(params = {}) {
   if (expressionKind(object(params))) invalid();
   const keys = new Set();
@@ -43,13 +53,13 @@ function checkConnection(source, resolveSecret) {
   if (source.kind !== 'Http') invalid();
   joinAddress(source.baseUrl, '/');
   if (Object.keys(source.secrets ?? {}).length && !resolveSecret) invalid();
-  checkTemplate(source.headers, ['secrets', 'auth']);
+  checkHeaders(source.headers, ['secrets', 'auth']);
   if (source.auth) {
     const { request, token } = source.auth;
     if (typeof request.method !== 'string') invalid();
     joinAddress(request.baseUrl ?? source.baseUrl, request.path);
     fixedParams(request.params);
-    checkTemplate(request.headers, ['secrets']);
+    checkHeaders(request.headers, ['secrets']);
     checkTemplate(request.body, ['secrets']);
     checkTemplate(token, ['response']);
   }

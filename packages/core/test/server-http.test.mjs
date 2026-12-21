@@ -69,6 +69,58 @@ test('server publication rejects incomplete policies, ambiguous connections and 
   assert.throws(() => createServerExecutor(options(login)), { code: 'INVALID_DEFINITION' });
 });
 
+for (const stage of ['Login', 'data']) {
+  test(`server publication rejects invalid literal ${stage} headers before any effects`, () => {
+    for (const value of ['a\nb', 'a\rb', '\u0000', '\u0100', 42, false, ['a'], { key: 'a' }]) {
+      const source = structuredClone(login);
+      const target = stage === 'Login' ? source.auth.request : source;
+      target.headers = { ...target.headers, 'X-Key': ref('/secrets/key'), 'X-Label': value };
+      const config = options(source);
+      let effects = 0;
+      config.http.resolveSecret = config.http.transport = () => { effects++; };
+      assert.throws(() => createServerExecutor(config), { code: 'INVALID_DEFINITION' });
+      assert.equal(effects, 0);
+    }
+  });
+
+  test(`server validates dynamic ${stage} headers only after resolving them`, async () => {
+    const source = structuredClone(login);
+    const target = stage === 'Login' ? source.auth.request : source;
+    target.headers = { ...target.headers, 'X-Key': ref('/secrets/key'), 'X-Label': ' ok ', 'X-Removed': null };
+    const config = options(source);
+    const sent = [];
+    let secret = 'a\nb';
+    config.http.resolveSecret = () => secret;
+    config.http.transport = (url, init) => {
+      sent.push(url.pathname);
+      if (url.pathname.endsWith('/login') === (stage === 'Login')) {
+        assert.equal(init.headers['x-key'], 'valid');
+        assert.equal(init.headers['x-label'], 'ok');
+        assert.ok(!Object.hasOwn(init.headers, 'x-removed'));
+      }
+      return Response.json(url.pathname.endsWith('/login') ? { token: 'token' } : []);
+    };
+    const execute = createServerExecutor(config);
+    await assert.rejects(execute(lookup, user), { code: 'INVALID_DEFINITION' });
+    assert.deepEqual(sent, stage === 'Login' ? [] : ['/api/login']);
+    sent.length = 0;
+    secret = 'valid';
+    assert.deepEqual(await execute(lookup, user), []);
+    assert.deepEqual(sent, ['/api/login', '/api/products']);
+  });
+}
+
+test('server checks a whole header expression at execution without sending invalid headers', async () => {
+  const config = options({ secrets: login.secrets, headers: ref('/secrets/key') });
+  const calls = [];
+  config.http.resolveSecret = () => { calls.push('resolve'); return 'not a header map'; };
+  config.http.transport = () => { calls.push('send'); return Response.json([]); };
+  const execute = createServerExecutor(config);
+  assert.deepEqual(calls, []);
+  await assert.rejects(execute(lookup, user), { code: 'INVALID_DEFINITION' });
+  assert.deepEqual(calls, ['resolve']);
+});
+
 test('invalid or unapproved operations cannot start HTTP, Login or Secret resolution', async () => {
   const config = options(login);
   let effects = 0, admissions = 0;

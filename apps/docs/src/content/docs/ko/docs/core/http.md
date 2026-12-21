@@ -101,6 +101,8 @@ console.log(response.body); // { ok: true }
 
 서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
 
+실행기를 생성할 때 Login과 데이터 요청에 직접 지정한 헤더 이름과 값을 검사합니다. 잘못된 선언은 비밀값 조회나 네트워크 요청 전에 `INVALID_DEFINITION`으로 거절합니다. 표현식으로 지정한 헤더는 실행 중 평가 결과를 검사합니다.
+
 [상품 조회 예제](../guides/http-and-actions/#서버에서-상품-조회-허용하기)에서 브라우저 Query와 서버를 연결하는 방법을 확인하세요.
 
 `execute({ datasourceRef, path, params? }, { caller, signal? })`는 선별한 JSON으로 이행하는 Promise를 반환합니다. `ports`를 생략한 경로에는 조회 조건을 보낼 수 없습니다. 연결이나 정책을 변경하면 실행기를 다시 생성하세요. 진행 중인 요청까지 중단하려면 기존 요청의 신호도 취소하세요.
