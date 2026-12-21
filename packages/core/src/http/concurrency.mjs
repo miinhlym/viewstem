@@ -1,50 +1,62 @@
 // One queue per executor. Only the outer HTTP lifecycle can release a held seat.
 export function createTickets(maxActive, maxQueued) {
-  const waiting = new Set();
-  let active = 0;
-  return function ticket() {
-    let state = 'new';
-    let wake;
-    function reserve() {
-      state = 'held';
-      wake(true);
-      wake = undefined;
+  let active = 0, waiting = 0;
+  let head, tail;
+
+  // Each ticket doubles as its own queue node. Handoff and arbitrary
+  // cancellation both unlink one known ticket without scanning the queue.
+  function settle(ticket, granted) {
+    if (ticket.prev) ticket.prev.next = ticket.next;
+    else head = ticket.next;
+    if (ticket.next) ticket.next.prev = ticket.prev;
+    else tail = ticket.prev;
+    ticket.prev = ticket.next = undefined;
+    waiting--;
+    ticket.state = granted ? 'held' : 'done';
+    ticket.wake(granted);
+    ticket.wake = undefined;
+  }
+
+  class Ticket {
+    state = 'new';
+    prev;
+    next;
+    wake;
+
+    enter() {
+      if (this.state !== 'new') throw new Error('Ticket already used');
+      if (active < maxActive) {
+        active++;
+        this.state = 'held';
+        return true;
+      }
+      if (waiting === maxQueued) {
+        this.state = 'done';
+        return false;
+      }
+      const { promise, resolve } = Promise.withResolvers();
+      this.wake = resolve;
+      this.state = 'waiting';
+      this.prev = tail;
+      if (tail) tail.next = this;
+      else head = this;
+      tail = this;
+      waiting++;
+      return promise;
     }
-    function withdraw() {
-      if (state === 'waiting') {
-        waiting.delete(reserve);
-        state = 'done';
-        wake(false);
-        wake = undefined;
-      } else if (state === 'new') state = 'done';
+
+    withdraw() {
+      if (this.state === 'waiting') settle(this, false);
+      else if (this.state === 'new') this.state = 'done';
     }
-    return {
-      enter() {
-        if (state !== 'new') throw new Error('Ticket already used');
-        if (active < maxActive) {
-          active++;
-          state = 'held';
-          return true;
-        }
-        if (waiting.size === maxQueued) {
-          state = 'done';
-          return false;
-        }
-        state = 'waiting';
-        const pending = new Promise(resolve => { wake = resolve; });
-        waiting.add(reserve);
-        return pending;
-      },
-      withdraw,
-      finish() {
-        if (state !== 'held') return withdraw();
-        state = 'done';
-        const next = waiting.values().next().value;
-        if (!next) { active--; return; }
-        // Transfer ownership before the next continuation can run or be cancelled.
-        waiting.delete(next);
-        next();
-      },
-    };
-  };
+
+    finish() {
+      if (this.state !== 'held') return this.withdraw();
+      this.state = 'done';
+      // Reserve before resuming, so a new arrival cannot overtake the waiter.
+      if (head) settle(head, true);
+      else active--;
+    }
+  }
+  return () => new Ticket();
 }

@@ -61,3 +61,55 @@ test('zero wait and cleanup before entry never create spare seats', () => {
   active.finish();
   assert.equal(ticket().enter(), true);
 });
+
+test('deep FIFO survives repeated cancellation, refill and drain on one executor', async () => {
+  const depth = 4096;
+  const ticket = createTickets(1, depth);
+  for (let round = 0; round < 3; round++) {
+    let holder = ticket();
+    assert.equal(holder.enter(), true);
+    const order = [];
+    function enqueue(id) {
+      const item = ticket();
+      const result = item.enter().then(granted => {
+        if (granted) order.push(id);
+        return granted;
+      });
+      return { item, result, id };
+    }
+    const queue = Array.from({ length: depth }, (_, id) => enqueue(id));
+    const cancelled = new Set([0, depth - 1]);
+    for (let i = depth - 2; i > 0; i -= 3) cancelled.add(i);
+    for (const i of cancelled) queue[i].item.withdraw();
+    const survivors = queue.filter(({ id }) => !cancelled.has(id));
+    for (let i = 0; i < cancelled.size; i++) survivors.push(enqueue(depth + i));
+    assert.equal(ticket().enter(), false);
+    for (const i of cancelled) assert.equal(await queue[i].result, false);
+    for (const { item } of survivors) {
+      holder.finish();
+      holder = item;
+    }
+    holder.finish();
+    await Promise.all(survivors.map(entry => entry.result));
+    assert.deepEqual(order, survivors.map(entry => entry.id));
+  }
+});
+
+test('removing the final waiter leaves the queue reusable while the seat stays held', async () => {
+  const ticket = createTickets(1, 2);
+  const holder = ticket();
+  holder.enter();
+  for (let i = 0; i < 8; i++) {
+    const a = ticket(), b = ticket();
+    const results = [a.enter(), b.enter()];
+    a.withdraw();
+    b.withdraw();
+    assert.deepEqual(await Promise.all(results), [false, false]);
+  }
+  const last = ticket();
+  const ready = last.enter();
+  holder.finish();
+  assert.equal(await ready, true);
+  last.finish();
+  assert.equal(ticket().enter(), true);
+});
