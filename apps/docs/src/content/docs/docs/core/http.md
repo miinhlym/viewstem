@@ -111,6 +111,7 @@ See [the product lookup example](../guides/http-and-actions/#publish-a-product-l
 | --- | --- |
 | Missing required policy or invalid connection at construction | `INVALID_DEFINITION` |
 | Unpublished ID or path, undeclared input, missing required value or denied approval | `EXECUTION_BLOCKED` |
+| No execution or waiting space left | `QUEUE_FULL` |
 | Non-JSON data response, status 204 or 205, failed Login token extraction or failed selection | `HTTP_ERROR` |
 | Login response, data response or selected result exceeds its own byte limit | `LIMIT_EXCEEDED` |
 | Cancellation or deadline expiry | `CANCELLED` or `TIMEOUT` |
@@ -169,6 +170,16 @@ console.log(JSON.stringify(result));
 
 Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API. Registration rejects unpaired UTF-16 surrogates in port enum values and in fixed parameter names and string values (including array elements) for Login and data requests.
 
-Both operation `authorize` and destination `http.authorize` must explicitly return true. Supply `http.resolveSecret` for configured secrets. Each required `select` must release only permitted rows and fields. Set positive safe integers for `requestTimeoutMs` (approval through output validation) and `http.maxResponseBodyBytes` (applied separately to Login, data and selected JSON).
+Both operation `authorize` and destination `http.authorize` must explicitly return true. Supply `http.resolveSecret` for configured secrets. Each required `select` must release only permitted rows and fields. Set positive safe integers for `requestTimeoutMs` (preparation through waiting, approval and output validation) and `http.maxResponseBodyBytes` (applied separately to Login, data and selected JSON).
 
 Reject duplicate keys, ambiguous paths, non-GET methods and request bodies at the host. Browser menus cannot distinguish identical HTTP calls. Never accept private definitions or plans as input. Isolate any existing privileged relays. Use `Cache-Control: private, no-store` on successes and sanitized errors.
+
+### Limit concurrent lookups
+
+Share one executor across callers. With `concurrency: { maxActive: 2, maxQueued: 2 }`, two calls can run and two can wait. When both limits are reached, another valid request fails with `QUEUE_FULL` before operation approval, secret lookup or transport. See [the host example](../guides/http-and-actions/#limit-concurrent-lookups) for handling private errors.
+
+Omit the option to keep existing parallel behavior. Supply both limits together. Use a positive safe integer for `maxActive` and a nonnegative safe integer for `maxQueued`. Zero disables waiting. Invalid settings fail at construction with `INVALID_DEFINITION`.
+
+Calls get slots in queue arrival order after input validation. Keep `caller` and its nested permissions immutable from submission through settlement. A waiting position is freed as soon as cancellation or expiry is observed. A delayed timer may leave an expired call counted until detection. Waiting two seconds on a five-second deadline leaves at most three seconds for execution.
+
+One call holds a slot through approval, Login, data retrieval and selection. Avoid awaiting the same executor from its callbacks as this can block until timeout. Settlement releases the slot even if a transport ignores cancellation and keeps running. Replacement executors have separate limits. Enforce physical connection limits, per-user rates and service-wide capacity at the host.

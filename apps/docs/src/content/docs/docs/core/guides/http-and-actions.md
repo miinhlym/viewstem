@@ -188,6 +188,53 @@ The first request returns `200` and `[{"name":"Shirt"}]`. The other tenant's pro
 
 In production, check the raw path and duplicate keys before URL normalization and bound the input size. Derive identity and permissions from the authenticated session. The default HTTP transport uses `credentials: 'omit'`. For cookie sessions, use `fetch(url, { ...init, credentials: 'same-origin' })` in the browser's `http.transport` only for the approved same-origin endpoint. Keep browser cookies out of upstream requests.
 
+## Limit concurrent lookups
+
+Call `createLookup({ transport, authorize })` once at server startup and share the returned function. This example assumes approved users can read all product names. Authenticate and parse HTTP requests at the host first. Reject malformed HTTP input with 400.
+
+While one call runs, the next valid call fails without waiting. To keep route and input validity private, this service returns the same empty 403 response for unpublished routes, denial and saturation. Response times may still differ. Upstream failures return 502.
+
+```js title="bounded-lookup.mjs"
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+export function createLookup({ transport, authorize }) {
+  const baseUrl = 'https://catalog.example.test';
+  const execute = createServerExecutor({
+    registry: createRegistry([
+      { kind: 'Datasource', id: 'catalog', spec: { kind: 'Http', baseUrl } },
+    ]),
+    datasources: { catalog: {
+      '/products': {
+        select: rows => rows.map(({ name }) => {
+          if (typeof name !== 'string') throw new Error();
+          return { name };
+        }),
+      },
+    } },
+    concurrency: { maxActive: 1, maxQueued: 0 },
+    requestTimeoutMs: 5000,
+    authorize,
+    http: {
+      transport,
+      authorize: ({ method, destination }) =>
+        method === 'GET' && new URL(destination).origin === baseUrl,
+      maxResponseBodyBytes: 65536,
+    },
+  });
+  const headers = { 'Cache-Control': 'private, no-store' };
+  return async function lookup(request, { caller, signal }) {
+    try {
+      const data = await execute(request, { caller, signal });
+      return Response.json(data, { headers });
+    } catch (error) {
+      const hidden = error.code === 'EXECUTION_BLOCKED' || error.code === 'QUEUE_FULL';
+      return new Response(null, { status: hidden ? 403 : 502, headers });
+    }
+  };
+}
+```
+
 ## Connect the room lookup
 
 For the [room example](../../../../examples/server-lookup/), authenticate callers and execute only published GET requests as in the product example above. Publish `/rooms` with a `room` input limited to `reading` and `media`. Omit the staff note in the selector.

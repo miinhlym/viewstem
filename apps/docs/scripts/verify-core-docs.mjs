@@ -31,6 +31,7 @@ const expected = {
     'HTTP_ERROR',
     'Upstream calls: 1',
   ],
+  'bounded-lookup.mjs': [''],
   'server-executor.mjs': ['[{"name":"Keyboard"}]'],
   'http-executor.mjs': ['{ ok: true }'],
   'cel-evaluation.mjs': ['3','5'],
