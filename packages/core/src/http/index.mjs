@@ -393,9 +393,11 @@ export function createExecution({
       const response = await send(plan.request, plan.datasource, context, { approvedParams: operation?.params });
       if (!operation) return response;
       check();
-      const result = await operation.select(response.body);
-      check();
-      if (new TextEncoder().encode(JSON.stringify(result)).byteLength > maxResponseBodyBytes) stop('LIMIT_EXCEEDED');
+      const result = await operation.select(response.body, () => {
+        check();
+        stop('LIMIT_EXCEEDED');
+        check(); // Throw immediately, even while selection is still synchronous.
+      });
       check();
       return result;
     }

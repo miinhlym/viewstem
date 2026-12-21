@@ -115,6 +115,8 @@ See [the product lookup example](../guides/http-and-actions/#publish-a-product-l
 | Login response, data response or selected result exceeds its own byte limit | `LIMIT_EXCEEDED` |
 | Cancellation or deadline expiry | `CANCELLED` or `TIMEOUT` |
 
+Return dense JSON arrays from `select`. Put metadata in an object such as `{ items, total }` instead of attaching properties to the array. Core counts compact UTF-8 JSON bytes, including each occurrence of a shared value. It stops at the first detected failure. An oversized prefix yields `LIMIT_EXCEEDED` without inspecting later values. Invalid JSON, including extra array properties, yields `HTTP_ERROR` if detected first.
+
 The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
 
 Core keeps the caller reference. Copy the identity and permissions needed by the operation from the authenticated session on each call and keep them immutable until it settles. If you include nested objects, snapshot those too. A missing Login token returns `HTTP_ERROR` and stops the data request.

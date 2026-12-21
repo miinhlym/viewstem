@@ -1,3 +1,4 @@
+import { capture } from './result.mjs';
 import { copy, fields, freeze, name, object } from '../definition.mjs';
 import { dataEntries, expressionKind, formatParts, pointerKeys } from '../expression-syntax.mjs';
 import { compilePorts } from '../ports.mjs';
@@ -153,12 +154,14 @@ export function createServerExecutor(options) {
       return {
         plan: { version: 1, datasource: source, request: { method: 'GET', path: context.path }, inputs: {} },
         params: context.params,
-        async select(body) {
+        async select(body, overflow) {
           try {
             const result = await select(body, context);
+            return capture(result, maxResponseBodyBytes, check, overflow);
+          } catch {
             check();
-            return copy(result);
-          } catch { throw failure('HTTP_ERROR'); }
+            throw failure('HTTP_ERROR');
+          }
         },
       };
     });

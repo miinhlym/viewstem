@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { capture } from '../src/http/result.mjs';
 import { createRegistry } from '@viewstem/core';
 import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 
@@ -510,3 +511,136 @@ for (const stage of ['Login', 'data']) {
     assert.equal(params.has('omitted') || params.has('empty'), false);
   });
 }
+
+function selected(value, limit) {
+  const config = options({}, () => value);
+  config.http.maxResponseBodyBytes = limit;
+  config.http.transport = () => Response.json(0);
+  return createServerExecutor(config)(lookup, user);
+}
+
+test('selected JSON charges exact compact UTF-8 bytes including shared occurrences', async () => {
+  const shared = JSON.parse('{"__proto__":{"ok":true}}');
+  const key = 'x'.repeat(1023) + '😀';
+  for (const value of [null, false, true, -0, 1e-7, 1e25, '', '\b\t\n\f\r"\\\u0000\u001f/\x7f\x80\u07ff\u0800',
+    '\ud800x\udfff', key, { [key]: ['한', '😀'] }, [shared, shared], Object.assign(Object.create(null), { x: 1 })]) {
+    const bytes = new TextEncoder().encode(JSON.stringify(value)).length;
+    if (bytes > 1) await assert.rejects(selected(value, bytes - 1), { code: 'LIMIT_EXCEEDED' });
+    for (const limit of [bytes, bytes + 1]) {
+      const result = await selected(value, limit);
+      assert.deepEqual(result, structuredClone(value));
+      if (Object.is(value, -0)) assert.ok(Object.is(result, -0));
+      if (Array.isArray(value)) {
+        assert.equal(result[0], result[1]);
+        assert.notEqual(result[0], shared);
+        assert.ok(Object.hasOwn(result[0], '__proto__'));
+      }
+    }
+  }
+});
+
+test('selected arrays require dense indices only and invalid data is never delivered', async () => {
+  const cycle = {};
+  cycle.self = cycle;
+  let reads = 0;
+  const getter = { get value() { reads++; return 0; } };
+  for (const value of [cycle, Array(1), Object.assign([], { extra: 1 }), Object.assign(Array(1), { extra: 1 }),
+    { [Symbol()]: 0 }, { x: undefined }, [NaN], Infinity, [getter], Object.defineProperty({}, 'x', { value: 0 })]) {
+    await assert.rejects(selected(value, 64), { code: 'HTTP_ERROR' });
+  }
+  assert.equal(reads, 0);
+  await assert.rejects(selected({ get then() { reads++; throw Error(); } }, 64), { code: 'HTTP_ERROR' });
+  assert.equal(reads, 1);
+});
+
+test('selected result stops at proven overflow without inspecting the remaining subtree', async () => {
+  let visits = 0;
+  const tail = new Proxy({ x: 1 }, {
+    getOwnPropertyDescriptor(target, key) { visits++; return Reflect.getOwnPropertyDescriptor(target, key); },
+  });
+  await assert.rejects(selected(['long string', tail], 8), { code: 'LIMIT_EXCEEDED' });
+  assert.equal(visits, 0);
+  assert.deepEqual(await selected([tail], 16), [{ x: 1 }]);
+  assert.ok(visits > 0);
+  await assert.rejects(selected([undefined, 'long string'], 8), { code: 'HTTP_ERROR' });
+  await assert.rejects(selected(['long string', undefined], 8), { code: 'LIMIT_EXCEEDED' });
+  await assert.rejects(selected(Array(100), 16), { code: 'LIMIT_EXCEEDED' });
+  let shared = 0;
+  for (let i = 0; i < 18; i++) shared = [shared, shared];
+  await assert.rejects(selected(shared, 16), { code: 'LIMIT_EXCEEDED' });
+});
+
+test('selected results support deep nesting without recursive inspection or cloning', async () => {
+  let value = 0;
+  for (let i = 0; i < 20000; i++) value = [value];
+  await assert.rejects(selected(value, 40000), { code: 'LIMIT_EXCEEDED' });
+  let result = await selected(value, 40001);
+  for (let i = 0; i < 20000; i++) result = result[0];
+  assert.equal(result, 0);
+});
+
+test('selection captures before queued mutations and never shares snapshots across calls', async () => {
+  const source = { item: 1 };
+  const started = Promise.withResolvers(), pending = Promise.withResolvers();
+  const run = createServerExecutor(options({}, () => { started.resolve(); return pending.promise; }));
+  const first = run(lookup, user);
+  await started.promise;
+  pending.resolve(source);
+  queueMicrotask(() => { source.item = 2; });
+  const result = await first;
+  assert.equal(source.item, 2);
+  assert.deepEqual(await run(lookup, user), { item: 2 });
+  assert.deepEqual(result, { item: 1 });
+});
+
+test('capture rejects extra array fields and inspects then without promise assimilation', () => {
+  let reads = 0;
+  const overflow = () => assert.fail('unexpected overflow');
+  for (const value of [Object.assign([], { extra: 'abc' }), { get then() { reads++; } }]) {
+    assert.throws(() => capture(value, Array.isArray(value) ? 2 : 32, () => {}, overflow), TypeError);
+  }
+  assert.equal(reads, 0);
+});
+
+test('clock checks during selection cannot change a captured descriptor', async () => {
+  let armed = false, reads = 0;
+  const source = { first: 'ok', later: new Proxy({}, { ownKeys() { armed = true; return []; } }) };
+  const config = options({}, () => source);
+  config.http.clock = {
+    now() {
+      if (armed) {
+        armed = false;
+        Object.defineProperty(source, 'first', { get() { reads++; return 'changed'; } });
+      }
+      return 0;
+    },
+    set() {}, clear() {},
+  };
+  assert.deepEqual(await createServerExecutor(config)(lookup, user), { first: 'ok', later: {} });
+  assert.ok(Object.getOwnPropertyDescriptor(source, 'first').get);
+  assert.equal(reads, 0);
+});
+
+test('long selected strings and collections check the deadline and cancellation during capture', async () => {
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    let capturing = false, ticks = 0;
+    const config = options({}, () => {
+      capturing = true;
+      return cancel ? Array(512).fill(0) : 'x'.repeat(4096);
+    });
+    config.http.maxResponseBodyBytes = 2048;
+    config.http.clock = {
+      now() {
+        if (capturing && ++ticks === (cancel ? 3 : 2)) {
+          if (cancel) controller.abort();
+          else return config.requestTimeoutMs;
+        }
+        return 0;
+      },
+      set() {}, clear() {},
+    };
+    await assert.rejects(createServerExecutor(config)(lookup, { ...user, signal: controller.signal }),
+      { code: cancel ? 'CANCELLED' : 'TIMEOUT' });
+  }
+});
