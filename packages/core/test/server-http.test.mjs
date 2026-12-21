@@ -1017,3 +1017,35 @@ test('server context failures cannot impersonate saturation or expose foreign de
     assert.equal(approvals, 1);
   }
 });
+
+test('denied waiter skips every downstream step and hands the seat to the next caller', async () => {
+  const gate = Promise.withResolvers();
+  const approvals = [], destinations = [], secrets = [], transfers = [], selections = [];
+  const config = options(login, (body, { caller }) => {
+    selections.push(caller);
+    return { caller, owner: body.owner };
+  });
+  config.concurrency = { maxActive: 1, maxQueued: 2 };
+  config.authorize = ({ caller }) => {
+    approvals.push(caller);
+    return caller === 'a' ? gate.promise : caller !== 'b';
+  };
+  config.http.authorize = ({ caller }) => { destinations.push(caller); return true; };
+  config.http.resolveSecret = (_, { caller }) => { secrets.push(caller); return caller; };
+  config.http.transport = (_, { method, body, headers }) => {
+    const owner = method === 'POST' ? JSON.parse(body).key : new Headers(headers).get('X-Key');
+    transfers.push([method, owner]);
+    return Response.json(method === 'POST' ? { token: owner } : { owner });
+  };
+  const run = createServerExecutor(config);
+  const [a, b, c] = ['a', 'b', 'c'].map(caller => run(lookup, { caller }));
+  assert.deepEqual(approvals, ['a']);
+  gate.resolve(true);
+  await assert.rejects(b, { code: 'EXECUTION_BLOCKED' });
+  assert.deepEqual(await Promise.all([a, c]), [{ caller: 'a', owner: 'a' }, { caller: 'c', owner: 'c' }]);
+  assert.deepEqual(approvals, ['a', 'b', 'c']);
+  assert.equal(destinations.includes('b'), false);
+  assert.equal(secrets.includes('b'), false);
+  assert.deepEqual(transfers, [['POST', 'a'], ['GET', 'a'], ['POST', 'c'], ['GET', 'c']]);
+  assert.deepEqual(selections, ['a', 'c']);
+});
