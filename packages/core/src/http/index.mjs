@@ -157,15 +157,22 @@ export function createExecution({
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
   const authorizeRequest = authorize ?? (() => true);
   return async function executeRequest(input, context = {}) {
-    if (admit && (context == null || !Object.hasOwn(context, 'caller'))) throw failure('EXECUTION_BLOCKED');
-    const { signal } = context;
-    const caller = admit ? context.caller : fixedCaller;
-    let plan;
-    if (!admit) {
+    let signal, pending, plan;
+    let caller = fixedCaller;
+    if (admit) {
+      // Context access and signal setup can throw before the execution race.
+      try {
+        if (context == null || !Object.hasOwn(context, 'caller')) throw failure('EXECUTION_BLOCKED');
+        signal = context.signal;
+        caller = context.caller;
+        if (signal) pending = cancellationGroup(signal);
+      } catch (error) { throw failure(publicErrorCode(error)); }
+    } else {
+      signal = context.signal;
       try { plan = structuredClone(input); } catch { throw failure('INVALID_DEFINITION'); }
+      if (signal) pending = cancellationGroup(signal);
     }
     const controller = new AbortController();
-    const pending = signal && cancellationGroup(signal);
     const seat = ticket?.();
     let timer;
     let terminal;
@@ -196,10 +203,11 @@ export function createExecution({
       catch (error) { if (!terminal) stop(publicErrorCode(error)); }
     }
     function check() {
-      if (!terminal && signal?.aborted) stop('CANCELLED');
-      // Preserve clock failures before a body or expression handler can remap them.
-      try { if (!terminal && clock.now() >= deadline) stop('TIMEOUT'); }
-      catch (error) { if (!terminal) stop(publicErrorCode(error)); }
+      // The final deadline check also runs from catch. Guard both host reads.
+      try {
+        if (!terminal && signal?.aborted) stop('CANCELLED');
+        if (!terminal && clock.now() >= deadline) stop('TIMEOUT');
+      } catch (error) { if (!terminal) stop(publicErrorCode(error)); }
       if (terminal) throw failure(terminal);
     }
     const evaluate = createValueEvaluator(check);

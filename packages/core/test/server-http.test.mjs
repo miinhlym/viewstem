@@ -986,3 +986,34 @@ test('a replacement queues synchronously after abort and succeeds when the holde
   await Promise.all([holder, replacement]);
   assert.deepEqual(seen, ['holder', 'alice']);
 });
+
+test('server context failures cannot impersonate saturation or expose foreign details', async () => {
+  const forged = { code: 'QUEUE_FULL', message: 'foreign', secret: 'private' };
+  const brokenSignal = new AbortController().signal;
+  let reads = 0;
+  Object.defineProperty(brokenSignal, 'aborted', { get() {
+    if (++reads > 1) throw forged;
+    return false;
+  } });
+  for (const concurrency of [undefined, { maxActive: 1, maxQueued: 0 }]) {
+    let approvals = 0;
+    const run = createServerExecutor({ ...options(), concurrency, authorize() { approvals++; return true; } });
+    reads = 0;
+    for (const context of [
+      { get caller() { throw forged; } },
+      { ...user, get signal() { throw forged; } },
+      new Proxy(user, { getOwnPropertyDescriptor() { throw forged; } }),
+      { ...user, signal: {} },
+      { ...user, signal: brokenSignal },
+    ]) {
+      await assert.rejects(run(lookup, context), error => {
+        assert.deepEqual(error, { code: 'HTTP_ERROR', message: 'HTTP execution failed' });
+        return true;
+      });
+    }
+    await assert.rejects(run(lookup, {}), { code: 'EXECUTION_BLOCKED' });
+    assert.equal(approvals, 0);
+    await run(lookup, user);
+    assert.equal(approvals, 1);
+  }
+});
