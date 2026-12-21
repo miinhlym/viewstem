@@ -363,9 +363,13 @@ export function exampleDefinitions(locale: Locale) {
             ['media', t('Media room', '미디어실')],
             ['staff', t('Staff room (restricted)', '직원실 (이용 제한)')],
           ]),
-          click('lookup', t('Check availability', '조회하기'), {
+          connect(node('lookup', 'Button', {
+            text: t('Check availability', '조회하기'), type: 'button',
+            disabled: path('/actions/lookup-action/running'),
+          }), 'click', {
             ports: { room: valuePort(string), lookup: statePort(lookupSchema) },
             steps: [
+              write('lookup', { approved: false, denied: false, request: t('No result', '조회 결과 없음') }),
               { kind: 'Query', id: 'decision', spec: {
                 ports: { room: valuePort(string) },
                 sources: { main: { datasourceRef: 'library-api', request: {
@@ -376,6 +380,7 @@ export function exampleDefinitions(locale: Locale) {
               write('lookup', path('/steps/decision')),
             ],
           }, { room: read('room'), lookup: read('lookup') }),
+          { ...result('loading', t('Checking availability…', '조회 중…')), when: path('/actions/lookup-action/running') },
           layout('last-request', 'Card.Root', [
             layout('request-header', 'Card.Header', [
               node('request-label', 'Card.Description', { text: t('Last request', '마지막 요청') }),

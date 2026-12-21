@@ -188,6 +188,77 @@ The first request returns `200` and `[{"name":"Shirt"}]`. The other tenant's pro
 
 In production, check the raw path and duplicate keys before URL normalization and bound the input size. Derive identity and permissions from the authenticated session. The default HTTP transport uses `credentials: 'omit'`. For cookie sessions, use `fetch(url, { ...init, credentials: 'same-origin' })` in the browser's `http.transport` only for the approved same-origin endpoint. Keep browser cookies out of upstream requests.
 
+## Connect the room lookup
+
+For the [room example](../../../../examples/server-lookup/), authenticate callers and execute only published GET requests as in the product example above. Publish `/rooms` with a `room` input limited to `reading` and `media`. Omit the staff note in the selector.
+
+- On approval, return HTTP 200 with `{"room":"Reading room","free":8,"total":12}`.
+- For a denied lookup such as the staff room, return HTTP 403 with an empty body. Use a separate status such as 502 for upstream failures.
+
+The default HTTP executor reports both 403 and 502 as `HTTP_ERROR`. Save the following as `room-executor.mjs` and use it only for room lookups. The browser checks the response status so only a 403 becomes a denial. It validates successful responses before showing seats. The browser supplies the View fields `request`, `approved`, `denied` and `seats`.
+
+```js title="room-executor.mjs"
+import { createHttpExecutor } from '@viewstem/core/http';
+
+/**
+ * @param {(url: URL, signal?: AbortSignal | null) => Promise<Response>} send
+ * @returns {import('@viewstem/core').RequestExecutor}
+ */
+export function createRoomExecutor(send) {
+  return async (plan, context) => {
+    if (plan.datasource.auth || plan.request.body !== undefined) {
+      throw { code: 'EXECUTION_BLOCKED', message: 'Expected a room lookup' };
+    }
+    let request = '';
+    let denied = false;
+    const execute = createHttpExecutor({
+      maxResponseBodyBytes: 4096,
+      authorize: ({ method }) => method === 'GET',
+      transport: async (input, init) => {
+        const url = new URL(String(input));
+        request = 'GET ' + url.pathname + url.search;
+        const response = await send(url, init?.signal);
+        denied = response.status === 403;
+        if (!response.ok) void response.body?.cancel().catch(() => {});
+        return response;
+      },
+    });
+
+    try {
+      const { status, body: seats } = await execute(plan, context);
+      if (status !== 200 || !seats || typeof seats !== 'object' || Array.isArray(seats) ||
+          Object.keys(seats).length !== 3 ||
+          typeof seats.room !== 'string' || !seats.room.trim() ||
+          !Number.isSafeInteger(seats.free) || !Number.isSafeInteger(seats.total) ||
+          seats.free < 0 || seats.total < 1 || seats.free > seats.total) {
+        throw { code: 'HTTP_ERROR', message: 'Invalid room response' };
+      }
+      return { status, headers: {}, body: { request, approved: true, denied: false, seats } };
+    } catch (error) {
+      if (!denied || error.code !== 'HTTP_ERROR') throw error;
+      return { status: 403, headers: {}, body: { request, approved: false, denied: true } };
+    }
+  };
+}
+```
+
+Replace the runtime setup in the [Quick Start](../../../quickstart/) with this code. Set the `library-api` base URL in the lesson's `resources.json` to the app origin. Register that array with `runtime.registry.registerResources(resources)` before mounting `view.json`. This example uses a same-origin session cookie.
+
+```js
+import { createRuntime } from '@viewstem/core';
+import { createRoomExecutor } from './room-executor.mjs';
+
+const requestExecutor = createRoomExecutor((url, signal) => {
+  if (url.origin !== location.origin || url.pathname !== '/rooms') {
+    throw new Error('Unexpected room endpoint');
+  }
+  return fetch(url, { signal, credentials: 'same-origin', redirect: 'manual' });
+});
+const runtime = createRuntime({ requestExecutor });
+```
+
+Check the reading room and then the staff room. The previous seats disappear and a denial appears. The Action clears its result before the Query, so server failures or malformed data also clear the last approval. The preview lets the simulated host reject unpublished paths. The browser code above blocks other paths before sending them.
+
 ## Limit inputs sent to a remote executor
 
 A direct HTTP source includes the display title (`caption`) in the execution plan even when the request uses only `color`. To keep the title local, move the request into a nested Query that declares only the `color` port. Add the title in the parent transform.

@@ -188,6 +188,77 @@ console.log('Upstream calls:', upstreamCalls);
 
 실제 호스트에서는 URL 정규화 전에 원본 경로와 중복 키를 검사하고 입력 크기를 제한하세요. 브라우저가 보낸 신원이나 권한을 그대로 사용하지 마세요. 기본 HTTP 전송은 `credentials: 'omit'`을 사용합니다. 세션 쿠키가 필요하면 브라우저의 `http.transport`에서 허용한 동일 출처의 엔드포인트에 한해 `fetch(url, { ...init, credentials: 'same-origin' })`을 호출하세요. 브라우저의 쿠키를 비공개 API로 전달하지 마세요.
 
+## 열람실 조회 연결하기
+
+[열람실 예제](../../../../examples/server-lookup/)의 서버는 위 상품 예제처럼 호출자를 인증하고 허용된 GET 요청만 실행합니다. 서버에서 공개한 `/rooms`의 `room` 입력은 `reading`과 `media`만 허용하세요. 선택기는 직원용 메모를 제외합니다.
+
+- 승인하면 HTTP 200과 `{"room":"열람실","free":8,"total":12}`를 반환합니다.
+- 직원실처럼 허용되지 않은 조회는 HTTP 403과 빈 본문을 반환합니다. 서버 장애는 502 등 별도 상태로 전달합니다.
+
+일반 HTTP 실행기는 403과 502를 모두 `HTTP_ERROR`로 처리합니다. 아래 코드를 `room-executor.mjs`로 저장하세요. 이 실행기는 열람실 요청에만 사용합니다. 브라우저에서 응답 상태를 확인해 403만 거절로 표시하고, 성공한 응답은 검증 후 좌석 정보로 표시합니다. `request`, `approved`, `denied`, `seats`는 화면에서 사용하는 값입니다. 서버에서 이 구조를 만들 필요가 없습니다.
+
+```js title="room-executor.mjs"
+import { createHttpExecutor } from '@viewstem/core/http';
+
+/**
+ * @param {(url: URL, signal?: AbortSignal | null) => Promise<Response>} send
+ * @returns {import('@viewstem/core').RequestExecutor}
+ */
+export function createRoomExecutor(send) {
+  return async (plan, context) => {
+    if (plan.datasource.auth || plan.request.body !== undefined) {
+      throw { code: 'EXECUTION_BLOCKED', message: 'Expected a room lookup' };
+    }
+    let request = '';
+    let denied = false;
+    const execute = createHttpExecutor({
+      maxResponseBodyBytes: 4096,
+      authorize: ({ method }) => method === 'GET',
+      transport: async (input, init) => {
+        const url = new URL(String(input));
+        request = 'GET ' + url.pathname + url.search;
+        const response = await send(url, init?.signal);
+        denied = response.status === 403;
+        if (!response.ok) void response.body?.cancel().catch(() => {});
+        return response;
+      },
+    });
+
+    try {
+      const { status, body: seats } = await execute(plan, context);
+      if (status !== 200 || !seats || typeof seats !== 'object' || Array.isArray(seats) ||
+          Object.keys(seats).length !== 3 ||
+          typeof seats.room !== 'string' || !seats.room.trim() ||
+          !Number.isSafeInteger(seats.free) || !Number.isSafeInteger(seats.total) ||
+          seats.free < 0 || seats.total < 1 || seats.free > seats.total) {
+        throw { code: 'HTTP_ERROR', message: 'Invalid room response' };
+      }
+      return { status, headers: {}, body: { request, approved: true, denied: false, seats } };
+    } catch (error) {
+      if (!denied || error.code !== 'HTTP_ERROR') throw error;
+      return { status: 403, headers: {}, body: { request, approved: false, denied: true } };
+    }
+  };
+}
+```
+
+[빠른 시작](../../../quickstart/)에서 런타임 생성 부분을 아래 코드로 교체하세요. 예제의 `resources.json`에서 `library-api`의 `baseUrl`을 앱과 같은 출처로 설정하세요. 마운트 전에 `runtime.registry.registerResources(resources)`로 이 배열을 등록하고 `view.json`을 마운트하세요. 아래 코드는 같은 출처의 세션 쿠키를 사용합니다.
+
+```js
+import { createRuntime } from '@viewstem/core';
+import { createRoomExecutor } from './room-executor.mjs';
+
+const requestExecutor = createRoomExecutor((url, signal) => {
+  if (url.origin !== location.origin || url.pathname !== '/rooms') {
+    throw new Error('Unexpected room endpoint');
+  }
+  return fetch(url, { signal, credentials: 'same-origin', redirect: 'manual' });
+});
+const runtime = createRuntime({ requestExecutor });
+```
+
+열람실을 조회한 뒤 직원실을 조회하세요. 이전 좌석 수가 사라지고 거절 안내가 나타납니다. Action은 Query 전에 결과를 지우므로 서버 오류나 잘못된 응답에도 이전 승인이 남지 않습니다. 미리보기는 미등록 경로도 모의 서버에서 거절합니다. 위 브라우저 코드는 다른 경로를 전송 전에 차단합니다.
+
 ## 원격 실행기에 전달할 입력 제한하기
 
 상품 조회에 `color`만 사용해도 HTTP 소스를 직접 연결하면 화면 제목인 `caption`까지 실행 계획에 포함됩니다. 제목을 로컬에 남기려면 `color` 포트만 선언한 중첩 Query에 조회를 맡기고 상위 Query의 변환에서 제목을 붙이세요.

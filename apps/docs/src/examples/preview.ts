@@ -3,6 +3,7 @@ import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import { createRenderer } from '@viewstem/dom';
 import { ui } from '@viewstem/ui';
 import { libraryEndpoint, type ExampleDefinition, type Locale } from './definitions';
+import { createRoomExecutor } from './room-executor.mjs';
 import { makeNotice } from './notice-function.mjs';
 
 // Both sides run locally. Only the public Datasource is editable in the lesson.
@@ -33,21 +34,20 @@ function createRoomLookup(locale: Locale) {
       },
     },
   });
-  return async (url: URL, signal?: AbortSignal) => {
+  return createRoomExecutor(async (url, signal) => {
+    if (url.origin !== libraryEndpoint.baseUrl) return new Response(null, { status: 400 });
     const params = Object.fromEntries(url.searchParams);
     if (url.searchParams.size !== Object.keys(params).length) return new Response(null, { status: 400 });
-    // The lesson displays the host's decision alongside the actual public request.
-    const request = 'GET ' + url.pathname + url.search;
     try {
-      const seats = await execute({ datasourceRef: 'library-api', path: url.pathname, params }, { caller: 'reader', signal });
-      return Response.json({ request, approved: true, denied: false, seats });
+      const seats = await execute({ datasourceRef: 'library-api', path: url.pathname, params }, { caller: 'reader', signal: signal ?? undefined });
+      return Response.json(seats);
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'EXECUTION_BLOCKED') {
-        return Response.json({ request, approved: false, denied: true });
+        return new Response(null, { status: 403 });
       }
       throw error;
     }
-  };
+  });
 }
 
 export function createExamplePreview(
@@ -58,18 +58,10 @@ export function createExamplePreview(
   onError: NonNullable<Parameters<ReturnType<typeof createRenderer>['attach']>[2]>['onError'],
 ) {
   let requestCount = 0;
-  const lookup = definition.fixture === 'rooms' ? createRoomLookup(locale) : undefined;
   const runtime = createRuntime({
     functions: exampleId === 'input-object-call' ? [makeNotice] : [],
-    requestExecutor: createHttpExecutor({ transport: async (url, request) => {
-      if (!definition.fixture) throw new Error('No example response is configured.');
-      if (definition.fixture === 'rooms') {
-        const target = new URL(String(url));
-        if (!lookup || target.origin !== libraryEndpoint.baseUrl || request?.method !== 'GET' || request.body != null) {
-          return new Response(null, { status: 400 });
-        }
-        return lookup(target, request.signal ?? undefined);
-      }
+    requestExecutor: definition.fixture === 'rooms' ? createRoomLookup(locale) : createHttpExecutor({ transport: async (url, request) => {
+      if (!definition.fixture || definition.fixture === 'rooms') throw new Error('No example response is configured.');
       const endpoint = libraryEndpoint[definition.fixture];
       if (String(url) !== libraryEndpoint.baseUrl + endpoint.path || request?.method !== endpoint.method) {
         throw new Error('No sample response matches this request.');
