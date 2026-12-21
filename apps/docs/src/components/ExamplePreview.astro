@@ -159,7 +159,7 @@ const solution = getSolution(exampleId, locale, Object.fromEntries(files.map(({ 
           view: readFile('view') as ViewSpec,
           resources: readFile('resources') as AnyResource[] | undefined,
           inputs: readFile('inputs') as Record<string, JsonValue> | undefined,
-          fixture: fixture === 'availability' || fixture === 'reservation' ? fixture : undefined,
+          fixture: fixture === 'availability' || fixture === 'reservation' || fixture === 'rooms' ? fixture : undefined,
         };
         const { createExamplePreview } = await import('../examples/preview');
         surface.hidden = true;

@@ -62,7 +62,202 @@ Query는 응답 본문을 `Project`로 변환합니다. 코드 Action은 준비�
 
 ## 실제 전송 연결하기
 
-`transport`를 생략하면 `fetch`를 사용합니다. 인증 요청의 비밀값 해석은 신뢰하는 서버에서 수행하고, 목적지를 검사하는 `authorize` 콜백을 명시하세요. 브라우저는 `requestExecutor(plan, { signal })`를 통해 직렬화된 `HttpExecutionPlan`을 서버에 전달할 수 있습니다. 서버에서는 계획과 실제 호출자를 검증해야 합니다. `caller`는 호스트 문맥이며 신뢰하지 않는 브라우저가 자신의 권한을 주장하는 값으로 쓰면 안 됩니다.
+기본 전송은 `fetch`입니다. 호스트가 직접 실행 계획을 중계한다면 `requestExecutor(plan, { signal })`에서 전달받은 계획과 실제 호출자의 권한을 서버에서 검증하세요. 서버가 관리하는 연결만 허용하려면 아래와 같이 공개 GET 경로를 제공하세요. 이 경우 브라우저는 실행 계획을 보내지 않습니다.
+
+## 서버에서 상품 조회 허용하기
+
+사용자는 색상을 선택하고 서버는 연결 주소, 허용할 색상과 공개할 상품 정보를 결정합니다. 브라우저와 서버의 Registry에 같은 ID인 `catalog`를 등록해도 각자 다른 주소를 사용합니다.
+
+1. 브라우저 Query가 호스트에 `GET /data/catalog/products?color=red`를 보냅니다.
+2. 호스트는 인증된 세션에서 호출자를 정하고 요청을 검증한 뒤 [`createServerExecutor`](../../http/#createserverexecutoroptions)로 만든 함수에 조회 조건과 호출 문맥을 따로 전달합니다.
+3. 서버는 조회 권한과 목적지를 검사하고 비공개 API를 호출합니다. `select`는 호출자 조직의 상품명만 반환합니다.
+
+아래 코드를 `catalog-lookup.mjs`로 저장하고 Node에서 실행하세요. 한 파일에서 양쪽 전송과 인증된 세션을 모의합니다. 실제 배포에서는 서버 코드와 비공개 Registry를 브라우저 번들에서 제외하세요.
+
+```js title="catalog-lookup.mjs"
+import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+// Server
+let upstreamCalls = 0;
+const execute = createServerExecutor({
+  registry: createRegistry([{
+    kind: 'Datasource', id: 'catalog',
+    spec: { kind: 'Http', baseUrl: 'https://catalog.example.test' },
+  }]),
+  datasources: {
+    catalog: {
+      '/products': {
+        ports: {
+          color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } },
+        },
+        select: (rows, { caller }) => rows
+          .filter(row => row.tenant === caller.tenant)
+          .map(({ name }) => ({ name })),
+      },
+    },
+  },
+  authorize: ({ caller }) => caller.canReadCatalog,
+  requestTimeoutMs: 5000,
+  http: {
+    maxResponseBodyBytes: 1048576,
+    authorize: ({ destination, method }) => method === 'GET'
+      && new URL(destination).origin === 'https://catalog.example.test',
+    transport(url) {
+      upstreamCalls++;
+      const rows = [
+        { tenant: 'A', color: 'red', name: 'Shirt', cost: 10 },
+        { tenant: 'B', color: 'red', name: 'Hat', cost: 5 },
+      ];
+      return Response.json(rows.filter(row => row.color === url.searchParams.get('color')));
+    },
+  },
+});
+
+async function handle(url, init, session) {
+  const headers = { 'Cache-Control': 'private, no-store' };
+  const match = /^\?color=([a-z]+)$/.exec(url.search);
+  if (init.method !== 'GET' || init.body != null || url.pathname !== '/data/catalog/products' || !match) {
+    return new Response(null, { status: 400, headers });
+  }
+  const caller = Object.freeze({ tenant: session.tenant, canReadCatalog: session.canReadCatalog });
+  try {
+    const result = await execute(
+      { datasourceRef: 'catalog', path: '/products', params: { color: match[1] } },
+      { caller, signal: init.signal },
+    );
+    return Response.json(result, { headers });
+  } catch (error) {
+    return new Response(null, { status: error.code === 'EXECUTION_BLOCKED' ? 403 : 502, headers });
+  }
+}
+
+// Browser
+const registry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: { kind: 'Http', baseUrl: 'https://app.example.test/data/catalog' },
+}]);
+registry.registerResourceSet(defineResourceSet({
+  id: 'preview', version: '1',
+  components: [{
+    contract: { kind: 'Component', id: 'Empty', spec: {} },
+    connectorId: 'preview', implementation: {},
+  }],
+}));
+const query = {
+  ports: { color: { kind: 'Value', required: true, schema: { type: 'string' } } },
+  sources: { products: {
+    datasourceRef: 'catalog',
+    request: { method: 'GET', path: '/products', params: { color: { '@path': '/ports/color' } } },
+  } },
+  transform: { input: { '@path': '/sources/products' } },
+};
+
+async function lookup(color, transport) {
+  const runtime = createRuntime({ registry, http: {
+    authorize: ({ destination, method }) => method === 'GET'
+      && new URL(destination).origin === 'https://app.example.test',
+    transport,
+  } });
+  try {
+    const view = await runtime.createView({
+      queries: { list: { query, inputs: { color } } },
+      render: { id: 'empty', componentRef: 'Empty' },
+    });
+    const report = await view.whenSettled(view.initial);
+    if (report.queryErrors.length) throw report.queryErrors[0].error;
+    console.log(JSON.stringify(view.getQuery('list').getSnapshot().data));
+  } finally {
+    await runtime.dispose();
+  }
+}
+
+// Simulate authenticated sessions on the host.
+for (const [color, canReadCatalog] of [['red', true], ['red', false], ['green', true]]) {
+  const session = { tenant: 'A', canReadCatalog };
+  await lookup(color, async (url, init) => {
+    const response = await handle(url, init, session);
+    console.log(init.method, url.pathname + url.search, response.status);
+    return response;
+  }).catch(error => console.log(error.code));
+}
+console.log('Upstream calls:', upstreamCalls);
+```
+
+첫 요청은 `200`과 `[{"name":"Shirt"}]`를 반환합니다. 다른 조직의 상품과 원가는 제외됩니다. 조회 권한이 없는 사용자와 허용되지 않은 색상(`green`)은 모두 서버에서 `EXECUTION_BLOCKED`로 거절합니다. 예제의 호스트는 이를 `403`으로 변환하고 브라우저 Query는 `HTTP_ERROR`를 보고합니다. 세 요청 중 첫 요청만 비공개 API를 호출합니다.
+
+실제 호스트에서는 URL 정규화 전에 원본 경로와 중복 키를 검사하고 입력 크기를 제한하세요. 브라우저가 보낸 신원이나 권한을 그대로 사용하지 마세요. 기본 HTTP 전송은 `credentials: 'omit'`을 사용합니다. 세션 쿠키가 필요하면 브라우저의 `http.transport`에서 허용한 동일 출처의 엔드포인트에 한해 `fetch(url, { ...init, credentials: 'same-origin' })`을 호출하세요. 브라우저의 쿠키를 비공개 API로 전달하지 마세요.
+
+## 열람실 조회 연결하기
+
+[열람실 예제](../../../../examples/server-lookup/)의 서버는 위 상품 예제처럼 호출자를 인증하고 허용된 GET 요청만 실행합니다. 서버에서 공개한 `/rooms`의 `room` 입력은 `reading`과 `media`만 허용하세요. 선택기는 직원용 메모를 제외합니다.
+
+- 승인하면 HTTP 200과 `{"room":"열람실","free":8,"total":12}`를 반환합니다.
+- 직원실처럼 허용되지 않은 조회는 HTTP 403과 빈 본문을 반환합니다. 서버 장애는 502 등 별도 상태로 전달합니다.
+
+일반 HTTP 실행기는 403과 502를 모두 `HTTP_ERROR`로 처리합니다. 아래 코드를 `room-executor.mjs`로 저장하세요. 이 실행기는 열람실 요청에만 사용합니다. 브라우저에서 응답 상태를 확인해 403만 거절로 표시하고, 성공한 응답은 검증 후 좌석 정보로 표시합니다. `request`, `approved`, `denied`, `seats`는 화면에서 사용하는 값입니다. 서버에서 이 구조를 만들 필요가 없습니다.
+
+```js title="room-executor.mjs"
+import { createHttpExecutor } from '@viewstem/core/http';
+
+/**
+ * @param {(url: URL, signal?: AbortSignal | null) => Promise<Response>} send
+ * @returns {import('@viewstem/core').RequestExecutor}
+ */
+export function createRoomExecutor(send) {
+  return async (plan, context) => {
+    if (plan.datasource.auth || plan.request.body !== undefined) {
+      throw { code: 'EXECUTION_BLOCKED', message: 'Expected a room lookup' };
+    }
+    let request = '';
+    let denied = false;
+    const execute = createHttpExecutor({
+      maxResponseBodyBytes: 4096,
+      authorize: ({ method }) => method === 'GET',
+      transport: async (input, init) => {
+        const url = new URL(String(input));
+        request = 'GET ' + url.pathname + url.search;
+        const response = await send(url, init?.signal);
+        denied = response.status === 403;
+        if (!response.ok) void response.body?.cancel().catch(() => {});
+        return response;
+      },
+    });
+
+    try {
+      const { status, body: seats } = await execute(plan, context);
+      if (status !== 200 || !seats || typeof seats !== 'object' || Array.isArray(seats) ||
+          Object.keys(seats).length !== 3 ||
+          typeof seats.room !== 'string' || !seats.room.trim() ||
+          !Number.isSafeInteger(seats.free) || !Number.isSafeInteger(seats.total) ||
+          seats.free < 0 || seats.total < 1 || seats.free > seats.total) {
+        throw { code: 'HTTP_ERROR', message: 'Invalid room response' };
+      }
+      return { status, headers: {}, body: { request, approved: true, denied: false, seats } };
+    } catch (error) {
+      if (!denied || error.code !== 'HTTP_ERROR') throw error;
+      return { status: 403, headers: {}, body: { request, approved: false, denied: true } };
+    }
+  };
+}
+```
+
+[빠른 시작](../../../quickstart/)에서 런타임 생성 부분을 아래 코드로 교체하세요. 예제의 `resources.json`에서 `library-api`의 `baseUrl`을 앱과 같은 출처로 설정하세요. 마운트 전에 `runtime.registry.registerResources(resources)`로 이 배열을 등록하고 `view.json`을 마운트하세요. 아래 코드는 같은 출처의 세션 쿠키를 사용합니다.
+
+```js
+import { createRuntime } from '@viewstem/core';
+import { createRoomExecutor } from './room-executor.mjs';
+
+const requestExecutor = createRoomExecutor((url, signal) => {
+  if (url.origin !== location.origin || url.pathname !== '/rooms') {
+    throw new Error('Unexpected room endpoint');
+  }
+  return fetch(url, { signal, credentials: 'same-origin', redirect: 'manual' });
+});
+const runtime = createRuntime({ requestExecutor });
+```
+
+열람실을 조회한 뒤 직원실을 조회하세요. 이전 좌석 수가 사라지고 거절 안내가 나타납니다. Action은 Query 전에 결과를 지우므로 서버 오류나 잘못된 응답에도 이전 승인이 남지 않습니다. 미리보기는 미등록 경로도 모의 서버에서 거절합니다. 위 브라우저 코드는 다른 경로를 전송 전에 차단합니다.
 
 ## 원격 실행기에 전달할 입력 제한하기
 

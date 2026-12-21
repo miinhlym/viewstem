@@ -9,6 +9,7 @@ const content = path.join(root, 'apps/docs/src/content/docs');
 const publicBindings = inventory();
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const expected = {
+  'room-executor.mjs': [''],
   'run-view.mjs': ['Hello','Updated'],
   'state-url.mjs': ['', 'archived', 'true'],
   'http-action.mjs': ['0','Project','Hello, Viewstem'],
@@ -21,6 +22,16 @@ const expected = {
     '{"title":"Featured","items":["shirt"]}',
   ],
   'merge-url.mjs': ['https://example.test/?campaign=a%20b&filter=active#list'],
+  'catalog-lookup.mjs': [
+    'GET /data/catalog/products?color=red 200',
+    '[{"name":"Shirt"}]',
+    'GET /data/catalog/products?color=red 403',
+    'HTTP_ERROR',
+    'GET /data/catalog/products?color=green 403',
+    'HTTP_ERROR',
+    'Upstream calls: 1',
+  ],
+  'server-executor.mjs': ['[{"name":"Keyboard"}]'],
   'http-executor.mjs': ['{ ok: true }'],
   'cel-evaluation.mjs': ['3','5'],
   'grid-layout.mjs': ['{ rowSpan: 1, columnSpan: 6, row: 1, column: 7 }'],
@@ -34,6 +45,10 @@ try {
       const markdown=fs.readFileSync(file,'utf8');
       for (const [,name,code] of markdown.matchAll(/```js title="([^"]+\.mjs)"\n([\s\S]*?)\n```/g)) {
         assert.ok(expected[name], `Add assertions for ${name}`);
+        if (name === 'room-executor.mjs') {
+          const source = path.join(root, 'apps/docs/src/examples', name);
+          assert.equal(code, fs.readFileSync(source, 'utf8').trimEnd(), file);
+        }
         const target=path.join(temp,name);fs.writeFileSync(target,code);
         const output=execFileSync(process.execPath,[target],{encoding:'utf8',timeout:15000});
         assert.deepEqual(output.trimEnd().split('\n'),expected[name],file);

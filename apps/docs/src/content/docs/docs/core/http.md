@@ -1,18 +1,23 @@
 ---
 title: "HTTP executor"
-description: "Execute a versioned HTTP plan with explicit transport, timeout and host authorization."
+description: "Run HTTP requests in the browser or publish selected GET paths from a server-owned Datasource."
 sidebar:
   order: 15
 ---
 
-Execute a versioned HTTP plan with explicit transport, timeout and host authorization.
+Run HTTP requests in the browser or publish selected GET paths from a server-owned Datasource.
 
 ```ts
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecutor } from '@viewstem/core/http';
 ```
 
-Use [Runtime](../runtime/) `http.authorize` to require approval for all built-in HTTP requests, including automatic Queries.
+| Goal | API |
+| --- | --- |
+| Query a public API directly from the browser | `createRuntime()` |
+| Require approval for every built-in HTTP request, including automatic Queries | [`createRuntime({ http: { authorize } })`](../runtime/) |
+| Execute a trusted plan and return status, headers and body | [`createHttpExecutor()`](#createhttpexecutoroptions) |
+| Publish server-owned paths and filters and return selected JSON | [`createServerExecutor()`](#createserverexecutoroptions) |
 
 ## createHttpExecutor(options?)
 
@@ -91,3 +96,79 @@ console.log(response.body); // { ok: true }
 ```
 
 This example mocks transport and does not make a network request. Follow [Connect HTTP and code Actions](../guides/http-and-actions/) to connect it to a Query.
+
+## createServerExecutor(options)
+
+Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
+
+When you create the executor, it checks literal header names and values for both Login and data requests. Invalid declarations fail with `INVALID_DEFINITION` before any secret lookup or network request. The executor checks headers supplied by expressions when they resolve.
+
+See [the product lookup example](../guides/http-and-actions/#publish-a-product-lookup) to connect a browser Query to the server.
+
+`execute({ datasourceRef, path, params? }, { caller, signal? })` returns a promise for the selected JSON. Paths without `ports` accept no filters. Recreate the executor when connections or policies change. To revoke access immediately, also cancel any calls in progress.
+
+| Condition | Error code |
+| --- | --- |
+| Missing required policy or invalid connection at construction | `INVALID_DEFINITION` |
+| Unpublished ID or path, undeclared input, missing required value or denied approval | `EXECUTION_BLOCKED` |
+| Non-JSON data response, status 204 or 205, failed Login token extraction or failed selection | `HTTP_ERROR` |
+| Login response, data response or selected result exceeds its own byte limit | `LIMIT_EXCEEDED` |
+| Cancellation or deadline expiry | `CANCELLED` or `TIMEOUT` |
+
+Core copies synchronous JSON results from `select` before yielding control. For an asynchronous result, Core can only copy the value once it receives it. Return a fresh result per call or share only immutable data, including nested objects and arrays.
+
+Return dense JSON arrays from `select`. Put metadata in an object such as `{ items, total }` instead of attaching properties to the array. Core counts compact UTF-8 JSON bytes, including each occurrence of a shared value. It stops at the first detected failure. An oversized prefix yields `LIMIT_EXCEEDED` without inspecting later values. Invalid JSON, including extra array properties, yields `HTTP_ERROR` if detected first.
+
+The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
+
+Core keeps the caller reference. Copy the identity and permissions needed by the operation from the authenticated session on each call and keep them immutable until it settles. If you include nested objects, snapshot those too. A missing Login token returns `HTTP_ERROR` and stops the data request.
+
+```js title="server-executor.mjs"
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+const registry = createRegistry([{
+  kind: 'Datasource', id: 'catalog',
+  spec: { kind: 'Http', baseUrl: 'https://catalog.example.test' },
+}]);
+
+const execute = createServerExecutor({
+  registry,
+  datasources: {
+    catalog: {
+      '/products': {
+        ports: {
+          color: { kind: 'Value', required: true, schema: { type: 'string', enum: ['red', 'blue'] } },
+        },
+        select: (items, { caller }) => items
+          .filter(item => item.tenant === caller.tenant)
+          .map(({ name }) => ({ name })),
+      },
+    },
+  },
+  authorize: ({ caller }) => caller.canReadCatalog,
+  http: {
+    authorize: ({ method, destination }) => method === 'GET'
+      && new URL(destination).origin === 'https://catalog.example.test',
+    maxResponseBodyBytes: 1048576,
+    transport: async () => Response.json([
+      { tenant: 'A', name: 'Keyboard', cost: 40 },
+      { tenant: 'B', name: 'Monitor', cost: 90 },
+    ]),
+  },
+  requestTimeoutMs: 5000,
+});
+
+const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
+const result = await execute(
+  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
+  { caller },
+);
+console.log(JSON.stringify(result));
+```
+
+Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API. Registration rejects unpaired UTF-16 surrogates in port enum values and in fixed parameter names and string values (including array elements) for Login and data requests.
+
+Both operation `authorize` and destination `http.authorize` must explicitly return true. Supply `http.resolveSecret` for configured secrets. Each required `select` must release only permitted rows and fields. Set positive safe integers for `requestTimeoutMs` (approval through output validation) and `http.maxResponseBodyBytes` (applied separately to Login, data and selected JSON).
+
+Reject duplicate keys, ambiguous paths, non-GET methods and request bodies at the host. Browser menus cannot distinguish identical HTTP calls. Never accept private definitions or plans as input. Isolate any existing privileged relays. Use `Cache-Control: private, no-store` on successes and sanitized errors.

@@ -1,9 +1,54 @@
-import { createRuntime } from '@viewstem/core';
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createRegistry, createRuntime } from '@viewstem/core';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import { createRenderer } from '@viewstem/dom';
 import { ui } from '@viewstem/ui';
 import { libraryEndpoint, type ExampleDefinition, type Locale } from './definitions';
+import { createRoomExecutor } from './room-executor.mjs';
 import { makeNotice } from './notice-function.mjs';
+
+// Both sides run locally. Only the public Datasource is editable in the lesson.
+function createRoomLookup(locale: Locale) {
+  const baseUrl = 'https://rooms.example.test';
+  const execute = createServerExecutor<string>({
+    registry: createRegistry([{ kind: 'Datasource', id: 'library-api', spec: { kind: 'Http', baseUrl } }]),
+    datasources: { 'library-api': {
+      '/rooms': {
+        ports: { room: { kind: 'Value', required: true, schema: { type: 'string', enum: ['reading', 'media'] } } },
+        select(row) {
+          if (!row || typeof row !== 'object' || !('room' in row && 'free' in row && 'total' in row)) {
+            throw new Error('Invalid room response');
+          }
+          return { room: row.room, free: row.free, total: row.total };
+        },
+      },
+    } },
+    authorize: ({ caller }) => caller === 'reader',
+    requestTimeoutMs: 5000,
+    http: {
+      authorize: ({ destination, method }) => method === 'GET' && new URL(destination).origin === baseUrl,
+      maxResponseBodyBytes: 4096,
+      transport: async url => {
+        const media = new URL(String(url)).searchParams.get('room') === 'media';
+        const room = media ? (locale === 'ko' ? '미디어실' : 'Media room') : (locale === 'ko' ? '열람실' : 'Reading room');
+        return Response.json({ room, free: media ? 4 : 8, total: media ? 6 : 12, staffNote: 'Inventory check' });
+      },
+    },
+  });
+  return createRoomExecutor(async (url, signal) => {
+    if (url.origin !== libraryEndpoint.baseUrl) return new Response(null, { status: 400 });
+    const params = Object.fromEntries(url.searchParams);
+    if (url.searchParams.size !== Object.keys(params).length) return new Response(null, { status: 400 });
+    try {
+      const seats = await execute({ datasourceRef: 'library-api', path: url.pathname, params }, { caller: 'reader', signal: signal ?? undefined });
+      return Response.json(seats);
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'EXECUTION_BLOCKED') {
+        return new Response(null, { status: 403 });
+      }
+      throw error;
+    }
+  });
+}
 
 export function createExamplePreview(
   target: HTMLElement,
@@ -15,8 +60,8 @@ export function createExamplePreview(
   let requestCount = 0;
   const runtime = createRuntime({
     functions: exampleId === 'input-object-call' ? [makeNotice] : [],
-    requestExecutor: createHttpExecutor({ transport: async (url, request) => {
-      if (!definition.fixture) throw new Error('No example response is configured.');
+    requestExecutor: definition.fixture === 'rooms' ? createRoomLookup(locale) : createHttpExecutor({ transport: async (url, request) => {
+      if (!definition.fixture || definition.fixture === 'rooms') throw new Error('No example response is configured.');
       const endpoint = libraryEndpoint[definition.fixture];
       if (String(url) !== libraryEndpoint.baseUrl + endpoint.path || request?.method !== endpoint.method) {
         throw new Error('No sample response matches this request.');

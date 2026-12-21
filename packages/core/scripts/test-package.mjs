@@ -49,6 +49,7 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  await writeFile(join(directory,'public-api.ts'),await readFile(join(pkg,'test/types/public-api.ts')));
  await writeFile(join(directory,'code-action-authoring.ts'),await readFile(join(pkg,'test/types/code-action-authoring.ts')));
  await writeFile(join(directory,'code-action-ports.ts'),await readFile(join(pkg,'test/types/code-action-ports.ts')));
+ await writeFile(join(directory,'server-http.ts'),await readFile(join(pkg,'test/types/server-http.ts')));
  await writeFile(join(directory,'consumer.ts'),`import {createRegistry,createRuntime,createStateStore,type View} from '@viewstem/core';
 import {createHttpExecutor} from '@viewstem/core/http';
 import {compileCel} from '@viewstem/core/cel';
@@ -61,7 +62,7 @@ cell.write('wrong');
 const runtime=createRuntime({registry,stateStore:store,requestExecutor:createHttpExecutor()});runtime.dispose();
 `);
  const compiler = [join(root,'node_modules/typescript/bin/tsc'),'--strict','--noUncheckedIndexedAccess','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM'];
- const typecheck = [...compiler,'--noEmit','consumer.ts','public-api.ts','code-action-ports.ts'];
+ const typecheck = [...compiler,'--noEmit','consumer.ts','public-api.ts','code-action-ports.ts','server-http.ts'];
  execute(process.execPath,[...typecheck,'--exactOptionalPropertyTypes']);
  execute(process.execPath,typecheck);
  // Downstream authors publish declarations for both contracts and implemented entries.

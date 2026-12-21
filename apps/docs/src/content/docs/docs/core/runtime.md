@@ -56,6 +56,8 @@ Each Login and data request needs approval before secret resolution and again fo
 
 The `http` block also accepts [HTTP executor](../http/) options `caller`, `resolveSecret`, `transport`, `clock` and `maxResponseBodyBytes`. The nested clock schedules HTTP only. Set `requestTimeoutMs` at the top level only. Choose either `http` or `requestExecutor`. Hosts must enforce their own policy in custom executors.
 
+To query a server-owned Datasource, point the browser at the host's public URL. Use [`createServerExecutor`](../http/#createserverexecutoroptions) in the server request handler. Its signature is incompatible with the Runtime's `requestExecutor`.
+
 ### Limit concurrent Query requests
 
 With `createRuntime({ maxConcurrentQueryRequests: 2 })`, Queries across Views and Actions share two slots. If two child Queries each need two requests, two requests start immediately and the next waiting request starts when a slot opens. Parent Queries and cache hits take no slots.

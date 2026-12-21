@@ -47,7 +47,7 @@ await runtime.dispose();
 루트 진입점은 `defineCodeAction`과 `defineResourceSet`도 내보냅니다. 선택 실행기는 별도 진입점에서 가져옵니다.
 
 ```ts
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 ```
 
@@ -76,6 +76,8 @@ View가 투영을 계산하거나 발행하는 중 구독자가 State를 쓰면,
 ## HTTP와 URL
 
 자동 Query를 포함한 모든 내장 HTTP 요청에 승인을 요구하려면 `createRuntime({ http: { authorize } })`를 사용하세요. TypeScript에서는 `satisfies HttpRuntimeOptions`로 `http` 전체 누락도 검사할 수 있습니다. 최상위 `authorize`는 Action 호출과 View 변경을 검사합니다.
+
+서버에서 비공개 Registry의 GET 경로를 공개하려면 [createServerExecutor](https://viewstem.miinhlym.workers.dev/ko/docs/core/http/#createserverexecutoroptions)를 사용하세요. 호스트가 호출자를 인증하고 각 경로의 공개 결과를 선별합니다. 브라우저에는 호스트의 공개 URL을 등록하세요.
 
 `http`와 `requestExecutor(plan, {signal})`을 모두 생략하면 native fetch 기반 공개 HTTP를 사용합니다. secret이나 Login이 필요한 계획은 신뢰하는 서버에서 `createHttpExecutor({authorize,resolveSecret,caller})`로 실행합니다. 브라우저에 secret resolver를 넣지 않습니다. 주소 권한·헤더·파라미터·응답 파싱·timeout은 매 요청에 적용합니다. 서비스의 실제 권한·저장소 구현은 패키지에 포함하지 않습니다.
 

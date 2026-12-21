@@ -9,7 +9,7 @@ export type ExampleDefinition = {
   view: ViewSpec;
   resources?: readonly AnyResource[];
   inputs?: Record<string, JsonValue>;
-  fixture?: 'availability' | 'reservation';
+  fixture?: 'availability' | 'reservation' | 'rooms';
 };
 
 const path = (value: string) => ({ '@path': value });
@@ -74,6 +74,18 @@ const alert = (id: string, title: string, description: string) =>
     node(`${id}-title`, 'Alert.Title', { text: title }),
     node(`${id}-description`, 'Alert.Description', { text: description }),
   ]);
+
+const lookupSchema: Schema = {
+  type: 'object', required: ['request', 'approved', 'denied'],
+  properties: {
+    request: string, approved: bool, denied: bool,
+    seats: {
+      type: 'object', required: ['room', 'free', 'total'],
+      properties: { room: string, free: stock, total: integer }, additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+};
 
 export const libraryEndpoint = {
   baseUrl: 'https://library.example.test',
@@ -337,6 +349,61 @@ export function exampleDefinitions(locale: Locale) {
       fixture: 'availability', resources: [library],
       view: { queries: { seats: { query: availability } }, render: stack('availability',
         heading('room', data('seats', 'room')), seatCount(), meter('seat-meter', t('Available seats', '빈자리 수'), data('seats', 'free'), data('seats', 'total'))) },
+    },
+    'server-lookup': {
+      fixture: 'rooms', resources: [library],
+      view: {
+        states: {
+          room: state(string, 'reading'),
+          lookup: state(lookupSchema, { approved: false, denied: false, request: t('No request yet', '아직 요청하지 않았습니다') }),
+        },
+        render: stack('rooms',
+          select('room-picker', t('Room', '열람실 선택'), 'room', [
+            ['reading', t('Reading room', '열람실')],
+            ['media', t('Media room', '미디어실')],
+            ['staff', t('Staff room (restricted)', '직원실 (이용 제한)')],
+          ]),
+          connect(node('lookup', 'Button', {
+            text: t('Check availability', '조회하기'), type: 'button',
+            disabled: path('/actions/lookup-action/running'),
+          }), 'click', {
+            ports: { room: valuePort(string), lookup: statePort(lookupSchema) },
+            steps: [
+              write('lookup', { approved: false, denied: false, request: t('No result', '조회 결과 없음') }),
+              { kind: 'Query', id: 'decision', spec: {
+                ports: { room: valuePort(string) },
+                sources: { main: { datasourceRef: 'library-api', request: {
+                  method: 'GET', path: '/rooms', params: { room: port('room') },
+                } } },
+                transform: { input: path('/sources/main') },
+              }, inputs: { room: port('room') } },
+              write('lookup', path('/steps/decision')),
+            ],
+          }, { room: read('room'), lookup: read('lookup') }),
+          { ...result('loading', t('Checking availability…', '조회 중…')), when: path('/actions/lookup-action/running') },
+          layout('last-request', 'Card.Root', [
+            layout('request-header', 'Card.Header', [
+              node('request-label', 'Card.Description', { text: t('Last request', '마지막 요청') }),
+              text('request', read('lookup/request'), 'code', 'code'),
+            ]),
+            { ...layout('allowed', 'Card.Header', [
+              node('room', 'Card.Title', { text: read('lookup/seats/room') }),
+              node('free-seats', 'Card.Description', { text: format(t(
+                '${/states/lookup/seats/free} of ${/states/lookup/seats/total} seats free',
+                '전체 ${/states/lookup/seats/total}석 중 ${/states/lookup/seats/free}석 이용 가능')) }),
+              layout('decision-badge', 'Card.Action', [node('approved', 'Badge', { text: t('Approved', '승인됨') })]),
+            ]), when: read('lookup/approved') },
+            { ...layout('availability', 'Card.Content', [
+              meter('seat-meter', t('Available seats', '빈자리 수'), read('lookup/seats/free'), read('lookup/seats/total')),
+            ]), when: read('lookup/approved') },
+            { ...layout('denied', 'Card.Content', [
+              node('reason', 'Alert.Root', { variant: 'destructive', role: 'alert',
+                text: t('Denied. Choose the reading room or media room and send only the room parameter to /rooms.',
+                  '조회 거부. 열람실 또는 미디어실을 선택하고 /rooms에 room 조건만 보내세요.') }),
+            ]), when: read('lookup/denied') },
+          ]),
+        ),
+      },
     },
     'query-on-click': {
       fixture: 'reservation', resources: [library],

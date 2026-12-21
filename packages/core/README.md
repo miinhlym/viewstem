@@ -48,7 +48,7 @@ await runtime.dispose();
 The root entry point also exports `defineCodeAction` and `defineResourceSet`. Import optional executors from their own entry points.
 
 ```ts
-import { createHttpExecutor } from '@viewstem/core/http';
+import { createHttpExecutor, createServerExecutor } from '@viewstem/core/http';
 import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 ```
 
@@ -77,6 +77,8 @@ Use `defineCodeAction({ definition, requires? })` to capture a contract and `.im
 ## HTTP and URLs
 
 Use `createRuntime({ http: { authorize } })` to require approval for built-in HTTP requests, including automatic Queries. TypeScript callers can use `satisfies HttpRuntimeOptions` to catch an omitted `http` block. Top-level `authorize` checks Action calls and View changes.
+
+Use [createServerExecutor](https://viewstem.miinhlym.workers.dev/docs/core/http/#createserverexecutoroptions) to publish GET paths from a private server Registry. Authenticate the caller in the host and select the public result for each path. Register the host's public URL in the browser.
 
 By default the runtime uses native fetch for public HTTP. You can inject `requestExecutor(plan, {signal})`. Execute plans that require a secret or Login on a trusted server with `createHttpExecutor({authorize,resolveSecret,caller})`. Keep the secret resolver on the server. Destination authorization, headers, parameters, response parsing, and timeouts apply to each request. The package leaves service-specific authorization and storage to the host.
 
