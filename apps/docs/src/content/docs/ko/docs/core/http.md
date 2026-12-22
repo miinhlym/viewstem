@@ -34,11 +34,38 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | 이름으로 참조한 비밀값을 해석합니다. 기본은 `EXECUTION_BLOCKED`이며 신뢰하는 서버에 둡니다. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | 제한 시간용 시계입니다. 기본은 performance 시간과 시스템 타이머이며 Runtime의 `TimerClock`과 메서드 이름이 다릅니다. |
 
-Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 최종 URL로 전송하기 전에 같은 메서드를 받습니다. `method`는 동적 표현식까지 평가하고 검증한 대문자 문자열입니다. 호스트가 URL별로 허용할 메서드를 결정합니다. 아래 예시는 같은 URL에서 GET만 허용합니다.
+Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 최종 URL로 전송하기 전에 같은 메서드를 받습니다. `method`는 동적 표현식까지 평가하고 검증한 대문자 문자열입니다. 호스트가 URL별로 허용할 메서드를 결정합니다. [상태 확인 예제](#예제)에서는 지정한 URL에 GET만 허용합니다.
 
 `now()`와 타이머는 함께 전진하는 단조 시계의 밀리초 값을 기준으로 동작해야 합니다. `now()`와 `set()`에서 발생한 예외는 HTTP 오류 규칙을 적용합니다. `clear()`에서 예외가 발생해도 확정한 실행 결과를 반환합니다.
 
 실행 문맥의 선택적 signal은 전체 작업을 취소합니다. 사용자 transport/resolver도 취소 신호를 받아 자신의 작업을 중단해야 합니다. 취소·시간 초과는 각각 `CANCELLED`, `TIMEOUT`으로 거절합니다.
+
+### 운영 환경에서 HTTPS 강제
+
+실행기를 만들 때 기존 HTTP 목적지 승인 함수에 HTTPS 조건을 추가하세요. 허용할 호출자, 메서드와 목적지는 계속 호스트가 결정합니다. 개발 환경에서는 기존 설정을 그대로 사용하세요.
+
+```ts
+import type { Awaitable } from '@viewstem/core';
+
+export function httpsOnly<T extends { destination: string }>(
+  authorize: (request: T) => Awaitable<boolean>
+) {
+  return (request: T) =>
+    new URL(request.destination).protocol === 'https:' && authorize(request);
+}
+```
+
+기존 목적지 승인 함수가 `authorizeRequest`라면 다음 위치에 `httpsOnly(authorizeRequest)`를 지정하세요.
+
+- `createHttpExecutor`에서는 `authorize`에 지정합니다.
+- `createRuntime`에서는 자동 Query에도 적용되도록 `http.authorize`에 지정합니다.
+- `createServerExecutor`에서는 `http.authorize`에 지정하고 조회 권한을 검사하는 최상위 `authorize`는 유지합니다.
+
+직접 실행기에서 `authorize`를 생략했다면 먼저 호스트의 승인 정책을 정하세요. 프로토콜만 검사하면 기존에 차단되던 Login이나 Secret을 포함한 실행 계획이 허용될 수 있습니다.
+
+실행기는 Login과 데이터 요청을 각각 검사합니다. Login 주소가 HTTP이면 아무 요청도 보내지 않습니다. HTTPS로 Login에 성공한 뒤 데이터 주소가 HTTP이면 Login만 전송됩니다. 차단된 요청은 URL을 변경하지 않고 `EXECUTION_BLOCKED`로 실패합니다. 자동 Query에서는 `report.queryErrors`를 확인하세요.
+
+콜백은 호출자, 메서드와 목적지를 받습니다. 이 세 값이 같으면 한쪽 요청에만 Secret 헤더가 있어도 두 요청을 구분할 수 없습니다. 호스트가 요청 정의를 통제하고 인증정보가 포함되지 않음을 보장할 수 있을 때만 HTTP 예외를 허용하세요. HTTPS에서도 URL 인증정보 제한은 유지하세요.
 
 ### URL 인증정보 제한
 

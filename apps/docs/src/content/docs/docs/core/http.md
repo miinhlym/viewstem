@@ -34,11 +34,38 @@ Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promis
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | Resolve a named secret reference; default rejects with `EXECUTION_BLOCKED`. Keep this on a trusted server. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | Deadline clock; defaults to performance time and system timers. Its method names differ from Runtime's `TimerClock`. |
 
-For each Login and data request, `authorize` receives the same validated uppercase method before secret resolution and again before sending the final URL. The executor evaluates dynamic methods before the first check. The host decides which methods to allow for each URL. The example below permits only GET at the specified URL.
+For each Login and data request, `authorize` receives the same validated uppercase method before secret resolution and again before sending the final URL. The executor evaluates dynamic methods before the first check. The host decides which methods to allow for each URL. The [health check example](#example) permits only GET at the specified URL.
 
 Use a monotonic millisecond clock whose timers advance with `now()`. Exceptions from `now()` and `set()` use the HTTP error boundary. An exception from `clear()` leaves the settled execution result intact.
 
 The execution context's optional signal aborts the whole operation. Custom transports/resolvers receive cancellation signals; they should stop their own work. An abort or deadline rejects with `CANCELLED` or `TIMEOUT`.
+
+### Require HTTPS in production
+
+Wrap your existing HTTP destination policy when creating the executor. The host still decides which callers, methods and destinations to allow. Keep the original settings in development.
+
+```ts
+import type { Awaitable } from '@viewstem/core';
+
+export function httpsOnly<T extends { destination: string }>(
+  authorize: (request: T) => Awaitable<boolean>
+) {
+  return (request: T) =>
+    new URL(request.destination).protocol === 'https:' && authorize(request);
+}
+```
+
+Use `httpsOnly(authorizeRequest)` in place of your existing destination callback `authorizeRequest`:
+
+- For `createHttpExecutor`, set `authorize`.
+- For `createRuntime`, set `http.authorize` to cover automatic Queries too.
+- For `createServerExecutor`, set `http.authorize` and keep the separate top-level `authorize` for lookup permissions.
+
+If you omitted `authorize` on the direct executor, define a host policy first. A protocol check alone could allow Login or Secret plans that were previously blocked.
+
+The executor checks Login and data requests separately. An HTTP Login stops before any send. If Login succeeds over HTTPS and the data URL uses HTTP, only Login is sent. The blocked request fails with `EXECUTION_BLOCKED` without rewriting the URL. For automatic Queries, check `report.queryErrors`.
+
+The callback sees the caller, method and destination. It cannot distinguish two otherwise identical requests when only one carries a Secret header. Allow HTTP exceptions only when the host controls the request definitions and can ensure they carry no credentials. Keep URL credential restrictions in place even on HTTPS.
 
 ### Restrict credentials in URLs
 
