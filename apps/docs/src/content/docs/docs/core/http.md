@@ -47,12 +47,14 @@ Set `allowUrlCredentials: false` to block requests that put Secrets or Login tok
 This example creates a Runtime that allows the forecast service to send `weather-key` in query parameters only on the forecast endpoint. Supply `caller` from the authenticated identity on the host. Keep your destination checks in `authorize` and your Secret access checks in `resolveSecret`.
 
 ```ts
-import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
+import { createRuntime, type HttpRuntimeOptions, type Registry } from '@viewstem/core';
 
-type ForecastHost = Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+type ForecastHost = { registry: Registry } &
+  Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
 
-export function createForecastRuntime({ caller, authorize, resolveSecret }: ForecastHost) {
+export function createForecastRuntime({ registry, caller, authorize, resolveSecret }: ForecastHost) {
   return createRuntime({
+    registry,
     http: {
       caller,
       authorize,
@@ -69,7 +71,7 @@ export function createForecastRuntime({ caller, authorize, resolveSecret }: Fore
 }
 ```
 
-Reuse the Runtime returned by `createForecastRuntime`. Set `queries: { forecast: { query: forecastQuery } }` on your View definition to run this Query automatically when you create the View.
+Pass the Registry that already contains your View’s components as `registry` (for example, `existingRuntime.registry`). Reuse the Runtime returned by `createForecastRuntime`. Set `queries: { forecast: { query: forecastQuery } }` on your View definition to run this Query automatically when you create the View.
 
 ```ts
 import type { QuerySpec } from '@viewstem/core';

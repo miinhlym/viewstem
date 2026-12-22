@@ -47,12 +47,14 @@ Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 
 다음 예제는 인증된 호출자와 기존 호스트 정책을 받아 Runtime을 만듭니다. 날씨 조회 API에만 `weather-key`를 쿼리 파라미터로 보낼 수 있습니다. `caller`는 호스트가 인증 결과에서 설정하고, `authorize`와 `resolveSecret`은 각각 목적지와 Secret 접근 권한을 계속 검사해야 합니다.
 
 ```ts
-import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
+import { createRuntime, type HttpRuntimeOptions, type Registry } from '@viewstem/core';
 
-type ForecastHost = Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+type ForecastHost = { registry: Registry } &
+  Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
 
-export function createForecastRuntime({ caller, authorize, resolveSecret }: ForecastHost) {
+export function createForecastRuntime({ registry, caller, authorize, resolveSecret }: ForecastHost) {
   return createRuntime({
+    registry,
     http: {
       caller,
       authorize,
@@ -69,7 +71,7 @@ export function createForecastRuntime({ caller, authorize, resolveSecret }: Fore
 }
 ```
 
-앞에서 만든 `createForecastRuntime`이 반환한 Runtime을 그대로 사용하세요. 아래 Query를 기존 View의 `queries: { forecast: { query: forecastQuery } }`로 등록하면 View를 만들 때 자동으로 실행됩니다.
+기존 View의 컴포넌트가 등록된 Registry(예: `existingRuntime.registry`)를 `registry`로 전달하세요. `createForecastRuntime`이 반환한 Runtime을 그대로 사용하세요. 아래 Query를 기존 View의 `queries: { forecast: { query: forecastQuery } }`로 등록하면 View를 만들 때 자동으로 실행됩니다.
 
 ```ts
 import type { QuerySpec } from '@viewstem/core';
