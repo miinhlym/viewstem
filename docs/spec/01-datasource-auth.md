@@ -371,6 +371,16 @@ params/form의 스칼라 문자화는 이 전송 경계에 명시된 인코딩�
 
 서버 전달은 `HttpExecutionPlan`으로 고정한다: `version:1`, 호출별 `requestId`, 현재 `datasource` Http spec, 현재 source의 `request` 템플릿, 확정된 Value 입력 snapshot인 `inputs`. 저장 원본 ID 재조회나 View 전체 전송은 요구하지 않는다. inputs의 Set/Map은 기존 E47 콜백 변환을 거치고, 선언된 날짜 값은 [U14의 정규 문자열](10-value-contracts.md#날짜-값과-전송-형식)로 전달한다. 일반 문자열의 날짜 추정이나 timestamp 변환은 하지 않는다. 리소스 내 위치는 [공개 오류의 `location`](07-host-integration.md#공통-오류와-진단)에서 보고한다.
 
+<a id="url-credentials"></a>
+
+**URL 인증정보 정책(D186).** 일반 `createHttpExecutor`와 `createRuntime`의 `http`에 `allowUrlCredentials`를 지정한다. 생략·undefined·true는 기존 동작을 유지한다. false와 함수는 주소의 baseUrl·path에서 Login 인증정보를 읽으면 최초 목적지 승인 전에 EXECUTION_BLOCKED로 거부한다. 주소의 Secret과 Login 중 아직 없는 auth는 기존 REFERENCE_NOT_FOUND를 유지한다. 다른 옵션 값은 생성 시 INVALID_DEFINITION이다. method·헤더·본문·사용하지 않는 fallback·전체 Login 요청의 리터럴 처리와 서버 전용 실행기는 그대로 둔다.
+
+Login과 데이터 요청의 params는 공통 선언부터 각각 평가한다. false는 인증정보 참조를 금지한다. 함수는 최초 목적지 승인 후 실제 참조를 읽을 때만 호출한다. `/auth` 전체와 하위 경로, 배열·중첩 호출·동적 formatString 및 이후 덮어쓸 공통 값도 포함한다. 해당 별칭이 없으면 REFERENCE_NOT_FOUND, 제한된 파라미터가 참조하는 secrets가 일반 객체가 아니거나 대응 값이 문자열이 아니면 정책과 조회 전에 INVALID_DEFINITION이다.
+
+콜백은 호스트가 설정한 caller, params 구성 전 destination, 검증된 method와 함께 Secret이면 source 'secret'과 resolveSecret에 전달할 reference를, Login이면 source 'login'을 받는다. 동일 요청에서 서로 다른 참조 문자열마다 한 번, Login 토큰에 한 번까지 순차 승인한다. 승인만 재사용하며 요청이나 단계 간 공유하지 않는다. 동기·비동기 true만 허용하고 예외·거부는 EXECUTION_BLOCKED로 정제한다. 기존 취소·시간 제한이 우선하며 늦은 승인은 폐기한다. 해당 참조 조회와 전송을 중단하되 앞선 헤더 조회와 Login 전송은 이미 끝났을 수 있다.
+
+허용 범위는 해당 참조를 사용하는 모든 파라미터 이름과 조합이다. 호스트는 실제 호출자와 목적지, 메서드, Login 발급처 및 Secret 권한을 검증한다. 연결을 구분할 수 없다면 예외를 거절한다. 일반 문자열·입력에 포함된 인증정보는 탐지하지 않는다. 콜백에 인증정보 값 전용 필드는 없지만 method는 표현식에서 유래할 수 있고 기존 authorize는 허용된 인증정보가 포함된 최종 URL을 받는다. 콜백 입력이나 URL을 로그에 남기지 않는다.
+
 **Runtime의 HTTP 정책 선택(D182).** `createRuntime({ http })`는 공개 요청과 자동 Query를 포함하는 내장 HTTP 정책을 선택한다. `http`를 명시하면 `undefined`도 누락으로 간주하지 않는다. `http.authorize`가 함수가 아니면 생성 시 `INVALID_DEFINITION`과 위치 `/http/authorize`를 반환하며 Secret 조회와 전송은 없다. 최상위 `authorize`는 Action 호출과 View 변경 전용이다. `http`와 `requestExecutor`의 동시 지정, `http.requestTimeoutMs` 지정도 생성 시 거절한다. 최상위 `requestTimeoutMs`를 공유하고 `http.clock`은 HTTP에만 적용한다.
 
 이 경로는 생성 시 확보한 정책으로 Login과 데이터 요청 각각의 Secret 조회 전과 최종 URL 전송 직전에 검사한다. 동기 또는 비동기 반환값이 `true`일 때만 승인하고 다른 값은 해당 요청을 `EXECUTION_BLOCKED`로 차단한다. 최종 검사 전에 수행한 Secret 조회나 이미 성공한 Login은 되돌리지 않는다. `HttpRuntimeOptions`는 TypeScript에서 `http` 전체를 필수로 지정한다. 실행 시 `http` 자체를 생략하면 기존 기본 동작과 주입 실행기 계약을 유지한다.

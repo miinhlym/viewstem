@@ -44,3 +44,6 @@ createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: 1 } 
 createServerExecutor<Caller>({ ...settings, http, concurrency: { maxQueued: 1 } });
 // @ts-expect-error capacities must be numeric
 createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: '2', maxQueued: 0 } });
+
+// @ts-expect-error published server connections have fixed URL parameters
+createServerExecutor<Caller>({ ...settings, http: { ...http, allowUrlCredentials: true } });

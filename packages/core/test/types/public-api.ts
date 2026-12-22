@@ -304,3 +304,16 @@ createRuntime({ ...serverOptions, requestExecutor: executor });
 createRuntime({ http: { authorize: () => true, requestTimeoutMs: 1000 } });
 // @ts-expect-error Registry creation options are still exclusive with registry.
 createRuntime({ ...serverOptions, resources: [] });
+
+const credentialPolicy: HttpExecutorOptions = {
+  allowUrlCredentials: async ({ source, reference, method }) => {
+    if (source === 'secret') return reference.startsWith('weather-') && method === 'GET';
+    const absent: undefined = reference;
+    return absent !== undefined;
+  },
+};
+createRuntime({ http: { allowUrlCredentials: credentialPolicy.allowUrlCredentials, authorize: () => true } });
+createRuntime({ http: { authorize: () => true, allowUrlCredentials: false } });
+createRuntime({ http: { authorize: () => true, allowUrlCredentials: undefined } });
+// @ts-expect-error URL credential decisions must return booleans
+createRuntime({ http: { authorize: () => true, allowUrlCredentials: () => 'yes' } });

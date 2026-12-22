@@ -142,6 +142,47 @@ function cancellationGroup(signal) {
   return group.pending;
 }
 
+function denyCredential() {
+  throw failure('EXECUTION_BLOCKED');
+}
+
+// One scope per HTTP send. Cache permission, never the credential value.
+function restrictedParams(scope, secrets, policy, destination, check, resolve) {
+  let approvedSecrets;
+  let approvedLogin = false;
+
+  async function approve(identity) {
+    if (policy === false) denyCredential();
+    check();
+    let allowed;
+    try { allowed = await policy({ ...destination, ...identity }); }
+    catch { allowed = false; }
+    check();
+    if (allowed !== true) denyCredential();
+  }
+
+  return {
+    values: scope.values,
+    async authorizeAuth() {
+      if (!approvedLogin) {
+        await approve({ source: 'login' });
+        approvedLogin = true;
+      }
+    },
+    async readSecret(alias) {
+      if (secrets === undefined || !own(recordObject(secrets), alias)) throw failure('REFERENCE_NOT_FOUND');
+      const reference = secrets[alias];
+      if (typeof reference !== 'string') invalid();
+      if (!approvedSecrets?.has(reference)) {
+        await approve({ source: 'secret', reference });
+        (approvedSecrets ??= new Set()).add(reference);
+      }
+      check();
+      return resolve(reference);
+    },
+  };
+}
+
 export function createHttpExecutor(options = {}) {
   return createExecution(options);
 }
@@ -150,11 +191,13 @@ export function createHttpExecutor(options = {}) {
 // clock, terminal state and response cleanup from entry through selection.
 export function createExecution({
   transport = fetch, clock = systemClock, requestTimeoutMs = 30000, maxResponseBodyBytes,
-  caller: fixedCaller, authorize, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
+  caller: fixedCaller, authorize, allowUrlCredentials = true, resolveSecret = async () => { throw failure('EXECUTION_BLOCKED'); },
 } = {}, admit, ticket) {
   if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs <= 0) invalid();
   if (maxResponseBodyBytes !== undefined && (!Number.isSafeInteger(maxResponseBodyBytes) || maxResponseBodyBytes <= 0)) invalid();
   if (authorize !== undefined && typeof authorize !== 'function') invalid();
+  if (typeof allowUrlCredentials !== 'boolean' && typeof allowUrlCredentials !== 'function') invalid();
+  const restrictUrl = allowUrlCredentials !== true;
   const authorizeRequest = authorize ?? (() => true);
   return async function executeRequest(input, context = {}) {
     let signal, pending, plan;
@@ -297,12 +340,13 @@ export function createExecution({
 
     async function send(template, defaults, context, { login = false, approvedParams } = {}) {
       check();
-      const addressScope = { values: context };
+      const methodScope = { values: context };
+      const addressScope = restrictUrl ? { values: context, authorizeAuth: denyCredential } : methodScope;
       const literal = login && expressionKind(template) !== null;
       const request = recordObject(literal ? await evaluate(template, addressScope) : template);
       if (literal) headerNames(request.headers, true);
       const field = value => literal ? value : evaluate(value, addressScope);
-      const method = await field(request.method);
+      const method = literal ? request.method : await evaluate(request.method, methodScope);
       if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(method)) invalid();
       // Select before evaluation: an unused fallback never reads a value or secret.
       const baseUrl = request.baseUrl === undefined
@@ -315,19 +359,23 @@ export function createExecution({
       check();
       // Only a request with an authorized destination receives this capability.
       // Recursive expressions retain the same scope; token extraction gets none.
+      const resolve = reference => resolveSecret(reference, { caller, destination, signal: controller.signal });
       const scope = {
         values: context,
         readSecret: alias => {
           if (!own(plan.datasource.secrets ?? {}, alias)) throw failure('REFERENCE_NOT_FOUND');
-          return resolveSecret(plan.datasource.secrets[alias], { caller, destination, signal: controller.signal });
+          return resolve(plan.datasource.secrets[alias]);
         },
       };
       const headers = prepareHeaders(await evaluateHeaders(defaults.headers, scope), await evaluateHeaders(request.headers, scope, literal));
+      const paramScope = restrictUrl
+        ? restrictedParams(scope, plan.datasource.secrets, allowUrlCredentials, { caller, destination, method }, check, resolve)
+        : scope;
       // Validate each evaluated declaration before merging can erase its type.
-      const commonParams = defaults.params === undefined ? undefined : recordObject(await evaluate(defaults.params, scope));
+      const commonParams = defaults.params === undefined ? undefined : recordObject(await evaluate(defaults.params, paramScope));
       // Server parameters are approved values, never expression templates.
       const requestParams = approvedParams ?? (request.params === undefined ? undefined
-        : recordObject(literal ? request.params : await evaluate(request.params, scope)));
+        : recordObject(literal ? request.params : await evaluate(request.params, paramScope)));
       const query = Object.assign(Object.create(null), commonParams, requestParams);
       url.search = params(query).toString();
       const evaluated = { method };

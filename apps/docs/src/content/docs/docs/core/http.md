@@ -30,6 +30,7 @@ Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promis
 | `maxResponseBodyBytes` | Positive safe integer, unlimited by default | Caps each Login and data response body separately, in bytes. |
 | `caller` | `unknown`, undefined | Trusted host identity/context passed to authorization and secret resolution. |
 | `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, public requests allowed if absent | Checks the destination before secret use and again after query parameter evaluation. Secret/Login plans require this callback. |
+| `allowUrlCredentials` | Boolean or callback, default `true` | Restrict Secret and Login token references in URLs. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | Resolve a named secret reference; default rejects with `EXECUTION_BLOCKED`. Keep this on a trusted server. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | Deadline clock; defaults to performance time and system timers. Its method names differ from Runtime's `TimerClock`. |
 
@@ -38,6 +39,30 @@ For each Login and data request, `authorize` receives the same validated upperca
 Use a monotonic millisecond clock whose timers advance with `now()`. Exceptions from `now()` and `set()` use the HTTP error boundary. An exception from `clear()` leaves the settled execution result intact.
 
 The execution context's optional signal aborts the whole operation. Custom transports/resolvers receive cancellation signals; they should stop their own work. An abort or deadline rejects with `CANCELLED` or `TIMEOUT`.
+
+### Restrict credentials in URLs
+
+Set `allowUrlCredentials: false` to block requests that put Secrets or Login tokens in URLs. Header authentication such as `headers: { 'X-API-Key': { '@path': '/secrets/key' } }` still works. Omit the option or set it to `true` to keep existing behavior.
+
+For an exception, set `allowUrlCredentials: policy` with this function. Set `caller` from the authenticated service on the host and keep your existing `authorize` and `resolveSecret` checks.
+
+```ts
+import type { HttpExecutorOptions } from '@viewstem/core/http';
+
+const policy: HttpExecutorOptions['allowUrlCredentials'] = ({
+  caller, destination, method, source, reference
+}) => {
+  const url = new URL(destination);
+  return caller === 'forecast-service' &&
+    url.origin === 'https://weather.example.com' &&
+    url.pathname === '/v1/forecast' && method === 'GET' &&
+    source === 'secret' && reference === 'weather-key';
+};
+```
+
+With `secrets: { key: 'weather-key' }`, the `reference` is the lookup key `weather-key`. Login tokens have `source: 'login'` and no reference. The policy receives the destination before query parameters. Each Login or data request checks each distinct reference once and the Login token at most once. The callback may be async. Throws, rejections and results other than `true` produce `EXECUTION_BLOCKED`.
+
+Exceptions apply only to query parameters and cover every parameter name using that credential. Shared parameters are checked even if later overridden. Both restricted modes block tokens in the base URL and path. Ordinary inputs are not scanned for secrets. Verify Login issuers and avoid granting access based solely on client-supplied names. Avoid logging the final URL seen by `authorize`, which can contain approved credentials.
 
 ### Limit response size
 

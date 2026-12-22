@@ -215,9 +215,9 @@ function runtimeHttp(http, requestTimeoutMs) {
   if ('requestTimeoutMs' in http) {
     fail('INVALID_DEFINITION', { location: '/http/requestTimeoutMs', message: 'Set requestTimeoutMs on the Runtime' });
   }
-  const { caller, resolveSecret, transport, clock, maxResponseBodyBytes } = http;
+  const { caller, resolveSecret, transport, clock, maxResponseBodyBytes, allowUrlCredentials } = http;
   return createHttpExecutor({
-    caller, resolveSecret, transport, clock, maxResponseBodyBytes, requestTimeoutMs,
+    caller, resolveSecret, transport, clock, maxResponseBodyBytes, allowUrlCredentials, requestTimeoutMs,
     authorize: async context => (await authorize(context)) === true,
   });
 }

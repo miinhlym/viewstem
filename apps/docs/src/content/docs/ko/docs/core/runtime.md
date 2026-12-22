@@ -38,6 +38,8 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 
 최상위 `authorize`는 Action 호출과 View 변경을 검사합니다. 자동 Query까지 검사하려면 `http.authorize`를 지정하세요.
 
+자동 Query에도 `http.allowUrlCredentials`가 적용됩니다. [URL 인증정보 제한](../http/)에서 헤더 인증과 예외 설정을 확인하세요.
+
 ```ts
 import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 

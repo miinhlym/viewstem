@@ -334,3 +334,51 @@ test('public browser queries use the server catalog and never share caller resul
     assert.equal(key, 'server-key');
   }
 });
+
+const credentialQuery = () => query({ secrets: { key: 'weather' }, params: { id: { '@path': '/secrets/key' } } });
+
+test('Runtime snapshots inherited and nonenumerable URL policies for Actions and automatic Queries', async t => {
+  for (const inherited of [false, true]) for (const allow of [false, true]) {
+    let reads = 0, sends = 0;
+    const policy = Object.defineProperty({}, 'allowUrlCredentials', { get() {
+      reads++;
+      return allow ? c => c.caller === 'user' && c.reference === 'weather' : false;
+    } });
+    const http = Object.assign(inherited ? Object.create(policy) : policy, {
+      caller: 'user', authorize: () => true, resolveSecret: () => 'sample',
+      transport() { sends++; return Response.json({}); },
+    });
+    const runtime = createTestRuntime({ componentContracts: [{ kind: 'Component', id: 'Leaf', spec: {} }], http });
+    t.after(() => runtime.dispose());
+    const view = await runtime.createView({ queries: { result: { query: credentialQuery() } }, render: { id: 'leaf', componentRef: 'Leaf' } });
+    const report = await view.whenSettled(view.initial);
+    assert.deepEqual(report.queryErrors.map(item => item.error.code), allow ? [] : ['EXECUTION_BLOCKED']);
+    if (allow) await invoke(runtime, credentialQuery());
+    else await assert.rejects(invoke(runtime, credentialQuery()), { code: 'EXECUTION_BLOCKED' });
+    assert.deepEqual([reads, sends], [1, allow ? 2 : 0]);
+  }
+});
+
+test('cancelling pending URL approval releases the Runtime slot for an independent Query', { timeout: 3000 }, async t => {
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  let sends = 0, resolutions = 0;
+  const runtime = createTestRuntime({ maxConcurrentQueryRequests: 1, http: {
+    authorize: () => true,
+    allowUrlCredentials() { started.resolve(); return gate.promise; },
+    resolveSecret() { resolutions++; return 'sample'; },
+    transport() { sends++; return Response.json({}); },
+  } });
+  t.after(() => runtime.dispose());
+  const controller = new AbortController();
+  const active = invoke(runtime, credentialQuery(), controller.signal);
+  await started.promise;
+  const control = invoke(runtime);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sends, 0);
+  controller.abort();
+  await assert.rejects(active, { code: 'CANCELLED' });
+  await control;
+  gate.resolve(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([resolutions, sends], [0, 1]);
+});

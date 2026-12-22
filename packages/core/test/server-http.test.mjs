@@ -40,6 +40,7 @@ test('server publication rejects incomplete policies, ambiguous connections and 
   };
   for (const key of ['registry', 'datasources', 'authorize', 'http', 'requestTimeoutMs']) invalid(o => delete o[key]);
   for (const key of ['authorize', 'maxResponseBodyBytes']) invalid(o => delete o.http[key]);
+  invalid(o => { o.http.allowUrlCredentials = true; });
   for (const key of ['caller', 'requestTimeoutMs']) invalid(o => { o.http[key] = 1; });
   for (const value of [0, Infinity, 1.5]) {
     invalid(o => { o.requestTimeoutMs = value; });

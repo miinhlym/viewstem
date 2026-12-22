@@ -1,7 +1,14 @@
 import type { Awaitable, HttpExecutionPlan, HttpResponse, JsonValue, Registry } from './index.js';
 export type { HttpExecutionPlan, HttpResponse, RequestExecutor } from './index.js';
 
+type UrlCredentialContext = Parameters<NonNullable<HttpExecutorOptions['authorize']>>[0] & (
+  | { readonly source: 'secret'; readonly reference: string }
+  | { readonly source: 'login'; readonly reference?: never }
+);
+
 export interface HttpExecutorOptions {
+  /** Omit or pass true for legacy behavior. A callback can grant exceptions only in query parameters. */
+  readonly allowUrlCredentials?: boolean | ((context: UrlCredentialContext) => Awaitable<boolean>) | undefined;
   /** Positive safe integer per Login or data response, measured on the Fetch body stream. Omit for no limit. */
   readonly maxResponseBodyBytes?: number;
   readonly transport?: typeof fetch; readonly requestTimeoutMs?: number; readonly caller?: unknown;

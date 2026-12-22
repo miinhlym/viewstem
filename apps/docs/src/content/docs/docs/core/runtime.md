@@ -37,6 +37,8 @@ Resolved declarations are validated and published together. `updateDefinition()`
 
 Top-level `authorize` checks Action calls and View changes. Use `http.authorize` to cover automatic Queries too.
 
+Automatic Queries also use `http.allowUrlCredentials`. See the [HTTP executor](../http/) for header authentication and URL exceptions.
+
 ```ts
 import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 

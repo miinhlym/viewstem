@@ -19,6 +19,11 @@ export function createValueEvaluator(check, functions = []) {
         return value;
       }
       if (!own(scope.values, keys[0])) fail('REFERENCE_NOT_FOUND');
+      // A whole /auth read can itself supply a parameter record.
+      if (keys[0] === 'auth' && own(scope, 'authorizeAuth')) {
+        await scope.authorizeAuth();
+        check();
+      }
       let result = scope.values[keys[0]];
       for (let i = 1; i < keys.length; i++) {
         const key = keys[i];
