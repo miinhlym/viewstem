@@ -44,20 +44,29 @@ Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 
 
 호스트에서 `allowUrlCredentials: false`를 설정하면 URL에 Secret이나 Login 토큰을 넣는 요청을 차단합니다. 예를 들어 `headers: { 'X-API-Key': { '@path': '/secrets/key' } }`는 계속 사용할 수 있습니다. 생략하거나 `true`로 두면 기존 동작을 유지합니다.
 
-일부 API만 예외로 허용하려면 다음 함수를 `allowUrlCredentials: policy`로 지정하세요. 호스트가 인증한 서비스의 `caller`를 설정하고 기존 `authorize`와 `resolveSecret` 검사를 유지해야 합니다.
+다음 예제는 인증된 호출자와 기존 호스트 정책을 받아 Runtime을 만듭니다. 날씨 조회 API에만 `weather-key`를 쿼리 파라미터로 보낼 수 있습니다. `caller`는 호스트가 인증 결과에서 설정하고, `authorize`와 `resolveSecret`은 각각 목적지와 Secret 접근 권한을 계속 검사해야 합니다.
 
 ```ts
-import type { HttpExecutorOptions } from '@viewstem/core/http';
+import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 
-const policy: HttpExecutorOptions['allowUrlCredentials'] = ({
-  caller, destination, method, source, reference
-}) => {
-  const url = new URL(destination);
-  return caller === 'forecast-service' &&
-    url.origin === 'https://weather.example.com' &&
-    url.pathname === '/v1/forecast' && method === 'GET' &&
-    source === 'secret' && reference === 'weather-key';
-};
+type ForecastHost = Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+
+export function createForecastRuntime({ caller, authorize, resolveSecret }: ForecastHost) {
+  return createRuntime({
+    http: {
+      caller,
+      authorize,
+      resolveSecret,
+      allowUrlCredentials({ caller, destination, method, source, reference }) {
+        const url = new URL(destination);
+        return caller === 'forecast-service' &&
+          url.origin === 'https://weather.example.com' &&
+          url.pathname === '/v1/forecast' && method === 'GET' &&
+          source === 'secret' && reference === 'weather-key';
+      }
+    }
+  });
+}
 ```
 
 `secrets: { key: 'weather-key' }`에서 `reference`는 실제 값을 조회할 때 쓰는 `weather-key`입니다. Login 토큰은 `source: 'login'`이며 참조 식별자가 없습니다. 정책은 쿼리 파라미터를 붙이기 전의 주소를 받습니다. Login과 데이터 요청마다 참조별로 한 번씩, Login 토큰은 한 번까지 검사합니다. 비동기 함수도 사용할 수 있습니다. 명시적인 `true` 이외의 결과와 예외는 `EXECUTION_BLOCKED`로 처리합니다.
@@ -123,6 +132,8 @@ console.log(response.body); // { ok: true }
 전송을 mock으로 대체하므로 실제 네트워크 요청은 보내지 않습니다. Query에 연결하는 전체 흐름은 [HTTP와 코드 Action 연결하기](../guides/http-and-actions/)에 있습니다.
 
 ## createServerExecutor(options)
+
+서버 전용 실행기는 등록할 때 URL 파라미터를 제한합니다. `createServerExecutor`의 `http`에 `allowUrlCredentials`를 지정하면 `false`여도 생성 시 `INVALID_DEFINITION`이 발생합니다. 일반 HTTP 실행기와 설정을 공유할 때는 이 옵션을 제외하세요.
 
 서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
 

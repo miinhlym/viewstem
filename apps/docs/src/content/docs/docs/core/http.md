@@ -44,20 +44,29 @@ The execution context's optional signal aborts the whole operation. Custom trans
 
 Set `allowUrlCredentials: false` to block requests that put Secrets or Login tokens in URLs. Header authentication such as `headers: { 'X-API-Key': { '@path': '/secrets/key' } }` still works. Omit the option or set it to `true` to keep existing behavior.
 
-For an exception, set `allowUrlCredentials: policy` with this function. Set `caller` from the authenticated service on the host and keep your existing `authorize` and `resolveSecret` checks.
+This example creates a Runtime that allows the forecast service to send `weather-key` in query parameters only on the forecast endpoint. Supply `caller` from the authenticated identity on the host. Keep your destination checks in `authorize` and your Secret access checks in `resolveSecret`.
 
 ```ts
-import type { HttpExecutorOptions } from '@viewstem/core/http';
+import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 
-const policy: HttpExecutorOptions['allowUrlCredentials'] = ({
-  caller, destination, method, source, reference
-}) => {
-  const url = new URL(destination);
-  return caller === 'forecast-service' &&
-    url.origin === 'https://weather.example.com' &&
-    url.pathname === '/v1/forecast' && method === 'GET' &&
-    source === 'secret' && reference === 'weather-key';
-};
+type ForecastHost = Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+
+export function createForecastRuntime({ caller, authorize, resolveSecret }: ForecastHost) {
+  return createRuntime({
+    http: {
+      caller,
+      authorize,
+      resolveSecret,
+      allowUrlCredentials({ caller, destination, method, source, reference }) {
+        const url = new URL(destination);
+        return caller === 'forecast-service' &&
+          url.origin === 'https://weather.example.com' &&
+          url.pathname === '/v1/forecast' && method === 'GET' &&
+          source === 'secret' && reference === 'weather-key';
+      }
+    }
+  });
+}
 ```
 
 With `secrets: { key: 'weather-key' }`, the `reference` is the lookup key `weather-key`. Login tokens have `source: 'login'` and no reference. The policy receives the destination before query parameters. Each Login or data request checks each distinct reference once and the Login token at most once. The callback may be async. Throws, rejections and results other than `true` produce `EXECUTION_BLOCKED`.
@@ -123,6 +132,8 @@ console.log(response.body); // { ok: true }
 This example mocks transport and does not make a network request. Follow [Connect HTTP and code Actions](../guides/http-and-actions/) to connect it to a Query.
 
 ## createServerExecutor(options)
+
+The server executor restricts URL parameters at registration. Passing `http.allowUrlCredentials` to `createServerExecutor` causes `INVALID_DEFINITION` at creation, even when set to `false`. Omit this option when sharing settings with the server executor.
 
 Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
 
