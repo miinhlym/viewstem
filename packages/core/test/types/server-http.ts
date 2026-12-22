@@ -47,3 +47,7 @@ createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: '2',
 
 // @ts-expect-error published server connections have fixed URL parameters
 createServerExecutor<Caller>({ ...settings, http: { ...http, allowUrlCredentials: true } });
+
+const sharedHttp = { ...http, allowUrlCredentials: false };
+// @ts-expect-error shared HTTP settings must also exclude URL credential policies
+createServerExecutor<Caller>({ ...settings, http: sharedHttp });

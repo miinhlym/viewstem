@@ -45,6 +45,7 @@ type ServerRoute<Caller> = {
 type ServerHttpOptions<Caller> = Pick<HttpExecutorOptions, 'transport' | 'clock'> & {
   readonly caller?: never;
   readonly requestTimeoutMs?: never;
+  readonly allowUrlCredentials?: never;
   /** Enforced separately on Login, data and the serialized public result. */
   readonly maxResponseBodyBytes: number;
   readonly authorize: (context: {
