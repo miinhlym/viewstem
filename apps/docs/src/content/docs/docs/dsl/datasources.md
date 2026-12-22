@@ -112,7 +112,9 @@ The resource JSON Schema checks literal header names and values. Core also check
 | Login headers, params, and body | Query `/ports` and authorized `/secrets/<alias>`. |
 | `auth.token` | Only the Login `/response` with `status`, `headers`, and `body`. |
 
-The table shows the default behavior. When the host sets `allowUrlCredentials: false` on the [HTTP executor](/docs/core/http/), reading a Secret or Login token in `params` causes `EXECUTION_BLOCKED`. This applies to Login and data requests. A callback allows only approved references in parameters. Both restricted modes block Login tokens in `baseUrl` and `path`. Rules for methods, headers and bodies stay the same.
+The table shows the default behavior. During Login, the token does not exist yet. Reading `/auth/token` in the Login request’s `params` fails with `REFERENCE_NOT_FOUND` without calling the URL policy for that reference. Use the token in the data request after Login succeeds.
+
+Setting `allowUrlCredentials: false` on the [HTTP executor](/docs/core/http/) blocks Secret references in both Login and data request `params`. It also blocks Login token references in data request `params`. A callback allows only approved references in parameters. Both restricted modes block Login tokens in `baseUrl` and `path`. Policy denials produce `EXECUTION_BLOCKED`. Rules for methods, headers and bodies stay the same.
 
 Login inherits only the fallback `baseUrl`. It accepts a request object with expressions or a path to a complete request object. A request returned by a path is used as data without re-evaluating its fields. The built-in executor evaluates HTTP expressions with `concat` and `formatString`. Registry-registered value functions apply to the surrounding View or Query, while HTTP evaluation runs inside its own executor. Token extraction must produce a nonempty string without whitespace or control characters in the ASCII range. Each execution performs its own Login, and a failed Login stops the data request.
 

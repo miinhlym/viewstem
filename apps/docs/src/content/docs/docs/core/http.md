@@ -69,6 +69,37 @@ export function createForecastRuntime({ caller, authorize, resolveSecret }: Fore
 }
 ```
 
+Reuse the Runtime returned by `createForecastRuntime`. Set `queries: { forecast: { query: forecastQuery } }` on your View definition to run this Query automatically when you create the View.
+
+```ts
+import type { QuerySpec } from '@viewstem/core';
+
+const forecastQuery = {
+  sources: {
+    weather: {
+      datasource: {
+        kind: 'Http',
+        baseUrl: 'https://weather.example.com',
+        secrets: { key: 'weather-key' }
+      },
+      request: {
+        method: 'GET',
+        path: '/v1/forecast',
+        params: { apiKey: { '@path': '/secrets/key' } }
+      }
+    }
+  },
+  transform: { input: { '@path': '/sources/weather' } }
+} satisfies QuerySpec;
+```
+
+Assume the caller is `forecast-service`, the host authorizes both paths, and key lookup and the API response succeed. Change only `path` and compare the results using `const report = await view.whenSettled(view.initial)`.
+
+| Path | Secret lookups | HTTP sends | `report.queryErrors` |
+| --- | --- | --- | --- |
+| `/v1/forecast` | 1 | 1 | Empty array |
+| `/v1/history` | 0 | 0 | First entry has `error.code` equal to `EXECUTION_BLOCKED` |
+
 With `secrets: { key: 'weather-key' }`, the `reference` is the lookup key `weather-key`. Login tokens have `source: 'login'` and no reference. The policy receives the destination before query parameters. Each Login or data request checks each distinct reference once and the Login token at most once. The callback may be async. Throws, rejections and results other than `true` produce `EXECUTION_BLOCKED`.
 
 Exceptions apply only to query parameters and cover every parameter name using that credential. Shared parameters are checked even if later overridden. Both restricted modes block tokens in the base URL and path. Ordinary inputs are not scanned for secrets. Verify Login issuers and avoid granting access based solely on client-supplied names. Avoid logging the final URL seen by `authorize`, which can contain approved credentials.

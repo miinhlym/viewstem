@@ -69,6 +69,37 @@ export function createForecastRuntime({ caller, authorize, resolveSecret }: Fore
 }
 ```
 
+앞에서 만든 `createForecastRuntime`이 반환한 Runtime을 그대로 사용하세요. 아래 Query를 기존 View의 `queries: { forecast: { query: forecastQuery } }`로 등록하면 View를 만들 때 자동으로 실행됩니다.
+
+```ts
+import type { QuerySpec } from '@viewstem/core';
+
+const forecastQuery = {
+  sources: {
+    weather: {
+      datasource: {
+        kind: 'Http',
+        baseUrl: 'https://weather.example.com',
+        secrets: { key: 'weather-key' }
+      },
+      request: {
+        method: 'GET',
+        path: '/v1/forecast',
+        params: { apiKey: { '@path': '/secrets/key' } }
+      }
+    }
+  },
+  transform: { input: { '@path': '/sources/weather' } }
+} satisfies QuerySpec;
+```
+
+호출자가 `forecast-service`이고 호스트가 두 경로를 모두 승인하며 키 조회와 API 응답이 성공한다고 가정합니다. `path`만 바꿔 비교하세요. `const report = await view.whenSettled(view.initial)`로 결과를 확인할 수 있습니다.
+
+| 경로 | Secret 조회 | HTTP 전송 | `report.queryErrors` |
+| --- | --- | --- | --- |
+| `/v1/forecast` | 1회 | 1회 | 빈 배열 |
+| `/v1/history` | 0회 | 0회 | 첫 항목의 `error.code`가 `EXECUTION_BLOCKED` |
+
 `secrets: { key: 'weather-key' }`에서 `reference`는 실제 값을 조회할 때 쓰는 `weather-key`입니다. Login 토큰은 `source: 'login'`이며 참조 식별자가 없습니다. 정책은 쿼리 파라미터를 붙이기 전의 주소를 받습니다. Login과 데이터 요청마다 참조별로 한 번씩, Login 토큰은 한 번까지 검사합니다. 비동기 함수도 사용할 수 있습니다. 명시적인 `true` 이외의 결과와 예외는 `EXECUTION_BLOCKED`로 처리합니다.
 
 예외는 쿼리 파라미터에만 적용되며 이름과 관계없이 해당 인증정보를 허용합니다. 공통 값이 나중에 덮어써져도 검사합니다. 제한 모드에서는 경로와 기본 주소에 토큰을 쓸 수 없습니다. 일반 입력 속 비밀값은 탐지하지 않습니다. 클라이언트가 보낸 이름만 신뢰하지 말고 Login 발급처도 확인하세요. 기존 `authorize`는 허용된 값이 포함된 최종 URL을 받으므로 기록에 주의하세요.
