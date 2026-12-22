@@ -30,6 +30,7 @@ Returns `(plan: HttpExecutionPlan, context?: { signal?: AbortSignal }) => Promis
 | `maxResponseBodyBytes` | Positive safe integer, unlimited by default | Caps each Login and data response body separately, in bytes. |
 | `caller` | `unknown`, undefined | Trusted host identity/context passed to authorization and secret resolution. |
 | `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, public requests allowed if absent | Checks the destination before secret use and again after query parameter evaluation. Secret/Login plans require this callback. |
+| `allowUrlCredentials` | Boolean or callback, default `true` | Restrict Secret and Login token references in URLs. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | Resolve a named secret reference; default rejects with `EXECUTION_BLOCKED`. Keep this on a trusted server. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | Deadline clock; defaults to performance time and system timers. Its method names differ from Runtime's `TimerClock`. |
 
@@ -38,6 +39,72 @@ For each Login and data request, `authorize` receives the same validated upperca
 Use a monotonic millisecond clock whose timers advance with `now()`. Exceptions from `now()` and `set()` use the HTTP error boundary. An exception from `clear()` leaves the settled execution result intact.
 
 The execution context's optional signal aborts the whole operation. Custom transports/resolvers receive cancellation signals; they should stop their own work. An abort or deadline rejects with `CANCELLED` or `TIMEOUT`.
+
+### Restrict credentials in URLs
+
+Set `allowUrlCredentials: false` to block requests that put Secrets or Login tokens in URLs. Header authentication such as `headers: { 'X-API-Key': { '@path': '/secrets/key' } }` still works. Omit the option or set it to `true` to keep existing behavior.
+
+This example creates a Runtime that allows the forecast service to send `weather-key` in query parameters only on the forecast endpoint. Supply `caller` from the authenticated identity on the host. Keep your destination checks in `authorize` and your Secret access checks in `resolveSecret`.
+
+```ts
+import { createRuntime, type HttpRuntimeOptions, type Registry } from '@viewstem/core';
+
+type ForecastHost = { registry: Registry } &
+  Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+
+export function createForecastRuntime({ registry, caller, authorize, resolveSecret }: ForecastHost) {
+  return createRuntime({
+    registry,
+    http: {
+      caller,
+      authorize,
+      resolveSecret,
+      allowUrlCredentials({ caller, destination, method, source, reference }) {
+        const url = new URL(destination);
+        return caller === 'forecast-service' &&
+          url.origin === 'https://weather.example.com' &&
+          url.pathname === '/v1/forecast' && method === 'GET' &&
+          source === 'secret' && reference === 'weather-key';
+      }
+    }
+  });
+}
+```
+
+Pass the Registry that already contains your View’s components as `registry` (for example, `existingRuntime.registry`). Reuse the Runtime returned by `createForecastRuntime`. Set `queries: { forecast: { query: forecastQuery } }` on your View definition to run this Query automatically when you create the View.
+
+```ts
+import type { QuerySpec } from '@viewstem/core';
+
+const forecastQuery = {
+  sources: {
+    weather: {
+      datasource: {
+        kind: 'Http',
+        baseUrl: 'https://weather.example.com',
+        secrets: { key: 'weather-key' }
+      },
+      request: {
+        method: 'GET',
+        path: '/v1/forecast',
+        params: { apiKey: { '@path': '/secrets/key' } }
+      }
+    }
+  },
+  transform: { input: { '@path': '/sources/weather' } }
+} satisfies QuerySpec;
+```
+
+Assume the caller is `forecast-service`, the host authorizes both paths, and key lookup and the API response succeed. Change only `path` and compare the results using `const report = await view.whenSettled(view.initial)`.
+
+| Path | Secret lookups | HTTP sends | `report.queryErrors` |
+| --- | --- | --- | --- |
+| `/v1/forecast` | 1 | 1 | Empty array |
+| `/v1/history` | 0 | 0 | First entry has `error.code` equal to `EXECUTION_BLOCKED` |
+
+With `secrets: { key: 'weather-key' }`, the `reference` is the lookup key `weather-key`. Login tokens have `source: 'login'` and no reference. The policy receives the destination before query parameters. Each Login or data request checks each distinct reference once and the Login token at most once. The callback may be async. Throws, rejections and results other than `true` produce `EXECUTION_BLOCKED`.
+
+Exceptions apply only to query parameters and cover every parameter name using that credential. Shared parameters are checked even if later overridden. Both restricted modes block tokens in the base URL and path. Ordinary inputs are not scanned for secrets. Verify Login issuers and avoid granting access based solely on client-supplied names. Avoid logging the final URL seen by `authorize`, which can contain approved credentials.
 
 ### Limit response size
 
@@ -98,6 +165,8 @@ console.log(response.body); // { ok: true }
 This example mocks transport and does not make a network request. Follow [Connect HTTP and code Actions](../guides/http-and-actions/) to connect it to a Query.
 
 ## createServerExecutor(options)
+
+The server executor restricts URL parameters at registration. `createServerExecutor` does not support `http.allowUrlCredentials`. Omit it from shared settings even when its value is `false`. Do not rely on a creation error to detect this option.
 
 Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
 

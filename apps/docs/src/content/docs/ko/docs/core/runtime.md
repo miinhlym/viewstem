@@ -38,6 +38,8 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 
 최상위 `authorize`는 Action 호출과 View 변경을 검사합니다. 자동 Query까지 검사하려면 `http.authorize`를 지정하세요.
 
+자동 Query에도 `http.allowUrlCredentials`가 적용됩니다. [URL 인증정보 제한](../http/)에서 헤더 인증과 예외 설정을 확인하세요.
+
 ```ts
 import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 
@@ -55,7 +57,7 @@ const runtime = createRuntime(options);
 
 Login과 데이터 요청은 각각 Secret 조회 전과 최종 URL 전송 직전에 검사를 받습니다. 동기 또는 비동기 결과가 `true`여야 하며 다른 반환값은 해당 전송을 `EXECUTION_BLOCKED`로 차단합니다. 최종 검사 시에는 Secret을 이미 조회했을 수 있고 데이터 요청 거부 시 Login이 완료됐을 수 있습니다.
 
-`http`에는 [HTTP 실행기](../http/)의 `caller`, `resolveSecret`, `transport`, `clock`, `maxResponseBodyBytes`도 지정할 수 있습니다. `http.clock`은 HTTP 전용입니다. `requestTimeoutMs`는 최상위에만 설정하고 `http`와 `requestExecutor`는 함께 지정하지 마세요. 사용자 정의 실행기의 권한 검사는 호스트가 책임집니다.
+`http`에는 [HTTP 실행기](../http/)의 `caller`, `resolveSecret`, `allowUrlCredentials`, `transport`, `clock`, `maxResponseBodyBytes`도 지정할 수 있습니다. `http.clock`은 HTTP 전용입니다. `requestTimeoutMs`는 최상위에만 설정하고 `http`와 `requestExecutor`는 함께 지정하지 마세요. 사용자 정의 실행기의 권한 검사는 호스트가 책임집니다.
 
 서버가 관리하는 Datasource를 조회하려면 브라우저에서 호스트의 공개 URL을 호출하세요. [`createServerExecutor`](../http/#createserverexecutoroptions)는 서버의 요청 처리 함수에서 사용하며 Runtime의 `requestExecutor`에 전달할 수 없습니다.
 

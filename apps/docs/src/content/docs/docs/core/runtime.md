@@ -37,6 +37,8 @@ Resolved declarations are validated and published together. `updateDefinition()`
 
 Top-level `authorize` checks Action calls and View changes. Use `http.authorize` to cover automatic Queries too.
 
+Automatic Queries also use `http.allowUrlCredentials`. See the [HTTP executor](../http/) for header authentication and URL exceptions.
+
 ```ts
 import { createRuntime, type HttpRuntimeOptions } from '@viewstem/core';
 
@@ -54,7 +56,7 @@ Use `HttpRuntimeOptions` to catch a missing `http` block in TypeScript. Omitting
 
 Each Login and data request needs approval before secret resolution and again for the final URL. Only a synchronous or awaited `true` permits the request. Other return values block that dispatch with `EXECUTION_BLOCKED`. Secrets may already have been resolved at the final check, and Login may have completed before a data request is denied.
 
-The `http` block also accepts [HTTP executor](../http/) options `caller`, `resolveSecret`, `transport`, `clock` and `maxResponseBodyBytes`. The nested clock schedules HTTP only. Set `requestTimeoutMs` at the top level only. Choose either `http` or `requestExecutor`. Hosts must enforce their own policy in custom executors.
+The `http` block also accepts [HTTP executor](../http/) options `caller`, `resolveSecret`, `allowUrlCredentials`, `transport`, `clock` and `maxResponseBodyBytes`. The nested clock schedules HTTP only. Set `requestTimeoutMs` at the top level only. Choose either `http` or `requestExecutor`. Hosts must enforce their own policy in custom executors.
 
 To query a server-owned Datasource, point the browser at the host's public URL. Use [`createServerExecutor`](../http/#createserverexecutoroptions) in the server request handler. Its signature is incompatible with the Runtime's `requestExecutor`.
 

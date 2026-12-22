@@ -30,6 +30,7 @@ import type { HttpExecutorOptions, HttpExecutionPlan, HttpResponse, RequestExecu
 | `maxResponseBodyBytes` | 양의 안전 정수, 기본 제한 없음 | Login과 데이터 응답의 본문 크기를 각각 바이트 단위로 제한합니다. |
 | `caller` | `unknown`, undefined | 권한과 비밀값 해석에 전달하는 신뢰할 수 있는 호스트 신원·문맥입니다. |
 | `authorize` | `({ caller, destination, method }) => Awaitable<boolean>`, 없으면 공개 요청 허용 | 비밀값 사용 전과 query 파라미터 평가 뒤 목적지를 검사합니다. secret/Login 계획에는 필수입니다. |
+| `allowUrlCredentials` | boolean 또는 함수, 기본 `true` | URL에서 Secret과 Login 토큰 참조를 제한합니다. |
 | `resolveSecret` | `(reference, { caller, destination, signal }) => Awaitable<string>` | 이름으로 참조한 비밀값을 해석합니다. 기본은 `EXECUTION_BLOCKED`이며 신뢰하는 서버에 둡니다. |
 | `clock` | `{ now(): number, set(callback, milliseconds): unknown, clear(token): void }` | 제한 시간용 시계입니다. 기본은 performance 시간과 시스템 타이머이며 Runtime의 `TimerClock`과 메서드 이름이 다릅니다. |
 
@@ -38,6 +39,72 @@ Login과 데이터 요청마다 `authorize`는 비밀값을 조회하기 전과 
 `now()`와 타이머는 함께 전진하는 단조 시계의 밀리초 값을 기준으로 동작해야 합니다. `now()`와 `set()`에서 발생한 예외는 HTTP 오류 규칙을 적용합니다. `clear()`에서 예외가 발생해도 확정한 실행 결과를 반환합니다.
 
 실행 문맥의 선택적 signal은 전체 작업을 취소합니다. 사용자 transport/resolver도 취소 신호를 받아 자신의 작업을 중단해야 합니다. 취소·시간 초과는 각각 `CANCELLED`, `TIMEOUT`으로 거절합니다.
+
+### URL 인증정보 제한
+
+호스트에서 `allowUrlCredentials: false`를 설정하면 URL에 Secret이나 Login 토큰을 넣는 요청을 차단합니다. 예를 들어 `headers: { 'X-API-Key': { '@path': '/secrets/key' } }`는 계속 사용할 수 있습니다. 생략하거나 `true`로 두면 기존 동작을 유지합니다.
+
+다음 예제는 인증된 호출자와 기존 호스트 정책을 받아 Runtime을 만듭니다. 날씨 조회 API에만 `weather-key`를 쿼리 파라미터로 보낼 수 있습니다. `caller`는 호스트가 인증 결과에서 설정하고, `authorize`와 `resolveSecret`은 각각 목적지와 Secret 접근 권한을 계속 검사해야 합니다.
+
+```ts
+import { createRuntime, type HttpRuntimeOptions, type Registry } from '@viewstem/core';
+
+type ForecastHost = { registry: Registry } &
+  Required<Pick<HttpRuntimeOptions['http'], 'caller' | 'authorize' | 'resolveSecret'>>;
+
+export function createForecastRuntime({ registry, caller, authorize, resolveSecret }: ForecastHost) {
+  return createRuntime({
+    registry,
+    http: {
+      caller,
+      authorize,
+      resolveSecret,
+      allowUrlCredentials({ caller, destination, method, source, reference }) {
+        const url = new URL(destination);
+        return caller === 'forecast-service' &&
+          url.origin === 'https://weather.example.com' &&
+          url.pathname === '/v1/forecast' && method === 'GET' &&
+          source === 'secret' && reference === 'weather-key';
+      }
+    }
+  });
+}
+```
+
+기존 View의 컴포넌트가 등록된 Registry(예: `existingRuntime.registry`)를 `registry`로 전달하세요. `createForecastRuntime`이 반환한 Runtime을 그대로 사용하세요. 아래 Query를 기존 View의 `queries: { forecast: { query: forecastQuery } }`로 등록하면 View를 만들 때 자동으로 실행됩니다.
+
+```ts
+import type { QuerySpec } from '@viewstem/core';
+
+const forecastQuery = {
+  sources: {
+    weather: {
+      datasource: {
+        kind: 'Http',
+        baseUrl: 'https://weather.example.com',
+        secrets: { key: 'weather-key' }
+      },
+      request: {
+        method: 'GET',
+        path: '/v1/forecast',
+        params: { apiKey: { '@path': '/secrets/key' } }
+      }
+    }
+  },
+  transform: { input: { '@path': '/sources/weather' } }
+} satisfies QuerySpec;
+```
+
+호출자가 `forecast-service`이고 호스트가 두 경로를 모두 승인하며 키 조회와 API 응답이 성공한다고 가정합니다. `path`만 바꿔 비교하세요. `const report = await view.whenSettled(view.initial)`로 결과를 확인할 수 있습니다.
+
+| 경로 | Secret 조회 | HTTP 전송 | `report.queryErrors` |
+| --- | --- | --- | --- |
+| `/v1/forecast` | 1회 | 1회 | 빈 배열 |
+| `/v1/history` | 0회 | 0회 | 첫 항목의 `error.code`가 `EXECUTION_BLOCKED` |
+
+`secrets: { key: 'weather-key' }`에서 `reference`는 실제 값을 조회할 때 쓰는 `weather-key`입니다. Login 토큰은 `source: 'login'`이며 참조 식별자가 없습니다. 정책은 쿼리 파라미터를 붙이기 전의 주소를 받습니다. Login과 데이터 요청마다 참조별로 한 번씩, Login 토큰은 한 번까지 검사합니다. 비동기 함수도 사용할 수 있습니다. 명시적인 `true` 이외의 결과와 예외는 `EXECUTION_BLOCKED`로 처리합니다.
+
+예외는 쿼리 파라미터에만 적용되며 이름과 관계없이 해당 인증정보를 허용합니다. 공통 값이 나중에 덮어써져도 검사합니다. 제한 모드에서는 경로와 기본 주소에 토큰을 쓸 수 없습니다. 일반 입력 속 비밀값은 탐지하지 않습니다. 클라이언트가 보낸 이름만 신뢰하지 말고 Login 발급처도 확인하세요. 기존 `authorize`는 허용된 값이 포함된 최종 URL을 받으므로 기록에 주의하세요.
 
 ### 응답 크기 제한
 
@@ -98,6 +165,8 @@ console.log(response.body); // { ok: true }
 전송을 mock으로 대체하므로 실제 네트워크 요청은 보내지 않습니다. Query에 연결하는 전체 흐름은 [HTTP와 코드 Action 연결하기](../guides/http-and-actions/)에 있습니다.
 
 ## createServerExecutor(options)
+
+서버 전용 실행기는 등록할 때 URL 파라미터를 제한합니다. `createServerExecutor`는 `http.allowUrlCredentials`를 지원하지 않습니다. 값이 `false`여도 공유 설정에서 이 옵션을 제외하세요. 생성 시 오류가 발생하는지만으로 옵션의 포함 여부를 판단할 수 없습니다.
 
 서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
 
