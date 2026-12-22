@@ -59,6 +59,14 @@ test('denial covers Login params, shared overrides, arrays and evaluated express
   assert.deepEqual(f.counts(), [1, 0, 1, 0]);
 });
 
+test('resolving a header Secret does not approve its use in the URL', async () => {
+  const f = fixture(() => false);
+  await assert.rejects(f.run(plan({ q: key }, { headers: { 'X-Key': key } })), blocked);
+  assert.deepEqual(f.counts(), [1, 1, 1, 0]);
+  assert.deepEqual(f.reads, ['weather']);
+  assert.equal(f.decisions[0].reference, 'weather');
+});
+
 test('a Login grant is separate from Secret grants and covers the whole auth root', async () => {
   for (const p of [plan(ref('/auth'), { auth: login }), plan({}, { auth: login, params: ref('/auth') }),
     plan({ q: token }, { auth: login })]) {
@@ -98,6 +106,19 @@ test('invalid options and malformed restricted mappings fail before policy or re
     }
     await assert.rejects(fixture(policy).run(plan({ q: key }, { secrets: {} })), { code: 'REFERENCE_NOT_FOUND' });
   }
+});
+
+test('a numeric alias in a Secret record follows the URL policy', async () => {
+  const p = plan({ q: ref('/secrets/0') }, { secrets: { 0: 'weather' } });
+  const denied = fixture(false);
+  await assert.rejects(denied.run(p), blocked);
+  assert.deepEqual(denied.counts(), [1, 0, 0, 0]);
+
+  const allowed = fixture(c => c.source === 'secret' && c.reference === 'weather');
+  await allowed.run(p);
+  assert.deepEqual(allowed.counts(), [2, 1, 1, 1]);
+  assert.deepEqual(allowed.reads, ['weather']);
+  assert.equal(allowed.sends[0].url.searchParams.get('q'), 'sample');
 });
 
 test('policy failure is sanitized and only explicit true approves', async () => {
