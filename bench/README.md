@@ -89,3 +89,27 @@ Run repeats sequentially with the same build commands, browser, fixtures and
 machine. The report presents the median and maximum of the measured samples.
 Small blocks expose run-to-run variability. Use larger independent repeats to estimate p95.
 Profile separately to find the work behind a slow scenario.
+
+## Server executor queues
+
+Run these standalone probes from the repository root. Keep the JSON lines from
+each revision and use the same Node version and machine for both.
+
+```sh
+node --expose-gc bench/server-queue.mjs
+npm run build
+node --expose-gc bench/server-concurrency.mjs packages/core/dist drain 32000
+```
+
+The first command accepts an optional path to a saved `concurrency.mjs` for
+comparison. It holds one seat and fills 1,000, 16,000, 32,000 and 64,000 waiting
+positions. Each row has five samples. Compare median `ms` separately for FIFO
+handoff and cancellation of alternating waiters followed by the rest. Only the
+synchronous queue operations are timed. Heap deltas use forced GC before filling,
+while full (including the test's ticket array), and after the batch leaves scope.
+The executor queue stays live. Small negative deltas can reflect collection noise.
+
+The second command measures the built executor. It releases a pending approval
+and waits for all calls to be denied, including promise and error processing.
+Repeat in fresh processes. No network requests are made. Use `shared` and
+`individual` in place of `drain 32000` for repeated cancellation and timer checks.

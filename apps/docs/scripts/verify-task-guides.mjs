@@ -61,6 +61,44 @@ async function mountExample(page, source) {
   return unexpectedRequests;
 }
 
+async function verifyBoundedLookup(locale) {
+  const guide = await readFile(new URL(`${locale}/core/guides/http-and-actions.md`, content), 'utf8');
+  const fences = [...guide.matchAll(/^`{3}js title="bounded-lookup\.mjs"\n([\s\S]*?)^`{3}$/gm)];
+  assert.equal(fences.length, 1);
+  const { outputFiles } = await build({
+    stdin: { contents: fences[0][1], resolveDir },
+    bundle: true, write: false, format: 'esm', platform: 'node',
+  });
+  const { createLookup } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+  const started = Promise.withResolvers(), response = Promise.withResolvers();
+  let sends = 0, approvals = 0;
+  const lookup = createLookup({
+    transport() { sends++; started.resolve(); return response.promise; },
+    authorize({ caller }) { approvals++; return caller === 'reader'; },
+  });
+  const request = { datasourceRef: 'catalog', path: '/products' };
+  const reader = { caller: 'reader' };
+  async function hidden(result) {
+    assert.equal(result.status, 403);
+    assert.equal(result.headers.get('cache-control'), 'private, no-store');
+    assert.equal(await result.text(), '');
+  }
+  await hidden(await lookup({ ...request, path: '/private' }, reader));
+  await hidden(await lookup(request, { caller: 'guest' }));
+  assert.equal(approvals, 1);
+  assert.equal(sends, 0);
+  const first = lookup(request, reader);
+  await Promise.race([started.promise, first.then(() => assert.fail('Expected a pending transfer'))]);
+  await hidden(await lookup(request, reader));
+  assert.equal(approvals, 2);
+  assert.equal(sends, 1);
+  response.resolve(Response.json([{ name: 'Keyboard', cost: 20 }]));
+  const result = await first;
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await result.json(), [{ name: 'Keyboard' }]);
+}
+
 async function verifyRoomLookup(page, locale) {
   const guide = await readFile(new URL(`${locale}/core/guides/http-and-actions.md`, content), 'utf8');
   const [, adapter, setup] = guide.match(/^`{3}js title="room-executor\.mjs"\n([\s\S]*?)^`{3}\n[\s\S]*?^`{3}js\n([\s\S]*?)^`{3}$/m);
@@ -220,6 +258,8 @@ const cases = {
 const browser = await chromium.launch();
 try {
   for (const [locale, labels] of Object.entries(cases)) {
+    await verifyBoundedLookup(locale);
+    console.log(`${locale}/bounded-lookup: admission and private errors passed`);
     const roomPage = await browser.newPage();
     roomPage.setDefaultTimeout(10_000);
     try {

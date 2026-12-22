@@ -35,3 +35,12 @@ createServerExecutor<Caller>({ ...settings, http: { ...http, requestTimeoutMs: 5
 void execute({ datasourceRef: 'catalog', path: '/products', params: { color: { '@path': '/ports/color' } } }, { caller: { id: 'a' } });
 // @ts-expect-error server selectors must produce JSON
 createServerExecutor<Caller>({ ...settings, http, datasources: { catalog: { '/products': { select: () => undefined } } } });
+
+createServerExecutor<Caller>({ ...settings, http, concurrency: undefined });
+createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: 1, maxQueued: 0 } });
+// @ts-expect-error queue capacity must be explicit
+createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: 1 } });
+// @ts-expect-error active capacity must be explicit
+createServerExecutor<Caller>({ ...settings, http, concurrency: { maxQueued: 1 } });
+// @ts-expect-error capacities must be numeric
+createServerExecutor<Caller>({ ...settings, http, concurrency: { maxActive: '2', maxQueued: 0 } });

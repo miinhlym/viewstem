@@ -188,6 +188,53 @@ console.log('Upstream calls:', upstreamCalls);
 
 실제 호스트에서는 URL 정규화 전에 원본 경로와 중복 키를 검사하고 입력 크기를 제한하세요. 브라우저가 보낸 신원이나 권한을 그대로 사용하지 마세요. 기본 HTTP 전송은 `credentials: 'omit'`을 사용합니다. 세션 쿠키가 필요하면 브라우저의 `http.transport`에서 허용한 동일 출처의 엔드포인트에 한해 `fetch(url, { ...init, credentials: 'same-origin' })`을 호출하세요. 브라우저의 쿠키를 비공개 API로 전달하지 마세요.
 
+## 동시 조회 제한하기
+
+서버 시작 시 `createLookup({ transport, authorize })`를 한 번 호출하고 반환된 함수를 공유하세요. 이 예제는 승인된 사용자가 상품 이름 전체를 볼 수 있다고 가정합니다. 인증과 HTTP 입력 검사는 호스트에서 먼저 처리하고 잘못된 HTTP 형식은 400으로 거절하세요.
+
+한 건을 처리하는 동안 추가 요청은 기다리지 않고 거절됩니다. 이 서비스는 경로와 입력의 유효성을 공개하지 않기 위해 미등록 경로, 승인 거절, 포화에 모두 빈 403 응답을 보냅니다. 응답 시간은 달라질 수 있습니다. 상위 API 실패는 502로 구분합니다.
+
+```js title="bounded-lookup.mjs"
+import { createRegistry } from '@viewstem/core';
+import { createServerExecutor } from '@viewstem/core/http';
+
+export function createLookup({ transport, authorize }) {
+  const baseUrl = 'https://catalog.example.test';
+  const execute = createServerExecutor({
+    registry: createRegistry([
+      { kind: 'Datasource', id: 'catalog', spec: { kind: 'Http', baseUrl } },
+    ]),
+    datasources: { catalog: {
+      '/products': {
+        select: rows => rows.map(({ name }) => {
+          if (typeof name !== 'string') throw new Error();
+          return { name };
+        }),
+      },
+    } },
+    concurrency: { maxActive: 1, maxQueued: 0 },
+    requestTimeoutMs: 5000,
+    authorize,
+    http: {
+      transport,
+      authorize: ({ method, destination }) =>
+        method === 'GET' && new URL(destination).origin === baseUrl,
+      maxResponseBodyBytes: 65536,
+    },
+  });
+  const headers = { 'Cache-Control': 'private, no-store' };
+  return async function lookup(request, { caller, signal }) {
+    try {
+      const data = await execute(request, { caller, signal });
+      return Response.json(data, { headers });
+    } catch (error) {
+      const hidden = error.code === 'EXECUTION_BLOCKED' || error.code === 'QUEUE_FULL';
+      return new Response(null, { status: hidden ? 403 : 502, headers });
+    }
+  };
+}
+```
+
 ## 열람실 조회 연결하기
 
 [열람실 예제](../../../../examples/server-lookup/)의 서버는 위 상품 예제처럼 호출자를 인증하고 허용된 GET 요청만 실행합니다. 서버에서 공개한 `/rooms`의 `room` 입력은 `reading`과 `media`만 허용하세요. 선택기는 직원용 메모를 제외합니다.

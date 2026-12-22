@@ -62,7 +62,14 @@ export function createServerExecutor<Caller>(options: {
   readonly datasources: Readonly<Record<string, Readonly<Record<string, ServerRoute<Caller>>>>>;
   readonly authorize: (context: ServerContext<Caller>) => Awaitable<boolean>;
   readonly http: ServerHttpOptions<Caller>;
-  /** Single deadline from operation approval through result selection. */
+  /** Shared across calls to this executor. Omit to retain unrestricted parallel execution. */
+  readonly concurrency?: {
+    /** Positive safe integer. Counts logical calls, including approval and selection. */
+    readonly maxActive: number;
+    /** Nonnegative safe integer. Zero rejects immediately with QUEUE_FULL when busy. */
+    readonly maxQueued: number;
+  } | undefined;
+  /** One deadline covering preparation, waiting, approval, HTTP and result selection. */
   readonly requestTimeoutMs: number;
 }): (request: ServerRequest, context: {
   readonly caller: Caller;
