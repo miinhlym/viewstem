@@ -114,7 +114,11 @@ Datasource는 HTTP 소스의 공통 설정을 정의합니다. 소스는 `dataso
 
 위 표는 기본 동작입니다. Login 요청에서는 아직 토큰을 받지 않았으므로 `params`에서 `/auth/token`을 읽으면 `REFERENCE_NOT_FOUND`가 발생합니다. 이 참조에는 URL 정책 콜백이 호출되지 않습니다. 토큰은 Login 성공 후 데이터 요청에서 참조하세요.
 
+Login `params`에 `{ "@path": "/auth/token" }`을 직접 작성하면 Query 등록 시 이 오류가 발생합니다. 인라인 Query라면 `await runtime.createView()`에서 예외가 발생해 View가 반환되지 않으므로 `report.queryErrors`를 확인할 수 없습니다.
+
 [HTTP 실행기](/ko/docs/core/http/)의 `allowUrlCredentials: false`는 Login과 데이터 요청의 `params`에서 Secret 참조를 차단하고, 데이터 요청에서는 Login 토큰 참조도 차단합니다. 함수로 설정하면 승인된 참조만 허용합니다. 두 설정 모두 `baseUrl`과 `path`에서 Login 토큰을 차단합니다. 정책으로 차단된 요청은 `EXECUTION_BLOCKED`로 실패합니다. 메서드, 헤더, 본문의 참조 규칙은 그대로입니다.
+
+Login 성공 후 자동 Query의 데이터 요청에서 정책이 토큰 사용을 거부하면 `report.queryErrors`에서 `EXECUTION_BLOCKED`를 확인할 수 있습니다.
 
 Login은 생략 시 사용할 `baseUrl`만 상속합니다. 표현식 필드를 가진 요청 객체 또는 전체 요청 객체를 가리키는 경로를 받습니다. 경로가 반환한 요청 객체는 필드를 다시 평가하지 않고 데이터로 사용합니다. 기본 실행기는 HTTP 표현식에서 `concat`과 `formatString`을 지원합니다. 레지스트리에 등록한 값 함수는 이를 둘러싼 View나 Query에 적용되고 HTTP 표현식은 별도 실행기에서 평가합니다. 추출한 토큰은 비어 있지 않은 문자열이어야 하며 ASCII 공백과 제어 문자를 포함할 수 없습니다. 매 실행에서 별도로 Login을 실행하며, Login이 실패하면 실제 데이터 요청을 시작하지 않습니다.
 

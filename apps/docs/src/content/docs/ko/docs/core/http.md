@@ -164,7 +164,7 @@ console.log(response.body); // { ok: true }
 
 ## createServerExecutor(options)
 
-서버 전용 실행기는 등록할 때 URL 파라미터를 제한합니다. `createServerExecutor`의 `http`에 `allowUrlCredentials`를 지정하면 `false`여도 생성 시 `INVALID_DEFINITION`이 발생합니다. 일반 HTTP 실행기와 설정을 공유할 때는 이 옵션을 제외하세요.
+서버 전용 실행기는 등록할 때 URL 파라미터를 제한합니다. `createServerExecutor`는 `http.allowUrlCredentials`를 지원하지 않습니다. 값이 `false`여도 공유 설정에서 이 옵션을 제외하세요. 생성 시 오류가 발생하는지만으로 옵션의 포함 여부를 판단할 수 없습니다.
 
 서버에서 공개할 GET 경로를 비공개 Registry의 Datasource ID별로 등록합니다. 반환된 함수는 요청과 인증된 호출 문맥을 별도로 받아 공개할 JSON을 반환합니다. 브라우저의 Runtime에는 호스트의 공개 주소를 가리키는 별도 Datasource를 등록하세요. 이 함수는 Runtime의 `requestExecutor`로 사용할 수 없습니다.
 

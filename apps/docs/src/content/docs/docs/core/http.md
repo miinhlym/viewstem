@@ -164,7 +164,7 @@ This example mocks transport and does not make a network request. Follow [Connec
 
 ## createServerExecutor(options)
 
-The server executor restricts URL parameters at registration. Passing `http.allowUrlCredentials` to `createServerExecutor` causes `INVALID_DEFINITION` at creation, even when set to `false`. Omit this option when sharing settings with the server executor.
+The server executor restricts URL parameters at registration. `createServerExecutor` does not support `http.allowUrlCredentials`. Omit it from shared settings even when its value is `false`. Do not rely on a creation error to detect this option.
 
 Publish exact GET paths under private server Registry IDs. The returned function receives a lookup and a separate authenticated caller context and returns the selected JSON. Register a separate browser Datasource pointing at the host's public endpoint. Do not use this function as a Runtime `requestExecutor`.
 
