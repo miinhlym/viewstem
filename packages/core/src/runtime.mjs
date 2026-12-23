@@ -889,7 +889,7 @@ export class View {
           }
           afterCommit?.();
         };
-      }, { viewCandidate: true });
+      }, { viewCandidate: true, refresh: !commit });
     } catch (caught) {
       plan.connections = null;
       plan.stateCells.clear();

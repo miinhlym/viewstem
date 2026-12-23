@@ -1,3 +1,4 @@
+import { memoryUrl, withUrlStartBudget } from './fixtures/state/url-adapter.mjs';
 import { bindTestComponents } from './fixtures/components.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,6 +109,112 @@ test('initial and subsequent notifications keep the internal subscriber private'
   assert.deepEqual(observed, [1, 2]);
   assert.deepEqual(store.getDiagnostics(), []);
   store.dispose();
+});
+
+test('queued URL errors share the feedback denial and only charge independent callback writes', () => {
+  for (const mode of ['sealed', 'exact', 'spare']) {
+    const store = createStateStore(), scope = store.createScope();
+    const target = scope.registerState('target', { schema: integer, initial: 0 });
+    const probe = scope.registerState('probe', { schema: integer, initial: 0 });
+    const events = [];
+    let first, second;
+    store.subscribe(probe.address, ({ changes }) => { if (changes.length) events.push(probe.read()); });
+    const connection = store.connectUrl({
+      adapter: memoryUrl('?p.target=bad').adapter, bindings: [{ target }], restore: false,
+      onError() {
+        events.push('start');
+        try { probe.write(42); } catch (error) { second = error; }
+        events.push('end');
+      },
+    });
+    withUrlStartBudget({ store, scope }, mode === 'spare' ? 2 : 1, () => {
+      connection.restore();
+      if (mode === 'sealed') try { probe.write(3); } catch (error) { first = error; }
+    });
+    assert.equal(connection.isReady(), true);
+    if (mode === 'spare') {
+      assert.deepEqual(events, ['start', 42, 'end']);
+      assert.deepEqual(store.getDiagnostics(), []);
+    } else {
+      assert.deepEqual(events, ['start', 'end']);
+      assert.equal(probe.read(), 0);
+      assert.equal(second.code, 'LIMIT_EXCEEDED');
+      if (mode === 'sealed') assert.equal(second, first);
+      assert.equal(store.getDiagnostics().length, 1);
+      assert.equal(store.getDiagnostics()[0], second);
+    }
+    probe.write(5); assert.equal(probe.read(), 5);
+    store.dispose();
+  }
+});
+
+test('a transaction started by a replay callback gets one start and restores admission on exit', () => {
+  for (const mode of ['sealed', 'fit', 'next', 'throw']) {
+    const store = createStateStore(), scope = store.createScope();
+    const register = name => scope.registerState(name, { schema: integer, initial: 0 });
+    const target = register('target'), a = register('a'), b = register('b'), probe = register('probe');
+    const seen = [], failure = Error('exit');
+    let reads = 0, first, nested, next;
+    store.subscribe([a.address, b.address], ({ changes }) => { if (changes.length) seen.push([a.read(), b.read()]); });
+    const connection = store.connectUrl({
+      adapter: { ...memoryUrl().adapter, read: () => ++reads === 1 ? '?p.target=1' : '?p.target=bad' },
+      bindings: [{ target }], restore: false,
+      onError() {
+        try {
+          store.transaction(() => {
+            if (mode === 'throw') throw failure;
+            a.write(1);
+            store.transaction(() => b.write(2));
+          });
+        } catch (error) { nested = error; }
+        if (mode !== 'fit') try { probe.write(42); } catch (error) { next = error; }
+      },
+    });
+    withUrlStartBudget({ store, scope }, mode === 'sealed' ? 1 : 2, () => {
+      store.transaction(() => connection.restore());
+      if (mode === 'sealed') try { probe.write(3); } catch (error) { first = error; }
+    });
+    assert.equal(reads, 2);
+    assert.deepEqual(seen, mode === 'sealed' || mode === 'throw' ? [] : [[1, 2]]);
+    assert.equal(nested, mode === 'sealed' ? first : mode === 'throw' ? failure : undefined);
+    assert.equal(probe.read(), 0);
+    if (mode === 'fit') assert.deepEqual(store.getDiagnostics(), []);
+    else {
+      assert.equal(next.code, 'LIMIT_EXCEEDED');
+      if (mode === 'sealed') assert.equal(next, first);
+      assert.equal(store.getDiagnostics().length, 1);
+    }
+    probe.write(7); assert.equal(probe.read(), 7);
+    store.dispose();
+  }
+});
+
+test('queued adapter reads can catch a denied write or propagate it as a terminal failure', () => {
+  for (const external of [false, true]) for (const propagate of [false, true]) {
+    const store = createStateStore(), scope = store.createScope(), endpoint = memoryUrl();
+    const target = scope.registerState('target', { schema: integer, initial: 0 });
+    const probe = scope.registerState('probe', { schema: integer, initial: 0 });
+    let refusal, caught;
+    const connection = store.connectUrl({
+      adapter: { ...endpoint.adapter, read() {
+        try { probe.write(42); } catch (error) { caught = error; if (propagate) throw error; }
+        return '?p.target=8';
+      } },
+      bindings: [{ target }], restore: false,
+    });
+    withUrlStartBudget({ store, scope }, 1, () => {
+      if (external) endpoint.navigate('?p.target=8');
+      else connection.restore();
+      try { probe.write(3); } catch (error) { refusal = error; }
+    });
+    assert.equal(refusal.code, 'LIMIT_EXCEEDED'); assert.equal(caught, refusal);
+    assert.equal(probe.read(), 0); assert.equal(target.read(), propagate ? 0 : 8);
+    assert.equal(connection.isReady(), !propagate);
+    assert.equal(endpoint.listeners.size, propagate ? 0 : 1);
+    assert.deepEqual(connection.getDiagnostics().map(item => item.kind), propagate ? ['connect'] : []);
+    assert.equal(store.getDiagnostics().length, 1);
+    store.dispose();
+  }
 });
 
 test('filtered listener address and unrelated failures survive atomic batch refusal', () => {

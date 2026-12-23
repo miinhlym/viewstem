@@ -59,11 +59,13 @@ The Store processes writes from subscribers before the original call returns. A 
 - **512 rounds.** The original change is round 0. All writes its listeners queue form round 1. Writes queued while processing round 1 form round 2, and so on.
 - **10,000 follow-up operations.** Counting starts with operations for round 2. One batch or outer transaction counts once, including replay. Independent calls count separately, including Scope and Reaction creation, Clock setup and URL operations. Failed attempts, unchanged writes and read-only transactions still count. The number of listeners and values does not.
 
+While the queue drains, independent writes from URL adapter reads or error handlers count even when they run immediately. A transaction started by a replay callback counts once with all its nested writes. Updating a View to reflect a committed change costs no extra start. A new write from a View listener counts separately.
+
 When a listener exceeds either limit, the Store refuses further mutations in that chain. Direct Store calls throw `LIMIT_EXCEEDED` inside the listener. Other listeners still run and accepted work finishes in FIFO order. Reads, subscriptions and disposal remain available. Changes initiated by cleanup face the same limits. During transaction rollback, a Clock stop callback cannot start new mutations on that Store. Such calls throw the current limit error if one exists, or `CANCELLED` otherwise. See [URL failure handling](../url/#subscriber-feedback-and-url-failures).
 
 Check `store.getDiagnostics()` for one limit error per chain, even if a listener caught it. Parse its `location` as JSON. The `reason` is `rounds` or `work` (rounds take precedence), `round` is the attempted round, and optional `state` gives the first observed address or a known target as `{ scopeId, name }`. No State values are included.
 
-Counters reset after the queue drains. Subscriptions and diagnostics remain. Remove the feedback source before retrying. A long but finite chain can also reach a limit. These checks cover synchronous writes in one Store. They do not bound the first round's size, elapsed time, asynchronous loops, cross-Store loops or recursion inside host code. See [Share State and synchronize a URL](../guides/state-and-url/) for host wiring.
+Counters reset after the queue drains. Subscriptions and diagnostics remain. Remove the feedback source before retrying. A long but finite chain can also reach a limit. These checks cover synchronous writes in one Store. They do not bound the first round's size, elapsed time, asynchronous loops, cross-Store loops or recursion inside host code. Registered pure functions must remain free of side effects even when the runtime reads their return values. See [Share State and synchronize a URL](../guides/state-and-url/) for host wiring.
 
 ## StateScope
 

@@ -64,7 +64,7 @@ URL operations share the [Store's synchronous subscriber feedback limit](../stat
 
 Closed/paused `removeOwned()` calls and selections containing no owned keys keep their existing fast returns. Key removal changes URL content, so it is subject to the limit even though disposal itself is allowed. A `restore` or `replace-cleanup` refusal is reported once per connection, kind and active Store denial. A later terminal `connect` report remains independent. Read these errors through `getDiagnostics()` or `onError`. The Store also records its limit once for that drain.
 
-Committed State and synchronous adapter writes are preserved. Remove the feedback source before retrying. Closed connections do not reconnect automatically. A View-owned failure affects only its matching URL transition and allows later View/Query work to proceed. URL byte/item limits below are separate from subscriber feedback limits. Sharing the `LIMIT_EXCEEDED` code does not make them the same failure.
+Committed State and synchronous adapter writes are preserved. Remove the feedback source before retrying. Closed connections do not reconnect automatically. If an adapter read lets the active Store limit error escape after a queued restore has started, the connection closes even for a manual restore. Catching the denied write and returning a valid URL lets that restore finish. A View-owned failure affects only its matching URL transition and allows later View/Query work to proceed. URL byte/item limits below are separate from subscriber feedback limits. Sharing the `LIMIT_EXCEEDED` code does not make them the same failure.
 
 ## Limits
 

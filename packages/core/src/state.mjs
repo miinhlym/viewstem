@@ -59,7 +59,9 @@ export class StateStore {
       if (this.#limitError) throw this.#limitError;
       fail('CANCELLED');
     }
-    if (!this.#round || !this.#notifying || this.#transaction) return;
+    // Recorded mutations execute directly. Fresh calls during replay still
+    // need admission, even between notifications (for example adapter.read).
+    if (!this.#round || (this.#transaction && !this.#transaction.replaying)) return;
     if (this.#limitError) throw this.#limitError;
     if (this.#round < MAX_ROUNDS && this.#starts < MAX_FOLLOW_UP_STARTS) {
       this.#starts++;
@@ -85,20 +87,30 @@ export class StateStore {
     try { return run(); }
     finally { this.#runningPureCallback = previous; }
   }
-  transaction(run, beforeNotify, { viewCandidate = false } = {}) {
-    this.beginMutation();
-    if (this.#transaction) {
+  transaction(run, beforeNotify, { viewCandidate = false, refresh = false } = {}) {
+    const pending = this.#transaction;
+    // Reconcile a committed change even if a subscriber exhausted the budget.
+    if (refresh && viewCandidate && beforeNotify && !pending) this.assertCanWrite();
+    else this.beginMutation();
+    if (pending) {
       if (beforeNotify) fail('INVALID_DEFINITION');
-      return run();
+      return pending.replaying ? this.#joinReplay(pending, run) : run();
     }
-    if (this.#notifying && !beforeNotify) return this.#runTransaction(run, undefined, [], viewCandidate);
-    return this.#runTransaction(run, beforeNotify, undefined, viewCandidate);
+    const deferredMutations = this.#notifying && !beforeNotify ? [] : undefined;
+    return this.#runTransaction(run, { beforeNotify, deferredMutations, viewCandidate });
   }
-  #runTransaction(run, beforeNotify, deferredMutations, viewCandidate) {
+  #joinReplay(pending, run) {
+    // This admitted callback owns its nested writes, including on the last start.
+    pending.replaying = false;
+    try { return run(); }
+    finally { pending.replaying = true; }
+  }
+  #runTransaction(run, { beforeNotify, deferredMutations, viewCandidate, replaying = false }) {
     const cells = new Map(this.#cells), reactions = new Map(this.#reactions), scopes = new Set(this.#scopes);
     const previous = new Map([...cells.values()].map(cell => [cell, {...cell}]));
     const lifetimes = new Map([...scopes].map(scope => [this.#scopeLifetimes.get(scope), this.#scopeLifetimes.get(scope).alive]));
     const pending = [];
+    pending.replaying = replaying;
     pending.viewCandidate = viewCandidate;
     pending.suspendedComputations = viewCandidate ? new Set() : undefined;
     pending.cyclicReactions = new Map();
@@ -141,10 +153,10 @@ export class StateStore {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
       restore();
       if (deferredMutations.length || pending.rollback.length) {
-        this.#queued.push(() => this.transaction(() => {
+        this.#queued.push(() => this.#runTransaction(() => {
           this.#transaction.rollback.push(...pending.rollback);
           for (const mutate of deferredMutations) mutate();
-        }));
+        }, { replaying: true }));
       }
       return result;
     }

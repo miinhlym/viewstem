@@ -407,3 +407,81 @@ test('View-owned startup ignores adapter signals delivered before subscribe retu
   assert.equal(view.getState('value').read(), 3);
   assert.equal(f.listeners.size, 1);
 });
+
+test('feedback limits preserve final View reconciliation and Query inputs without exempting View listeners', async t => {
+  for (const mode of ['fit', 'work', 'rounds']) {
+    const store = createStateStore(), scope = store.createScope(), f = fixture(memoryUrl(), store);
+    t.after(() => { f.runtime.dispose(); store.dispose(); });
+    const probe = scope.registerState('probe', { schema: integer, initial: 0 });
+    const queries = { rows: { query: {
+      ports: { value: { kind: 'Value', schema: integer, required: true } },
+      sources: { main: { datasource: { kind: 'Http', baseUrl: 'https://example.test' }, request: { method: 'GET', path: '/rows' } } },
+      transform: { input: path('/sources/main') },
+    }, inputs: { value: path('/states/value') } } };
+    const { view, initialComplete } = await f.runtime.createView({ view: f.spec(1, { queries }) });
+    await initialComplete;
+    const value = view.getState('value');
+    let first, denied;
+    view.subscribe(snapshot => {
+      if (snapshot.roots[0]?.inputs.value !== 7 || mode === 'fit' || denied) return;
+      try { probe.write(42); } catch (error) { denied = error; }
+    });
+    if (mode === 'rounds') {
+      const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });
+      store.subscribe(trigger.address, ({ changes }) => {
+        if (!changes.length) return;
+        if (trigger.read() < 512) trigger.write(trigger.read() + 1);
+        else value.write(7);
+      });
+      trigger.write(1);
+    } else withUrlStartBudget({ store, scope }, 1, () => {
+      value.write(7);
+      if (mode === 'work') try { probe.write(3); } catch (error) { first = error; }
+    });
+    assert.equal(view.getSnapshot().roots[0].inputs.value, 7, mode);
+    assert.equal(probe.read(), 0);
+    if (mode === 'fit') assert.deepEqual(store.getDiagnostics(), []);
+    else {
+      assert.equal(denied.code, 'LIMIT_EXCEEDED');
+      assert.equal(JSON.parse(denied.location).reason, mode);
+      if (mode === 'work') assert.equal(denied, first);
+      assert.equal(store.getDiagnostics().length, 1);
+    }
+    await tick();
+    assert.equal(f.requests.at(-1).inputs.value, 7);
+    assert.deepEqual(view.getSnapshot().errors, []);
+    value.write(9);
+    assert.equal(view.getSnapshot().roots[0].inputs.value, 9);
+  }
+});
+
+test('a final accepted View update can create child State and retire it on recovery', async t => {
+  const store = createStateStore(), scope = store.createScope(), registry = createRegistry();
+  bindTestComponents(registry, [
+    { kind: 'Component', id: 'Parent', spec: { slots: { default: {} } } },
+    { kind: 'Component', id: 'Leaf', spec: { ports: { n: { kind: 'Value', schema: integer } } } },
+  ]);
+  registry.registerResources([{ kind: 'Component', id: 'Child', spec: {
+    states: { n: { kind: 'State', schema: integer, initial: 12 } },
+    render: { id: 'leaf', componentRef: 'Leaf', inputs: { n: path('/states/n') } },
+  } }]);
+  const runtime = createRuntime({ registry, stateStore: store });
+  t.after(() => { runtime.dispose(); store.dispose(); });
+  const { view, initialComplete } = await runtime.createView({ view: {
+    states: { show: { kind: 'State', schema: { type: 'boolean' }, initial: false } },
+    render: { id: 'parent', componentRef: 'Parent', slots: { default: [
+      { id: 'child', componentRef: 'Child', when: path('/states/show') },
+    ] } },
+  } });
+  await initialComplete;
+  const show = view.getState('show');
+  withUrlStartBudget({ store, scope }, 1, () => {
+    show.write(true);
+    assert.throws(() => show.write(false), { code: 'LIMIT_EXCEEDED' });
+  });
+  const children = () => view.getSnapshot().roots[0].children;
+  assert.equal(children()[0].children[0].inputs.n, 12);
+  assert.deepEqual(view.getSnapshot().errors, []);
+  show.write(false);
+  assert.equal(children().length, 0);
+});
