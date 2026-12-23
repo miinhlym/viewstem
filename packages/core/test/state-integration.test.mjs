@@ -91,6 +91,25 @@ test('refused entry points have no preparation, initialization or acquisition ef
   assert.equal(store.getDiagnostics().length, 1); assert.equal(denial.code, 'LIMIT_EXCEEDED'); store.dispose();
 });
 
+test('initial and subsequent notifications keep the internal subscriber private', () => {
+  const store = createStateStore(), scope = store.createScope();
+  const state = scope.registerState('count', { schema: integer, initial: 0 });
+  const receivers = [], observed = [];
+  store.subscribe(state.address, function () {
+    receivers.push(this);
+    if (this) this.selector = 'unrelated';
+  });
+  store.subscribe(state.address, ({ changes }) => {
+    if (changes.length) observed.push(state.read());
+  });
+  state.write(1);
+  state.write(2);
+  assert.deepEqual(receivers, [undefined, undefined, undefined]);
+  assert.deepEqual(observed, [1, 2]);
+  assert.deepEqual(store.getDiagnostics(), []);
+  store.dispose();
+});
+
 test('filtered listener address and unrelated failures survive atomic batch refusal', () => {
   const store = createStateStore(), scope = store.createScope();
   const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });

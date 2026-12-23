@@ -960,7 +960,8 @@ export class StateStore {
       const [scopeId, name] = JSON.parse(subscriber.selector.values().next().value);
       if (typeof scopeId === 'string' && typeof name === 'string') this.#observed = { scopeId, name };
     }
-    try { subscriber.listener(payload); } catch (error) { this.#report(error); }
+    const { listener } = subscriber;
+    try { listener(payload); } catch (error) { this.#report(error); }
     finally { this.#observed = previous; }
   }
   #payload(selector, changes) {
