@@ -390,7 +390,10 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       try {
         return await io.writeOwned(Object.fromEntries(matched.map(({ key }) => [key, null])), { mode: 'replace', isCurrent });
       } catch (caught) {
-        if (isCurrent()) report(caught, 'replace-cleanup');
+        if (isCurrent()) {
+          if (store.isDrainDenial(caught)) reportDenial(caught, 'replace-cleanup');
+          else report(caught, 'replace-cleanup');
+        }
         return { applied: false };
       } finally {
         if (cleanupRevision === current) cleanupRevision = undefined;

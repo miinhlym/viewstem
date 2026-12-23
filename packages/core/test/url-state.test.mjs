@@ -344,6 +344,32 @@ test('manual restore and removeOwned refusal preserve output until external refu
   next.dispose();
 });
 
+test('removeOwned reports a synchronous adapter feedback denial once even when onError retries', async () => {
+  const f = fixture();
+  const target = f.scope.registerState('target', { schema: integer, initial: 0 });
+  const other = f.scope.registerState('other', { schema: integer, initial: 0 });
+  const reports = [], removals = [];
+  let writes = 0;
+  f.adapter.writeOwned = () => {
+    writes++;
+    other.write(1);
+    return { applied: true };
+  };
+  const connection = bind(f, target, { onError: item => {
+    reports.push(item);
+    if (reports.length === 1) removals.push(connection.removeOwned());
+  } });
+  withUrlStartBudget(f, 1, () => { removals.push(connection.removeOwned()); });
+  assert.deepEqual(await Promise.all(removals), [{ applied: false }, { applied: false }]);
+  assert.equal(writes, 1);
+  assert.equal(other.read(), 0);
+  assert.equal(f.store.getDiagnostics().length, 1);
+  assert.deepEqual(reports.map(({ kind, code }) => [kind, code]), [['replace-cleanup', 'LIMIT_EXCEEDED']]);
+  assert.deepEqual(connection.getDiagnostics(), reports);
+  assert.deepEqual(await connection.removeOwned(), { applied: true });
+  assert.equal(other.read(), 1);
+});
+
 test('refused removeOwned leaves a pending initial restore current and deduplicates reentrant reporting', async () => {
   const f = fixture(link({ 'p.value': 8 })), initial = Promise.withResolvers();
   const cell = f.scope.registerState('value', { schema: integer, pendingInitial: initial.promise });
