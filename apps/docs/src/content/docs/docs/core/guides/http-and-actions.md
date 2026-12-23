@@ -194,6 +194,8 @@ Call `createLookup({ transport, authorize })` once at server startup and share t
 
 While one call runs, the next valid call fails without waiting. To keep route and input validity private, this service returns the same empty 403 response for unpublished routes, denial and saturation. Response times may still differ. Upstream failures return 502.
 
+Before calling `lookup`, [copy the identity and permissions needed for this request](../../http/#keep-the-caller-stable-during-a-lookup) from the authenticated session. Pass that copy as `caller` and keep it unchanged until the lookup finishes.
+
 ```js title="bounded-lookup.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';

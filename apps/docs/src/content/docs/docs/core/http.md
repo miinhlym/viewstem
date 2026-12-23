@@ -222,6 +222,8 @@ Core keeps the `caller` reference, including while a request waits in the queue.
 
 This example uses a mock transport and session. Freezing the outer object alone would leave the role list shared. Copy and freeze the array of role strings too. If you include nested objects, copy and freeze each of them as well. If the operation only needs one permission, you can instead capture a boolean such as `canReadCatalog: session.roles.includes('catalog:read')` and check `caller.canReadCatalog` in `authorize`.
 
+Before calling `lookupProducts`, verify that the authenticated session has a valid tenant ID and an array of role names. If validation or copying fails, reject the lookup at the host. Never pass the original session to the executor as a fallback.
+
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';

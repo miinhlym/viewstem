@@ -222,6 +222,8 @@ Core는 대기열에서 기다리는 동안에도 전달받은 `caller`를 참�
 
 아래 예제에서는 전송과 세션을 모의로 구성합니다. 바깥 객체만 동결하면 역할 목록은 세션과 공유될 수 있습니다. 역할 이름이 담긴 문자열 배열도 복사한 뒤 동결하세요. 중첩 객체가 있다면 각 객체도 따로 복사해 동결하세요. 권한 하나만 필요하다면 대신 `canReadCatalog: session.roles.includes('catalog:read')`처럼 불리언 값을 저장하고 `authorize`에서 `caller.canReadCatalog`를 검사해도 됩니다.
 
+`lookupProducts`를 호출하기 전에 인증된 세션의 조직 ID가 유효하고 역할 목록이 문자열 배열인지 확인하세요. 검증이나 복사에 실패하면 호스트에서 조회를 거절하세요. 원본 세션을 대신 실행기에 전달하지 마세요.
+
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';

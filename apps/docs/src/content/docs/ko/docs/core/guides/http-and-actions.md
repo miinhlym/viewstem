@@ -194,6 +194,8 @@ console.log('Upstream calls:', upstreamCalls);
 
 한 건을 처리하는 동안 추가 요청은 기다리지 않고 거절됩니다. 이 서비스는 경로와 입력의 유효성을 공개하지 않기 위해 미등록 경로, 승인 거절, 포화에 모두 빈 403 응답을 보냅니다. 응답 시간은 달라질 수 있습니다. 상위 API 실패는 502로 구분합니다.
 
+`lookup`을 호출하기 전에 인증된 세션에서 [이번 조회에 필요한 신원과 권한을 복사하세요](../../http/#조회-중-호출자-정보-유지). 복사한 값을 `caller`로 전달하고 조회가 끝날 때까지 변경하지 마세요.
+
 ```js title="bounded-lookup.mjs"
 import { createRegistry } from '@viewstem/core';
 import { createServerExecutor } from '@viewstem/core/http';
