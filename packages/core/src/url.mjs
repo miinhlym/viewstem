@@ -55,6 +55,8 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
   let previousKeys = connectionTokens.get(previous);
   if (!options && !previousKeys) fail('INVALID_DEFINITION');
   const { adapter, io, prepared = [], keys = new Set(), limits } = options ? prepareStateUrl(store, options) : {};
+  // Only validated bindings can identify a single target before admission.
+  const beginUrlMutation = bindings => store.beginMutation(bindings.length === 1 ? bindings[0].target.address : undefined);
   const { restore = true, onError } = options ?? {};
   const token = {};
   let claims;
@@ -162,7 +164,7 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     if(!open()||paused||!started||initialized)return;
     for(const binding of prepared)binding.baseline=store.baseline(binding.target);
     if(!prepared.every(binding=>binding.baseline.status!=='pending'))return;
-    if (restorePending && !checked) store.beginMutation();
+    if (restorePending && !checked) beginUrlMutation(prepared);
     initialized=true;
     if (restorePending) applyRestore(failConnect);
     else {
@@ -189,14 +191,14 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       else if (open()) report(caught, 'restore');
     };
     try {
-      if (!checked) store.beginMutation();
+      if (!checked) beginUrlMutation(prepared);
       applyRestore(onFailure);
     }
     catch (caught) { onFailure(caught); }
   };
   const restoreNow=(external = false)=>{
     if(!open()||paused||!started)return;
-    try { store.beginMutation(); }
+    try { beginUrlMutation(prepared); }
     catch (caught) {
       if (!store.isDrainDenial(caught)) throw caught;
       if (external || !readyState) failConnect(caught);
@@ -373,9 +375,9 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     },
     async removeOwned(selected = prepared.map(binding => binding.target)) {
       if (!open() || paused) return { applied: false };
-      const selectedKeys = prepared.filter(binding => selected.includes(binding.target)).map(binding => binding.key);
-      if (!selectedKeys.length) return { applied: true };
-      try { store.beginMutation(); }
+      const matched = prepared.filter(binding => selected.includes(binding.target));
+      if (!matched.length) return { applied: true };
+      try { beginUrlMutation(matched); }
       catch (caught) {
         if (!store.isDrainDenial(caught)) throw caught;
         reportDenial(caught, 'replace-cleanup');
@@ -384,9 +386,9 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       const current = ++revision;
       cleanupRevision = current;
       const isCurrent = () => open() && !paused && revision === current;
-      for (const key of selectedKeys) dirty.delete(key);
+      for (const { key } of matched) dirty.delete(key);
       try {
-        return await io.writeOwned(Object.fromEntries(selectedKeys.map(key => [key, null])), { mode: 'replace', isCurrent });
+        return await io.writeOwned(Object.fromEntries(matched.map(({ key }) => [key, null])), { mode: 'replace', isCurrent });
       } catch (caught) {
         if (isCurrent()) report(caught, 'replace-cleanup');
         return { applied: false };

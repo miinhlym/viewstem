@@ -442,6 +442,48 @@ test('Clock cleanup with no enclosing listener records its known mutation target
   queued.write(2); assert.equal(queued.read(), 2); store.dispose();
 });
 
+for (const mode of ['clock', 'untrusted', 'restore', 'external', 'remove', 'multiple']) {
+  test(`cleanup denial reports a known target without calling host getters (${mode})`, async () => {
+    let owner, touched = 0, removal;
+    const { store, queued } = atFeedbackStart(({ store }) => store.transaction(() => owner.dispose()), 9999,
+      ({ store, scope, trigger, queued }) => {
+        owner = store.createScope();
+        const time = scope.registerState('time', { schema: integer, initial: 0 });
+        const endpoint = memoryUrl();
+        const bindings = [{ target: queued }];
+        if (mode === 'multiple' || mode === 'remove') bindings.unshift({ target: trigger });
+        const connection = store.connectUrl({ adapter: endpoint.adapter, bindings, restore: false });
+        const clock = { get now() { touched++; return () => 0; }, subscribe: () => () => {} };
+        owner.connectClock(time, { now: () => 0, subscribe: () => () => {
+          if (mode === 'clock') scope.connectClock(queued, clock);
+          else if (mode === 'untrusted') scope.connectClock({ get address() { touched++; return queued.address; } }, clock);
+          else if (mode === 'external') endpoint.navigate('?p.queued=8');
+          else if (mode === 'remove') removal = connection.removeOwned([queued]);
+          else connection.restore();
+        } });
+        return {};
+      });
+    if (mode === 'remove') assert.deepEqual(await removal, { applied: false });
+    assert.equal(touched, 0, mode);
+    assert.equal(queued.read(), 1, mode);
+    const errors = store.getDiagnostics();
+    assert.deepEqual(errors.map(error => error.code), ['LIMIT_EXCEEDED'], mode);
+    const expected = { reason: 'work', round: 3 };
+    if (mode !== 'untrusted' && mode !== 'multiple') expected.state = queued.address;
+    assert.deepEqual(JSON.parse(errors[0].location), expected, mode);
+    queued.write(2); assert.equal(queued.read(), 2);
+    store.dispose();
+  });
+}
+
+test('the observed State takes precedence over a denied Clock target', () => {
+  const { store, queued } = atFeedbackStart(({ scope, trigger }) => {
+    assert.throws(() => scope.connectClock(trigger, { now: () => 9, subscribe: () => () => {} }), { code: 'LIMIT_EXCEEDED' });
+  }, 10000);
+  assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location).state, queued.address);
+  store.dispose();
+});
+
 test('C03 expected-kind registry lookup never falls back to Component', () => {
   const registry = createRegistry(); bindTestComponents(registry, [{ kind: 'Component', id: 'same', spec: {} }]);
   assert.throws(() => registry.get('Query', 'same'), { code: 'REFERENCE_NOT_FOUND' });

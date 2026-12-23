@@ -321,7 +321,7 @@ export class StateStore {
     };
     const scope = Object.freeze({ scopeId,
       connectClock(target, clock) {
-        store.beginMutation();
+        store.beginMutation(isStateHandle(target) ? target.address : undefined);
         current();
         const cell = store.#cellFor(target);
         if (cell.derived) fail('READ_ONLY');
