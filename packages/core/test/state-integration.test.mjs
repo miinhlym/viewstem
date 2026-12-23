@@ -8,6 +8,212 @@ import { compileCel } from '@viewstem/core/cel';
 const integer = { type: 'integer' }, string = { type: 'string' }, date = { 'x-viewstem-type': 'date' };
 const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
+// The trigger's queued write enters round 1; only starts made by its delivery
+// consume the work counter. Keep the callbacks finite independently of limits.
+function atFeedbackStart(run, used = 9999, prepare = () => ({})) {
+  const store = createStateStore(), scope = store.createScope();
+  const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });
+  const queued = scope.registerState('queued', { schema: integer, initial: 0 });
+  const prepared = prepare({ store, scope, trigger, queued });
+  let result, caught, ran = false;
+  const start = store.subscribe(trigger.address, ({ changes }) => { if (changes.length) queued.write(1); });
+  const execute = store.subscribe(queued.address, ({ changes }) => {
+    if (!changes.length || ran) return;
+    ran = true;
+    for (let index = 0; index < used; index++) store.transaction(() => {});
+    try { result = run({ store, scope, trigger, queued, ...prepared }); } catch (error) { caught = error; }
+  });
+  trigger.write(1);
+  start(); execute();
+  // Assertions in isolated listeners would otherwise become Store diagnostics.
+  if (caught) throw caught;
+  return { store, scope, trigger, queued, result };
+}
+
+test('feedback charges failed and empty transactions at entry, and batches transaction internals once', () => {
+  for (const mode of ['empty', 'throw', 'writeBatch', 'transaction', 'invalid']) {
+    const sentinel = Error('rollback');
+    let failure, refusal, finalValue, created;
+    const { store, queued } = atFeedbackStart(({ store, scope, queued }) => {
+      if (mode === 'empty') store.transaction(() => {});
+      if (mode === 'throw') try { store.transaction(() => { queued.write(7); throw sentinel; }); } catch (error) { failure = error; }
+      if (mode === 'writeBatch') store.writeBatch([[queued, 7]]);
+      if (mode === 'transaction') store.transaction(() => {
+        queued.write(7); queued.write(8); store.transaction(() => {});
+        created = store.createScope(); created.registerState('nested', { schema: integer, initial: 9 });
+      });
+      if (mode === 'invalid') try { queued.write('bad'); } catch (error) { failure = error; }
+      try { store.transaction(() => { finalValue = 'must not run'; }); } catch (error) { refusal = error; }
+    });
+    assert.equal(finalValue, undefined, mode);
+    if (mode === 'invalid') assert.equal(failure.code, 'TYPE_MISMATCH');
+    else assert.equal(failure, mode === 'throw' ? sentinel : undefined);
+    assert.equal(refusal.code, 'LIMIT_EXCEEDED');
+    assert.equal(queued.read(), mode === 'writeBatch' ? 7 : mode === 'transaction' ? 8 : 1);
+    if (created) assert.equal(created.getState('nested').read(), 9);
+    assert.equal(store.getDiagnostics().length, 1);
+    assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'work', round: 2, state: queued.address });
+    queued.write(2); assert.equal(queued.read(), 2); store.dispose();
+  }
+});
+
+test('the final admitted operation owns preparation despite independent getter reentry', () => {
+  let reentrant, denied, iterations = 0;
+  const { store, queued } = atFeedbackStart(({ store, queued }) => {
+    store.writeBatch({ [Symbol.iterator]() {
+      iterations++;
+      try { queued.write(99); } catch (error) { reentrant = error; }
+      return [[queued, 7]][Symbol.iterator]();
+    } });
+    try { queued.reset(); } catch (error) { denied = error; }
+  });
+  assert.equal(iterations, 1); assert.equal(queued.read(), 7);
+  assert.equal(reentrant.code, 'LIMIT_EXCEEDED'); assert.equal(denied, reentrant);
+  assert.equal(store.getDiagnostics().length, 1); store.dispose();
+});
+
+test('refused entry points have no preparation, initialization or acquisition effects', async () => {
+  let denial, touched = 0, calls = 0;
+  const { store, scope, queued } = atFeedbackStart(({ store, scope, queued }) => {
+    const refuse = operation => { try { operation(); } catch (error) { denial ??= error; if (error !== denial) throw Error('denial identity changed'); calls++; } };
+    const changes = { [Symbol.iterator]() { touched++; return [][Symbol.iterator](); } };
+    const declaration = { get schema() { touched++; return integer; }, initial: 5 };
+    refuse(() => queued.write(5)); refuse(() => queued.reset());
+    refuse(() => store.writeBatch(changes)); refuse(() => scope.removeState('queued'));
+    refuse(() => scope.registerState('refused', declaration)); refuse(() => scope.replaceState('queued', declaration));
+    refuse(() => store.transaction(() => touched++)); refuse(() => store.createScope());
+    refuse(() => store.registerReaction(scope, { get watch() { touched++; return [queued]; }, target: queued, value: 0 }));
+    refuse(() => scope.connectClock(queued, { now() { touched++; return 5; }, subscribe() { touched++; return () => {}; } }));
+  }, 10000);
+  await tick();
+  assert.equal(calls, 10); assert.equal(touched, 0); assert.equal(queued.read(), 1);
+  assert.throws(() => scope.getState('refused'), { code: 'REFERENCE_NOT_FOUND' });
+  assert.equal(store.getDiagnostics().length, 1); assert.equal(denial.code, 'LIMIT_EXCEEDED'); store.dispose();
+});
+
+test('filtered listener address and unrelated failures survive atomic batch refusal', () => {
+  const store = createStateStore(), scope = store.createScope();
+  const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });
+  const a = scope.registerState('a', { schema: integer, initial: 0 });
+  const b = scope.registerState('b', { schema: integer, initial: 0 });
+  const seen = [], unrelated = { code: 'ASSERTION_FAILED' };
+  store.subscribe(trigger.address, ({ changes }) => { if (changes.length) store.writeBatch([[a, 1], [b, 1]]); });
+  store.subscribe(b.address, ({ changes }) => {
+    if (!changes.length) return;
+    for (let index = 0; index < 10000; index++) store.transaction(() => {});
+    b.write(2);
+  });
+  store.subscribe(b.address, ({ changes }) => { if (changes.length) throw unrelated; });
+  store.subscribe([a.address, b.address], ({ changes }) => { if (changes.length) seen.push([changes.map(change => change.target.name), a.read(), b.read()]); });
+  assert.doesNotThrow(() => trigger.write(1));
+  assert.deepEqual(seen, [[['a', 'b'], 1, 1]]);
+  assert.deepEqual(store.getDiagnostics().map(error => error.code), ['LIMIT_EXCEEDED', 'ASSERTION_FAILED']);
+  assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'work', round: 2, state: b.address });
+  store.dispose();
+});
+
+test('accepted final Clock initialization buffers once and rejects independent reentrant acquisition', () => {
+  let reentrant, stops = 0, subscriptions = 0, ticks, stop;
+  const { store, scope, queued } = atFeedbackStart(({ scope, queued }) => {
+    stop = scope.connectClock(queued, {
+      now() { try { scope.connectClock(queued, { now: () => 99, subscribe: () => () => {} }); } catch (error) { reentrant = error; } return 5; },
+      subscribe(listener) { subscriptions++; ticks = listener; listener(6); return () => stops++; },
+    });
+  });
+  assert.equal(reentrant.code, 'LIMIT_EXCEEDED'); assert.equal(subscriptions, 1);
+  assert.equal(queued.read(), 6); assert.equal(store.getDiagnostics().length, 1);
+  ticks(7); assert.equal(queued.read(), 7);
+  scope.dispose(); stop(); assert.equal(stops, 1); ticks(8); store.dispose();
+});
+
+test('Scope and Reaction acquisition cost a start while direct repeated cleanup remains available', () => {
+  for (const kind of ['scope', 'reaction']) {
+    let release, denial, acquired;
+    const { store, scope, trigger, queued } = atFeedbackStart(({ store, scope, trigger, queued }) => {
+      if (kind === 'scope') { acquired = store.createScope(); release = () => acquired.dispose(); }
+      else release = store.registerReaction(scope, { watch: [trigger], target: queued, value: 4 });
+      try { store.createScope(); } catch (error) { denial = error; }
+      for (let index = 0; index < 10000; index++) release();
+    });
+    assert.equal(denial.code, 'LIMIT_EXCEEDED'); assert.equal(store.getDiagnostics().length, 1);
+    if (kind === 'scope') assert.throws(() => acquired.registerState('late', { schema: integer }), { code: 'CANCELLED' });
+    else { trigger.write(2); assert.equal(queued.read(), 1); }
+    scope.dispose(); store.dispose();
+  }
+});
+
+test('cleanup after refusal cannot acquire new Scope or mutate, and Clock stop diagnoses only independent failures', () => {
+  let stopDenial, stopCalls = 0;
+  const store = createStateStore(), scope = store.createScope(), owner = store.createScope();
+  const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });
+  const queued = scope.registerState('queued', { schema: integer, initial: 0 });
+  const stops = [], failure = { code: 'ASSERTION_FAILED' };
+  stops.push(owner.connectClock(queued, { now: () => 0, subscribe: () => () => {
+    stopCalls++; try { store.createScope(); } catch (error) { stopDenial = error; } queued.write(8);
+  } }));
+  stops.push(owner.connectClock(queued, { now: () => 0, subscribe: () => () => { stopCalls++; throw failure; } }));
+  store.subscribe(trigger.address, ({ changes }) => { if (changes.length) queued.write(1); });
+  const unsubscribe = store.subscribe(queued.address, ({ changes }) => {
+    if (!changes.length) return;
+    for (let index = 0; index < 10000; index++) store.transaction(() => {});
+    try { queued.write(7); } catch {}
+    owner.dispose(); owner.dispose();
+  });
+  trigger.write(1); unsubscribe();
+  assert.equal(stopCalls, 2); assert.equal(stopDenial.code, 'LIMIT_EXCEEDED');
+  assert.equal(queued.read(), 1);
+  assert.deepEqual(store.getDiagnostics().map(error => error.code), ['LIMIT_EXCEEDED', 'ASSERTION_FAILED']);
+  for (const stop of stops) stop(); assert.equal(stopCalls, 2);
+  queued.write(9); assert.equal(queued.read(), 9); store.dispose();
+});
+
+test('a final admitted stale replay retains atomic rollback and releases tentative Clock resources', () => {
+  let stops = 0, created, denial;
+  const { store, scope, queued } = atFeedbackStart(({ store, scope, trigger, queued }) => {
+    scope.replaceState('trigger', { schema: integer, initial: 2 });
+    for (let index = 0; index < 9998; index++) store.transaction(() => {});
+    store.transaction(() => {
+      queued.write(9); trigger.write(9);
+      created = store.createScope();
+      created.connectClock(queued, { now: () => 8, subscribe: () => () => stops++ });
+    });
+    try { store.createScope(); } catch (error) { denial = error; }
+  }, 0);
+  assert.equal(denial.code, 'LIMIT_EXCEEDED'); assert.equal(queued.read(), 1);
+  assert.equal(scope.getState('trigger').read(), 2); assert.equal(stops, 1);
+  assert.throws(() => created.registerState('late', { schema: integer }), { code: 'CANCELLED' });
+  assert.deepEqual(store.getDiagnostics().map(error => error.code), ['LIMIT_EXCEEDED', 'CANCELLED']);
+  queued.write(2); assert.equal(queued.read(), 2); store.dispose();
+});
+
+test('tentative Scope disposal rolls back at the final start without stopping its Clock', () => {
+  let owner, stop, tickClock, stops = 0, caught, denial;
+  const rollback = Error('tentative rollback');
+  const { store, queued } = atFeedbackStart(({ store }) => {
+    try { store.transaction(() => { owner.dispose(); throw rollback; }); } catch (error) { caught = error; }
+    try { store.createScope(); } catch (error) { denial = error; }
+  }, 9999, ({ store, queued }) => {
+    owner = store.createScope();
+    stop = owner.connectClock(queued, { now: () => 0, subscribe(listener) { tickClock = listener; return () => stops++; } });
+    return {};
+  });
+  assert.equal(caught, rollback); assert.equal(denial.code, 'LIMIT_EXCEEDED');
+  assert.equal(stops, 0); assert.equal(queued.read(), 1); tickClock(2); assert.equal(queued.read(), 2);
+  owner.dispose(); stop(); assert.equal(stops, 1); assert.equal(store.getDiagnostics().length, 1); store.dispose();
+});
+
+test('Clock cleanup with no enclosing listener records its known mutation target', () => {
+  let owner, stops = 0;
+  const { store, queued } = atFeedbackStart(({ store }) => store.transaction(() => owner.dispose()), 9999, ({ store, queued }) => {
+    owner = store.createScope();
+    owner.connectClock(queued, { now: () => 0, subscribe: () => () => { stops++; queued.write(9); } });
+    return {};
+  });
+  assert.equal(stops, 1); assert.equal(queued.read(), 1); assert.equal(store.getDiagnostics().length, 1);
+  assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'work', round: 3, state: queued.address });
+  queued.write(2); assert.equal(queued.read(), 2); store.dispose();
+});
+
 test('C03 expected-kind registry lookup never falls back to Component', () => {
   const registry = createRegistry(); bindTestComponents(registry, [{ kind: 'Component', id: 'same', spec: {} }]);
   assert.throws(() => registry.get('Query', 'same'), { code: 'REFERENCE_NOT_FOUND' });

@@ -32,3 +32,25 @@ export function memoryUrl(initial = 'https://example.test/view', { delayed = fal
 }
 export const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 export const link = values => `https://example.test/view?${new URLSearchParams(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)]))}`;
+
+// Execute at a real second-round subscriber boundary, with a precise number of
+// starts remaining. Empty transactions count without adding notification work.
+export function withUrlStartBudget({ store, scope }, remaining, run) {
+  const trigger = scope.registerState('url-budget', { schema: { type: 'integer' }, initial: 0 });
+  let unexpected, ran = false;
+  const stop = store.subscribe(trigger.address, ({ changes }) => {
+    if (!changes.length) return;
+    if (trigger.read() === 1) trigger.write(2);
+    else {
+      try {
+        for (let i = remaining; i < 10000; i++) store.transaction(() => {});
+        ran = true;
+        run();
+      } catch (caught) { unexpected = caught; }
+    }
+  });
+  trigger.write(1);
+  stop();
+  if (unexpected) throw unexpected;
+  if (!ran) throw Error('Did not reach the URL feedback boundary');
+}

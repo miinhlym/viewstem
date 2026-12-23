@@ -45,8 +45,8 @@ function scopeHandle(implementation) {
   if (scopeHandles.has(implementation)) return scopeHandles.get(implementation);
   const result = handle({
     scopeId: implementation.scopeId,
-    registerState: (name, declaration) => implementation.registerState(name, stateDeclaration(declaration)),
-    replaceState: (name, declaration) => implementation.replaceState(name, stateDeclaration(declaration)),
+    registerState: (name, declaration) => implementation.registerState(name, declaration),
+    replaceState: (name, declaration) => implementation.replaceState(name, declaration),
     getState: name => implementation.getState(name),
     connectClock: (target, clock) => implementation.connectClock(target, clock),
     removeState: name => implementation.removeState(name),
@@ -58,7 +58,7 @@ function scopeHandle(implementation) {
 function storeHandle(implementation) {
   if (storeHandles.has(implementation)) return storeHandles.get(implementation);
   const result = handle({
-    createScope: () => scopeHandle(implementation.createScope()),
+    createScope: () => scopeHandle(implementation.createScope(stateDeclaration)),
     transaction: run => implementation.transaction(run),
     subscribe: (selector, listener) => implementation.subscribe(selector, listener),
     writeBatch(changes, ...unsupported) {

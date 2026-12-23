@@ -31,6 +31,40 @@ Returns a `StateStore` with no scopes. A host-created store can be injected into
 
 Reactions are part of the same change settlement. If the caller explicitly writes a reaction's target in that batch, the explicit write wins for that settlement. Listener-triggered writes are queued rather than changing the observation currently being delivered. Listener exceptions are recorded as diagnostics.
 
+## Synchronous subscriber feedback
+
+For subscriber wiring, choose a single writer for each State and keep writes one-way. For example, the host writes `source` and only this subscriber writes `doubled`.
+
+```js
+import { createStateStore } from '@viewstem/core';
+
+const store = createStateStore();
+const scope = store.createScope();
+const source = scope.registerState('source', { schema: { type: 'number' }, initial: 0 });
+const doubled = scope.registerState('doubled', { schema: { type: 'number' }, initial: 0 });
+const key = JSON.stringify([source.address.scopeId, source.address.name]);
+const stop = store.subscribe(source.address, observation => {
+  if (!observation.changes.length) return;
+  const snapshot = observation.states[key];
+  if (snapshot?.status === 'ready') doubled.write(snapshot.value * 2);
+});
+source.write(3);
+console.log(doubled.read()); // 6
+stop();
+store.dispose();
+```
+
+The Store processes writes from subscribers before the original call returns. A listener that writes back to its own input can keep the caller waiting indefinitely. Two fixed limits stop that feedback.
+
+- **512 rounds.** The original change is round 0. All writes its listeners queue form round 1. Writes queued while processing round 1 form round 2, and so on.
+- **10,000 follow-up operations.** Counting starts with operations for round 2. One batch or outer transaction counts once, including replay. Independent calls count separately, including Scope and Reaction creation, Clock setup and URL operations. Failed attempts, unchanged writes and read-only transactions still count. The number of listeners and values does not.
+
+When a listener exceeds either limit, the Store refuses further mutations in that chain. Direct Store calls throw `LIMIT_EXCEEDED` inside the listener. Other listeners still run and accepted work finishes in FIFO order. Reads, subscriptions and disposal remain available. Changes initiated by cleanup face the same limits. See [URL failure handling](../url/#subscriber-feedback-and-url-failures).
+
+Check `store.getDiagnostics()` for one limit error per chain, even if a listener caught it. Parse its `location` as JSON. The `reason` is `rounds` or `work` (rounds take precedence), `round` is the attempted round, and optional `state` gives the first observed address or a known target as `{ scopeId, name }`. No State values are included.
+
+Counters reset after the queue drains. Subscriptions and diagnostics remain. Remove the feedback source before retrying. A long but finite chain can also reach a limit. These checks cover synchronous writes in one Store. They do not bound the first round's size, elapsed time, asynchronous loops, cross-Store loops or recursion inside host code. See [Share State and synchronize a URL](../guides/state-and-url/) for host wiring.
+
 ## StateScope
 
 `scopeId` identifies the namespace. All names below are relative to that scope.

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { StateStore, keyOf } from '../src/state.mjs';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 
 const integer = { type: 'integer' }, number = { type: 'number' };
 const set = items => ({ 'x-viewstem-type': 'set', items });
@@ -12,6 +13,225 @@ const defer = () => { let resolve, reject; const promise = new Promise((a, b) =>
 const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
 function rejectedWrite(cell, value) { const before = cell.getSnapshot(); assert.throws(() => cell.write(value)); assert.equal(cell.getSnapshot(), before); }
 const plain = value => JSON.parse(JSON.stringify(value));
+
+// A parent process deadline can stop a synchronous drain regression; node:test's
+// timeout cannot interrupt the JavaScript stack being exercised here.
+function feedbackProcess(run) {
+  execFileSync(process.execPath, ['--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { StateStore, keyOf } from ${JSON.stringify(new URL('../src/state.mjs', import.meta.url).href)};
+    (${run.toString()})();
+  `], { timeout: 20000, stdio: 'pipe' });
+}
+
+await test('feedback inverse listeners keep the FIFO committed prefix, diagnose once, and recover twice', () => feedbackProcess(() => {
+  const store = new StateStore(), scope = store.createScope();
+  const a = scope.registerState('a', { schema: { type: 'boolean' }, initial: false });
+  const b = scope.registerState('b', { schema: { type: 'boolean' }, initial: false });
+  for (let trip = 0; trip < 2; trip++) {
+    const seen = [], denied = [];
+    let callbacks = 0;
+    const forward = store.subscribe(a.address, ({ changes, values }) => {
+      if (!changes.length) return;
+      if (++callbacks > 1500) throw Error('independent feedback cutoff');
+      try { b.write(values[keyOf(a.address)]); } catch (error) { denied.push(error); }
+    });
+    const inverse = store.subscribe(b.address, ({ changes, values }) => {
+      if (!changes.length) return;
+      if (++callbacks > 1500) throw Error('independent feedback cutoff');
+      try { a.write(!values[keyOf(b.address)]); } catch (error) { denied.push(error); }
+    });
+    const passive = store.subscribe(null, ({ changes }) => {
+      if (changes.length) seen.push([changes[0].target.name, a.read(), b.read()]);
+    });
+    assert.doesNotThrow(() => a.write(true));
+    assert.equal(callbacks, 513);
+    assert.equal(seen.length, 513);
+    for (let index = 0; index < seen.length; index++) {
+      assert.deepEqual(seen[index], [index % 2 ? 'b' : 'a', index % 4 < 2, index % 4 === 1 || index % 4 === 2]);
+    }
+    assert.deepEqual([a.read(), b.read()], [true, false]);
+    assert.equal(denied.length, 1);
+    const diagnostics = store.getDiagnostics();
+    assert.equal(diagnostics.length, trip + 1);
+    assert.equal(diagnostics[trip].code, 'LIMIT_EXCEEDED');
+    assert.deepEqual(JSON.parse(diagnostics[trip].location), { reason: 'rounds', round: 513, state: a.address });
+    forward(); inverse(); passive();
+    const recovered = [];
+    const fresh = store.subscribe(a.address, ({ values }) => recovered.push(values[keyOf(a.address)]));
+    assert.doesNotThrow(() => a.write(false));
+    assert.equal(a.read(), false);
+    assert.deepEqual(recovered, [true, false]); fresh();
+  }
+  store.dispose();
+}));
+
+await test('terminating copy listeners and removal preserve ordinary feedback behavior', () => feedbackProcess(() => {
+  for (const remove of [false, true]) {
+    const store = new StateStore(), scope = store.createScope();
+    const a = scope.registerState('a', { schema: true, initial: false });
+    const b = scope.registerState('b', { schema: true, initial: false });
+    const seen = [];
+    store.subscribe(a.address, ({ changes }) => { if (changes.length) remove ? scope.removeState('b') : b.write(a.read()); });
+    store.subscribe(b.address, ({ changes }) => { if (changes.some(change => change.kind === 'updated')) a.write(b.read()); });
+    store.subscribe(null, ({ changes }) => { if (changes.length) seen.push(changes.map(change => change.target.name)); });
+    a.write(true);
+    assert.deepEqual(seen, [['a'], ['b']]);
+    assert.deepEqual(store.getDiagnostics(), []);
+    if (remove) assert.throws(() => b.read(), { code: 'CANCELLED' });
+    else assert.deepEqual([a.read(), b.read()], [true, true]);
+    store.dispose();
+  }
+  const store = new StateStore(), scope = store.createScope();
+  const a = scope.registerState('a', { schema: true, initial: false });
+  const b = scope.registerState('b', { schema: true, initial: false });
+  let changes = 0;
+  store.subscribe(a.address, ({ changes }) => { if (changes.length) b.write(a.read()); });
+  const inverse = store.subscribe(b.address, ({ changes }) => { if (changes.length) a.write(!b.read()); });
+  store.subscribe(a.address, ({ changes: delta }) => { if (delta.length) changes++; });
+  inverse(); a.write(true);
+  assert.equal(changes, 1); assert.equal(b.read(), true); assert.deepEqual(store.getDiagnostics(), []);
+  store.dispose();
+}));
+
+await test('passive observers and a single large batch never debit per observer or changed value', () => feedbackProcess(() => {
+  {
+    const store = new StateStore(), scope = store.createScope();
+    const trigger = scope.registerState('trigger', { schema: { type: 'integer' }, initial: 0 });
+    const lane = scope.registerState('lane', { schema: { type: 'integer' }, initial: 0 });
+    let passive = 0;
+    for (let index = 0; index < 10001; index++) store.subscribe(lane.address, ({ changes }) => { if (changes.length) passive++; });
+    store.subscribe(trigger.address, ({ changes }) => { if (changes.length) lane.write(1); });
+    trigger.write(1);
+    assert.equal(passive, 10001); assert.deepEqual(store.getDiagnostics(), []); store.dispose();
+  }
+  const store = new StateStore(), scope = store.createScope();
+  const trigger = scope.registerState('trigger', { schema: { type: 'integer' }, initial: 0 });
+  const lane = scope.registerState('lane', { schema: { type: 'integer' }, initial: 0 });
+  let finalBatch;
+  const cells = Array.from({ length: 10001 }, (_, index) => scope.registerState(`batch-${index}`, { schema: { type: 'integer' }, initial: 0 }));
+  store.subscribe(trigger.address, ({ changes }) => { if (changes.length) lane.write(1); });
+  store.subscribe(lane.address, ({ changes }) => { if (changes.length) store.writeBatch(cells.map(cell => [cell, 1])); });
+  store.subscribe(cells.map(cell => cell.address), ({ changes }) => { if (changes.length) finalBatch = changes; });
+  trigger.write(1);
+  assert.equal(finalBatch.length, 10001);
+  assert.ok(cells.every(cell => cell.read() === 1)); assert.deepEqual(store.getDiagnostics(), []);
+  store.dispose();
+}));
+
+await test('serial round boundaries and nested initial deliveries count starts without dropping observers', () => feedbackProcess(() => {
+  for (const length of [257, 511, 512, 513]) {
+    const store = new StateStore(), scope = store.createScope();
+    const cell = scope.registerState('value', { schema: { type: 'integer' }, initial: 0 });
+    let changes = 0, passive = 0;
+    const stop = store.subscribe(cell.address, ({ changes: delta }) => {
+      if (!delta.length) return;
+      if (++changes > 1500) throw Error('independent serial cutoff');
+      if (cell.read() <= length) cell.write(cell.read() + 1);
+    });
+    store.subscribe(cell.address, ({ changes }) => { if (changes.length) passive++; });
+    cell.write(1);
+    assert.equal(cell.read(), Math.min(length + 1, 513));
+    assert.equal(passive, Math.min(length + 1, 513));
+    const errors = store.getDiagnostics();
+    assert.equal(errors.length, length === 513 ? 1 : 0);
+    if (errors.length) assert.deepEqual(JSON.parse(errors[0].location), { reason: 'rounds', round: 513, state: cell.address });
+    stop(); cell.write(0); assert.equal(cell.read(), 0); store.dispose();
+  }
+  const store = new StateStore(), scope = store.createScope();
+  const cell = scope.registerState('value', { schema: { type: 'integer' }, initial: 0 });
+  const unsubs = []; let calls = 0;
+  unsubs.push(store.subscribe(cell.address, ({ changes }) => {
+    if (!changes.length) return;
+    if (++calls > 1500) throw Error('independent initial cutoff');
+    unsubs.push(store.subscribe(cell.address, ({ changes: initial }) => { if (!initial.length) cell.write(cell.read() + 1); }));
+  }));
+  cell.write(1);
+  assert.equal(calls, 513); assert.equal(cell.read(), 513);
+  assert.equal(store.getDiagnostics().length, 1);
+  assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'rounds', round: 513, state: cell.address });
+  for (const stop of unsubs) stop(); cell.write(0); assert.equal(cell.read(), 0); store.dispose();
+}));
+
+await test('work boundaries retain unrestricted first siblings and bounded FIFO descendants', () => feedbackProcess(() => {
+  for (const shape of ['siblings', 'descendants-9999', 'descendants-10000', 'descendants-10001', 'doubling', 'wide']) {
+    const store = new StateStore(), scope = store.createScope();
+    const cell = scope.registerState('value', { schema: { type: 'integer' }, initial: 0 });
+    let serial = 0, changes = 0, denial;
+    const seen = [];
+    const write = () => { try { cell.write(++serial); } catch (error) { denial ??= error; } };
+    const stop = store.subscribe(cell.address, ({ changes: delta }) => {
+      if (!delta.length) return;
+      if (++changes > 30000) throw Error('independent queue cutoff');
+      if (changes === 1) {
+        const width = shape === 'siblings' ? 10001 : shape === 'wide' ? 10000 : 1;
+        for (let index = 0; index < width; index++) write();
+      } else if (shape.startsWith('descendants') && changes === 2) {
+        for (let index = 0; index < Number(shape.split('-')[1]); index++) write();
+      } else if (shape === 'doubling') { write(); write(); }
+      else if (shape === 'wide') write();
+    });
+    store.subscribe(cell.address, ({ changes, values }) => { if (changes.length) seen.push(values[keyOf(cell.address)]); });
+    cell.write(-1);
+    const admitted = shape === 'siblings' ? 10001 : shape === 'wide' ? 20000
+      : shape === 'doubling' ? 10001 : 1 + Math.min(Number(shape.split('-')[1]), 10000);
+    assert.equal(changes, admitted + 1, shape);
+    assert.deepEqual(seen, [-1, ...Array.from({ length: admitted }, (_, index) => index + 1)], shape);
+    const limited = ['descendants-10001', 'doubling', 'wide'].includes(shape);
+    assert.equal(store.getDiagnostics().length, limited ? 1 : 0, shape);
+    assert.equal(!!denial, limited, shape);
+    if (limited) {
+      const location = JSON.parse(store.getDiagnostics()[0].location);
+      assert.equal(location.reason, 'work'); assert.equal(location.round, shape === 'doubling' ? 14 : shape === 'wide' ? 3 : 2);
+      assert.deepEqual(location.state, cell.address);
+    }
+    stop(); cell.write(0); assert.equal(cell.read(), 0); store.dispose();
+  }
+}));
+
+await test('initial feedback starts at round one and round refusal takes precedence over exhausted work', () => feedbackProcess(() => {
+  for (const initial of [true, false]) {
+    const store = new StateStore(), scope = store.createScope();
+    const cell = scope.registerState('value', { schema: { type: 'integer' }, initial: 0 });
+    let changes = 0;
+    const stop = store.subscribe(cell.address, ({ changes: delta }) => {
+      if (!delta.length) { if (initial) cell.write(1); return; }
+      if (++changes > 1500) throw Error('independent initial delivery cutoff');
+      // 9489 no-op starts plus 511 continuations exhaust work exactly when
+      // the final permitted round is delivered. Rounds must win the tie.
+      if (!initial && cell.read() === 2) for (let index = 0; index < 9489; index++) store.transaction(() => {});
+      cell.write(cell.read() + 1);
+    });
+    if (!initial) cell.write(1);
+    assert.equal(changes, initial ? 512 : 513);
+    assert.equal(cell.read(), changes);
+    assert.equal(store.getDiagnostics().length, 1);
+    assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'rounds', round: 513, state: cell.address });
+    stop(); cell.write(0); assert.equal(cell.read(), 0); store.dispose();
+  }
+}));
+
+await test('internal stage and pending initialization are refused before iterators or thenables attach', () => feedbackProcess(() => {
+  const store = new StateStore(), scope = store.createScope();
+  const trigger = scope.registerState('trigger', { schema: { type: 'integer' }, initial: 0 });
+  const lane = scope.registerState('lane', { schema: { type: 'integer' }, initial: 0 });
+  let calls = 0, effects = 0, first;
+  store.subscribe(trigger.address, ({ changes }) => { if (changes.length) lane.write(1); });
+  store.subscribe(lane.address, ({ changes }) => {
+    if (!changes.length) return;
+    for (let index = 0; index < 10000; index++) store.transaction(() => {});
+    const refuse = operation => { try { operation(); } catch (error) { first ??= error; if (error !== first) throw Error('internal denial identity changed'); calls++; } };
+    refuse(() => store.stageBatch({ [Symbol.iterator]() { effects++; return [][Symbol.iterator](); } }));
+    const declaration = { schema: { type: 'integer' }, pendingInitial: { get then() { effects++; return () => {}; } } };
+    refuse(() => scope.registerState('pending', declaration));
+    refuse(() => scope.replaceState('lane', declaration));
+  });
+  trigger.write(1);
+  assert.equal(calls, 3); assert.equal(effects, 0); assert.equal(lane.read(), 1);
+  assert.equal(store.getDiagnostics().length, 1);
+  assert.deepEqual(JSON.parse(store.getDiagnostics()[0].location), { reason: 'work', round: 2, state: lane.address });
+  assert.throws(() => scope.getState('pending'), { code: 'REFERENCE_NOT_FOUND' }); store.dispose();
+}));
 
 await test('computed rebind uses the latest callback and rejects a changed dependency cycle', () => {
   const { store, scope } = fixture();

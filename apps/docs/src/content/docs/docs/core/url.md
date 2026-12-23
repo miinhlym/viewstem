@@ -51,6 +51,21 @@ interface UrlAdapter {
 | `removeOwned(selected?): Promise<void \| { applied?: boolean }>` | Removes all or selected owned keys with replace history. Preserves pending State writes for keys outside the selection. |
 | `dispose(): void` | Stop observation and release key ownership. Does not implicitly remove URL keys. |
 
+## Subscriber feedback and URL failures
+
+URL operations share the [Store's synchronous subscriber feedback limit](../state-store/#synchronous-subscriber-feedback). Connection preparation is checked before key claims or adapter calls. Its immediate initial restore is included in that start. Buffered navigation signals and later restore attempts need their own checks, including retries after baseline readiness or pending work completes. Only public connections buffer pre-start signals. View-owned connections ignore them.
+
+| Refused operation | Result |
+|---|---|
+| `connectUrl()` preparation or terminal failure before startup returns | Throws `LIMIT_EXCEEDED` and releases partial resources. |
+| Explicit `connection.restore()` start on an already ready connection | Reports `kind: 'restore'` and returns void. It preserves the connection, key ownership and pending output. |
+| Manual restore before readiness, external navigation, deferred initial restore or an automatic restore retry | Closes the connection, releases observation and key ownership, invalidates pending writes and reports `kind: 'connect'`. Unsettled `ready` rejects. An already ready connection can also close. |
+| Nonempty public `removeOwned()` | Resolves `{ applied: false }` and reports `kind: 'replace-cleanup'`. Makes no adapter call and preserves revisions, pending output, initial restore, ownership and `ready`. The refusal schedules no retry. |
+
+Closed/paused `removeOwned()` calls and selections containing no owned keys keep their existing fast returns. Key removal changes URL content, so it is subject to the limit even though disposal itself is allowed. A `restore` or `replace-cleanup` refusal is reported once per connection, kind and active Store denial. A later terminal `connect` report remains independent. Read these errors through `getDiagnostics()` or `onError`. The Store also records its limit once for that drain.
+
+Committed State and synchronous adapter writes are preserved. Remove the feedback source before retrying. Closed connections do not reconnect automatically. A View-owned failure affects only its matching URL transition and allows later View/Query work to proceed. URL byte/item limits below are separate from subscriber feedback limits. Sharing the `LIMIT_EXCEEDED` code does not make them the same failure.
+
 ## Limits
 
 | Field | Default | Measures |

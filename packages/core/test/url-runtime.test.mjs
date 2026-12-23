@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRegistry, createStateStore } from '@viewstem/core';
 import { createRuntime } from './fixtures/runtime-operations.mjs';
 import { FakeClock } from './query-fixtures.mjs';
-import { memoryUrl, link, tick } from './fixtures/state/url-adapter.mjs';
+import { memoryUrl, link, tick, withUrlStartBudget } from './fixtures/state/url-adapter.mjs';
 const integer = { type: 'integer' }, path = value => ({ '@path': value });
 function fixture(endpoint = memoryUrl(), stateStore, options) {
   const registry = createRegistry(); bindTestComponents(registry, [{ kind: 'Component', id: 'Text', spec: { ports: { value: { kind: 'Value', schema: true } } } }]);
@@ -324,4 +324,86 @@ test('timed-out URL cleanup invalidates late writes and releases the queued upda
   assert.ok(view.getSnapshot().errors.some(error => error.kind === 'replace-cleanup' && error.code === 'TIMEOUT'));
   assert.equal(new URL(f.read()).searchParams.get('owned'), '8');
   assert.equal(new URL(f.read()).searchParams.get('keep'), '/');
+});
+
+for (const feedbackFirst of [true, false]) test(`terminal URL feedback denial preserves View and releases Query readiness (feedback first: ${feedbackFirst})`, async t => {
+  const store = createStateStore(), scope = store.createScope(), f = fixture(memoryUrl(link({ owned: 8 })), store);
+  const trigger = scope.registerState('round', { schema: integer, initial: 0 });
+  const subscribeFeedback = () => store.subscribe(trigger.address, ({ changes }) => {
+    if (!changes.length) return;
+    if (trigger.read() < 513) trigger.write(trigger.read() + 1);
+    else f.navigate(link({ owned: 9 }));
+  });
+  let stop;
+  if (feedbackFirst) stop = subscribeFeedback();
+  const queries = { rows: { query: {
+    ports: { value: { kind: 'Value', schema: integer, required: true } },
+    sources: { main: { datasource: { kind: 'Http', baseUrl: 'https://example.test' }, request: { method: 'GET', path: '/rows' } } },
+    transform: { input: path('/sources/main') },
+  }, inputs: { value: path('/states/value') } } };
+  const { view, initialComplete } = await f.runtime.createView({ view: f.spec(1, { queries }), url: f.url });
+  await initialComplete;
+  if (!feedbackFirst) stop = subscribeFeedback();
+  t.after(() => { stop(); f.runtime.dispose(); store.dispose(); });
+  trigger.write(1);
+  await tick();
+  assert.equal(view.getState('value').read(), 8);
+  assert.equal(store.getDiagnostics().length, 1);
+  assert.equal(JSON.parse(store.getDiagnostics()[0].location).round, 513);
+  assert.equal(f.listeners.size, 0);
+  assert.deepEqual(view.getSnapshot().errors.filter(item => item.code === 'LIMIT_EXCEEDED').map(item => item.kind), ['connect']);
+  view.getState('value').write(11);
+  await tick();
+  assert.equal(f.requests.at(-1).inputs.value, 11);
+  assert.equal(f.attempts.length, 0);
+  const replacement = await view.replace({ view: f.spec(3, { queries }), url: f.url });
+  await replacement.initialComplete;
+  assert.equal(f.listeners.size, 1);
+  assert.equal(view.getState('value').read(), 3);
+  assert.equal(f.requests.at(-1).inputs.value, 3);
+});
+
+test('View startup denial in final adapter write reports connect and runs the next queued update', async t => {
+  const store = createStateStore(), scope = store.createScope(), f = fixture(memoryUrl(), store);
+  const { view, initialComplete } = await f.runtime.createView({ view: f.spec(1) });
+  await initialComplete;
+  let listener, queued, stops = 0;
+  const adapter = { ...f.adapter,
+    subscribe(callback) {
+      listener = callback;
+      view.getState('value').write(10);
+      return () => { stops++; };
+    },
+    writeOwned(patch, options) {
+      const result = f.adapter.writeOwned(patch, options);
+      queued = view.update(f.spec(3), { states: { value: 12 } });
+      withUrlStartBudget({ store, scope }, 0, () => listener());
+      return result;
+    },
+  };
+  t.after(() => { f.runtime.dispose(); store.dispose(); });
+  const replacement = await view.replace({ view: f.spec(3), url: { adapter, bindings: f.url.bindings } });
+  const applied = await queued;
+  await applied.initialComplete;
+  await replacement.initialComplete.catch(() => {});
+  assert.equal(stops, 1);
+  assert.equal(view.getState('value').read(), 12);
+  assert.equal(store.getDiagnostics().length, 1);
+  assert.deepEqual(view.getSnapshot().errors.filter(item => item.code === 'LIMIT_EXCEEDED').map(item => item.kind), ['connect']);
+});
+
+test('View-owned startup ignores adapter signals delivered before subscribe returns', async t => {
+  const store = createStateStore(), scope = store.createScope(), f = fixture(memoryUrl(link({ owned: 8 })), store);
+  const { view, initialComplete } = await f.runtime.createView({ view: f.spec(1) });
+  await initialComplete;
+  const adapter = { ...f.adapter, subscribe(listener) {
+    withUrlStartBudget({ store, scope }, 0, () => { listener(); listener(); });
+    return f.adapter.subscribe(listener);
+  } };
+  t.after(() => { f.runtime.dispose(); store.dispose(); });
+  const replacement = await view.replace({ view: f.spec(3), url: { adapter, bindings: f.url.bindings } });
+  await replacement.initialComplete;
+  assert.equal(store.getDiagnostics().length, 0);
+  assert.equal(view.getState('value').read(), 3);
+  assert.equal(f.listeners.size, 1);
 });

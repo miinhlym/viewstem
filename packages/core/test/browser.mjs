@@ -48,6 +48,67 @@ try{
      })]);
    } finally { clearTimeout(timer); }
  });
+ await check('subscriber feedback yields a FIFO prefix, one diagnostic and independent browser recovery', async () => {
+   let timer, result;
+   try {
+     // The timer runs in Node, so even an accidentally nonterminating browser
+     // drain fails and reaches browser.close instead of hanging the suite.
+     result = await Promise.race([page.evaluate(() => {
+       const trips = [];
+       const store = Fixture.createStateStore(), scope = store.createScope();
+       const a = scope.registerState('a', { schema: { type: 'boolean' }, initial: false });
+       const b = scope.registerState('b', { schema: { type: 'boolean' }, initial: false });
+       for (let trip = 0; trip < 2; trip++) {
+         let calls = 0, passive = 0;
+         const stops = [store.subscribe(a.address, ({ changes }) => {
+           if (!changes.length) return;
+           if (++calls > 1500) throw Error('independent browser feedback cutoff');
+           b.write(a.read());
+         }), store.subscribe(b.address, ({ changes }) => {
+           if (!changes.length) return;
+           if (++calls > 1500) throw Error('independent browser feedback cutoff');
+           a.write(!b.read());
+         }), store.subscribe(null, ({ changes }) => { if (changes.length) passive++; })];
+         a.write(true);
+         trips.push({ calls, passive, values: [a.read(), b.read()], diagnostics: store.getDiagnostics() });
+         stops.forEach(stop => stop()); a.write(false);
+       }
+       store.dispose();
+       const queues = [];
+       for (const shape of ['descendants', 'doubling', 'wide']) {
+         const store = Fixture.createStateStore(), scope = store.createScope();
+         const cell = scope.registerState('value', { schema: { type: 'integer' }, initial: 0 });
+         let changes = 0, serial = 0;
+         const seen = [];
+         const write = () => cell.write(++serial);
+         const stop = store.subscribe(cell.address, ({ changes: delta }) => {
+           if (!delta.length) return;
+           if (++changes > 30000) throw Error('independent browser queue cutoff');
+           if (changes === 1) { for (let index = 0; index < (shape === 'wide' ? 10000 : 1); index++) write(); }
+           else if (shape === 'doubling') { write(); write(); }
+           else if (shape === 'wide') write();
+           else if (changes === 2) for (let index = 0; index < 10001; index++) write();
+         });
+         store.subscribe(cell.address, ({ changes }) => { if (changes.length) seen.push(cell.read()); });
+         cell.write(-1);
+         queues.push({ shape, changes, fifo: seen.every((value, index) => value === (index ? index : -1)), diagnostics: store.getDiagnostics() });
+         stop(); cell.write(0); queues.at(-1).recovered = cell.read(); store.dispose();
+       }
+       return { trips, queues };
+     }), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('browser feedback deadline exceeded')), 10000); })]);
+   } finally { clearTimeout(timer); }
+   for (const [index, trip] of result.trips.entries()) {
+     assert.equal(trip.calls, 513); assert.equal(trip.passive, 513); assert.deepEqual(trip.values, [true, false]);
+     assert.equal(trip.diagnostics.length, index + 1); assert.equal(trip.diagnostics[index].code, 'LIMIT_EXCEEDED');
+     const location = JSON.parse(trip.diagnostics[index].location);
+     assert.equal(location.reason, 'rounds'); assert.equal(location.round, 513); assert.equal(location.state.name, 'a');
+   }
+   for (const queue of result.queues) {
+     assert.equal(queue.changes, queue.shape === 'wide' ? 20001 : 10002); assert.equal(queue.fifo, true);
+     assert.equal(queue.recovered, 0); assert.equal(queue.diagnostics.length, 1); assert.equal(queue.diagnostics[0].code, 'LIMIT_EXCEEDED');
+     assert.equal(JSON.parse(queue.diagnostics[0].location).reason, 'work');
+   }
+ });
  await page.evaluate(()=>fixture.dispose());
  console.log(JSON.stringify({nodeVersion:process.version,chromium:browser.version(),checks,passed:checks.length,pageErrors,requests},null,2));
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

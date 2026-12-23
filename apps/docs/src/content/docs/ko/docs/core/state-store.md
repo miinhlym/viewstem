@@ -31,6 +31,40 @@ scope가 없는 `StateStore`를 반환합니다. 호스트가 만든 Store는 `c
 
 reaction은 같은 변경 확정 과정에 포함됩니다. 호출자가 같은 배치에서 reaction의 target을 명시적으로 썼다면 해당 확정 과정에서는 명시적 쓰기가 우선합니다. listener에서 발생한 쓰기는 현재 전달 중인 관찰값을 바꾸지 않고 큐에 들어갑니다. listener 예외는 진단으로 기록합니다.
 
+## 동기 구독자 피드백
+
+구독을 연결할 때 State마다 쓰기 주체를 하나로 정하고 쓰기를 단방향으로 유지하세요. 예를 들어 호스트는 `source`를 쓰고 이 구독자만 `doubled`를 씁니다.
+
+```js
+import { createStateStore } from '@viewstem/core';
+
+const store = createStateStore();
+const scope = store.createScope();
+const source = scope.registerState('source', { schema: { type: 'number' }, initial: 0 });
+const doubled = scope.registerState('doubled', { schema: { type: 'number' }, initial: 0 });
+const key = JSON.stringify([source.address.scopeId, source.address.name]);
+const stop = store.subscribe(source.address, observation => {
+  if (!observation.changes.length) return;
+  const snapshot = observation.states[key];
+  if (snapshot?.status === 'ready') doubled.write(snapshot.value * 2);
+});
+source.write(3);
+console.log(doubled.read()); // 6
+stop();
+store.dispose();
+```
+
+Store는 최초 호출이 반환되기 전에 구독자가 예약한 쓰기를 처리합니다. 구독자들이 서로의 입력을 계속 바꾸면 호출이 끝나지 않을 수 있어 두 가지 고정 한도를 적용합니다.
+
+- **최대 512회차**까지 처리합니다. 최초 변경은 0회차입니다. 그때 구독자들이 예약한 쓰기 전체가 1회차이고, 1회차를 처리하면서 예약한 쓰기는 2회차입니다.
+- **후속 작업은 최대 10,000회**까지 시작할 수 있습니다. 2회차를 위한 작업부터 셉니다. 배치나 최상위 트랜잭션은 나중에 변경을 반영하는 과정까지 합쳐 한 번으로 셉니다. Scope와 Reaction 생성, Clock 연결, URL 작업 등 독립적인 호출은 각각 셉니다. 실패한 시도, 같은 값을 쓰는 작업, 읽기만 하는 트랜잭션도 포함합니다. 구독자 수와 값의 개수는 세지 않습니다.
+
+한도를 넘으면 같은 연쇄의 새 변경을 거절합니다. 구독자 안에서 직접 호출한 Store 작업은 `LIMIT_EXCEEDED` 오류를 던집니다. 다른 구독자에게도 변경을 알리고, 이미 승인한 작업은 예약 순서대로 마칩니다. 읽기와 구독, 구독 해제와 자원 정리는 가능합니다. 정리 중 새로 시작하는 변경에는 같은 한도를 적용합니다. [URL 작업별 실패 처리](../url/#구독자-피드백과-url-실패)도 확인하세요.
+
+구독자가 오류를 잡아도 `store.getDiagnostics()`에 연쇄당 한 번 기록됩니다. 오류의 `location` 문자열을 JSON으로 읽으면 원인인 `reason`과 시도한 회차인 `round`가 있습니다. `reason`은 `rounds` 또는 `work`이며 두 한도를 동시에 넘으면 `rounds`입니다. 관찰한 첫 주소나 작업 대상이 확인되면 `state`에 `{ scopeId, name }`도 담습니다. State 값은 기록하지 않습니다.
+
+대기열을 비우면 횟수는 초기화되고 구독과 진단은 유지됩니다. 반복 원인을 제거한 뒤 다시 쓰세요. 정상적으로 끝날 긴 연쇄도 한도를 넘을 수 있습니다. 이 보호는 같은 Store의 동기 쓰기에 적용됩니다. 첫 회차의 크기, 실행 시간, 비동기 반복, Store 간 반복, 호스트 코드 내부의 재귀는 제한하지 않습니다. [State 공유와 URL 동기화](../guides/state-and-url/)도 참고하세요.
+
 ## StateScope
 
 `scopeId`는 이름 공간을 식별합니다. 아래 이름은 모두 해당 scope 안의 이름입니다.

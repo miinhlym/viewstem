@@ -1182,8 +1182,10 @@ export class View {
     } catch (caught) {
       connection.dispose();
       if (this.alive) this.reportUrl(caught, 'connect');
-      this.url = null;
-      this.urlBindings = undefined;
+      if (this.url === connection || this.urlTransition === connection) {
+        this.url = null;
+        this.urlBindings = undefined;
+      }
     } finally {
       if (this.urlTransition === connection) this.urlTransition = null;
       if (this.alive) {
