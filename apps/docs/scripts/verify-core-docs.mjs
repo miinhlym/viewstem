@@ -48,8 +48,15 @@ function verifyQueuedCaller(code, target, file) {
     import assert from 'node:assert/strict';
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
+    const approvals = [];
     let sends = 0;
     function createQueuedExecutor(options) {
+      const authorize = options.authorize;
+      options.authorize = context => {
+        const { tenant, roles } = context.caller;
+        approvals.push([tenant, [...roles]]);
+        return authorize(context);
+      };
       const transport = options.http.transport;
       options.http.transport = async (...args) => {
         sends++;
@@ -65,10 +72,12 @@ function verifyQueuedCaller(code, target, file) {
     await started.promise;
     session.tenant = 'B';
     session.roles.length = 0;
-    const queued = lookupProducts(session, 'blue');
+    const queued = lookupProducts(session, 'red');
     session.roles.push('catalog:read');
+    assert.deepEqual(approvals, [['A', ['catalog:read']]]);
     release.resolve();
     await assert.rejects(queued, { code: 'EXECUTION_BLOCKED' }, ${JSON.stringify(file)});
+    assert.deepEqual(approvals, [['A', ['catalog:read']], ['B', []]]);
     assert.equal(JSON.stringify(await first), '[{"name":"Keyboard"}]');
     assert.equal(sends, 1);
   `);
