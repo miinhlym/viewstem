@@ -216,9 +216,13 @@ Core는 `select`가 JSON을 동기 반환하면 다른 작업에 실행을 넘�
 
 `select`에서 배열을 반환할 때는 빈 칸 없이 원소를 채우세요. 합계 등은 배열에 속성으로 붙이지 말고 `{ items, total }`처럼 객체에 담으세요. Core는 공백 없는 JSON의 UTF-8 바이트를 계산하며 같은 값이 여러 번 나타나면 매번 계산합니다. 크기 초과가 먼저 확인되면 나머지 값을 검사하지 않고 `LIMIT_EXCEEDED`로 종료합니다. 배열의 추가 속성 등 잘못된 JSON을 먼저 발견하면 `HTTP_ERROR`로 종료합니다.
 
-아래 예제는 전송과 사용자를 모의로 구성합니다. 실제 서비스에서는 서버가 세션에서 `caller`를 결정하고 호출마다 `{ caller, signal }`을 전달하세요.
+### 조회 중 호출자 정보 유지
 
-Core는 전달한 `caller`를 참조합니다. 호출마다 인증된 세션에서 필요한 신원과 권한을 복사하고 호출이 끝날 때까지 변경하지 마세요. 중첩 객체를 포함한다면 해당 값도 별도로 복사해 고정하세요. Login 응답에서 토큰을 추출할 수 없으면 `HTTP_ERROR`로 종료하고 데이터 요청을 보내지 않습니다.
+Core는 대기열에서 기다리는 동안에도 전달받은 `caller`를 참조합니다. 공유 실행기는 서버 모듈 내부에 두고, 모든 조회가 하나의 함수를 거치도록 하세요. 이 함수에서 실행기를 호출하기 전에 인증된 세션에서 필요한 필드만 복사합니다. 조회 중에는 각 콜백이 전달받은 `caller`에서 신원과 권한을 확인하세요.
+
+아래 예제에서는 전송과 세션을 모의로 구성합니다. 바깥 객체만 동결하면 역할 목록은 세션과 공유될 수 있습니다. 역할 이름이 담긴 문자열 배열도 복사한 뒤 동결하세요. 중첩 객체가 있다면 각 객체도 따로 복사해 동결하세요. 권한 하나만 필요하다면 대신 `canReadCatalog: session.roles.includes('catalog:read')`처럼 불리언 값을 저장하고 `authorize`에서 `caller.canReadCatalog`를 검사해도 됩니다.
+
+`lookupProducts`를 호출하기 전에 인증된 세션의 조직 ID가 유효하고 역할 목록이 문자열 배열인지 확인하세요. 검증이나 복사에 실패하면 호스트에서 조회를 거절하세요. 원본 세션을 대신 실행기에 전달하지 마세요.
 
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
@@ -243,7 +247,7 @@ const execute = createServerExecutor({
       },
     },
   },
-  authorize: ({ caller }) => caller.canReadCatalog,
+  authorize: ({ caller }) => caller.roles.includes('catalog:read'),
   http: {
     authorize: ({ method, destination }) => method === 'GET'
       && new URL(destination).origin === 'https://catalog.example.test',
@@ -256,13 +260,27 @@ const execute = createServerExecutor({
   requestTimeoutMs: 5000,
 });
 
-const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
-const result = await execute(
-  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
-  { caller },
-);
-console.log(JSON.stringify(result));
+function lookupProducts(session, color, signal) {
+  const caller = Object.freeze({
+    tenant: session.tenant,
+    roles: Object.freeze([...session.roles]),
+  });
+  return execute(
+    { datasourceRef: 'catalog', path: '/products', params: { color } },
+    { caller, signal },
+  );
+}
+
+const session = { tenant: 'A', roles: ['catalog:read'] };
+const pending = lookupProducts(session, 'red');
+session.tenant = 'B';
+session.roles.length = 0;
+console.log(JSON.stringify(await pending)); // [{"name":"Keyboard"}]
 ```
+
+첫 조회는 A 조직의 Keyboard를 반환합니다. 변경된 세션으로 다시 조회하면 B 조직에서 읽기 권한이 없어 `EXECUTION_BLOCKED`로 실패합니다. 호출 시점에 복사한 값에는 이후의 권한 철회가 반영되지 않습니다. 권한 철회를 즉시 적용하려면 호스트에서 해당 권한으로 대기 중이거나 실행 중인 조회를 각 호출의 `AbortSignal`을 통해 취소하세요. 이미 외부 API로 보낸 요청은 취소해도 되돌릴 수 없습니다. 결과를 전달하기 직전에 권한을 다시 확인하면 정보 노출을 추가로 방지할 수 있습니다.
+
+Login 응답에서 토큰을 추출할 수 없으면 `HTTP_ERROR`로 종료하고 데이터 요청을 보내지 않습니다.
 
 실행기 생성 시 등록된 연결과 정책을 고정합니다. 경로의 각 구간에는 ASCII 영문, 숫자, 하이픈과 밑줄만 사용하세요. `params`에는 선언된 문자열만 허용합니다. 포트는 문자열 스키마, 선택적 문자열 enum과 `required`를 지원합니다. 기본값과 `typeRef`는 지원하지 않습니다. 고정 파라미터와 이름이 겹치면 등록이 거부됩니다. 대상 API가 대소문자나 별칭을 같은 키로 해석하는지도 호스트에서 확인하세요. 포트의 enum 항목이나 Login과 데이터 요청의 고정 파라미터 이름과 문자열 값(배열 원소 포함)에 짝이 없는 UTF-16 서로게이트가 있으면 등록이 거부됩니다.
 

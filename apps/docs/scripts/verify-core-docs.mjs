@@ -37,6 +37,53 @@ const expected = {
   'cel-evaluation.mjs': ['3','5'],
   'grid-layout.mjs': ['{ rowSpan: 1, columnSpan: 6, row: 1, column: 7 }'],
 };
+function verifyQueuedCaller(code, target, file) {
+  // Reuse the published lookup and policies. Replace only the demo driver and
+  // wrap the executor to hold the first request while the second waits.
+  const start = code.indexOf('const session =');
+  assert.ok(start > 0, file);
+  const setup = code.slice(0, start).replace('createServerExecutor(', 'createQueuedExecutor(');
+  assert.notEqual(setup, code.slice(0, start), file);
+  fs.writeFileSync(target, `
+    import assert from 'node:assert/strict';
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const approvals = [];
+    let sends = 0;
+    function createQueuedExecutor(options) {
+      const authorize = options.authorize;
+      options.authorize = context => {
+        const { tenant, roles } = context.caller;
+        approvals.push([tenant, [...roles]]);
+        return authorize(context);
+      };
+      const transport = options.http.transport;
+      options.http.transport = async (...args) => {
+        sends++;
+        started.resolve();
+        await release.promise;
+        return transport(...args);
+      };
+      return createServerExecutor({ ...options, concurrency: { maxActive: 1, maxQueued: 1 } });
+    }
+    ${setup}
+    const session = { tenant: 'A', roles: ['catalog:read'] };
+    const first = lookupProducts(session, 'red');
+    await started.promise;
+    session.tenant = 'B';
+    session.roles.length = 0;
+    const queued = lookupProducts(session, 'red');
+    session.roles.push('catalog:read');
+    assert.deepEqual(approvals, [['A', ['catalog:read']]]);
+    release.resolve();
+    await assert.rejects(queued, { code: 'EXECUTION_BLOCKED' }, ${JSON.stringify(file)});
+    assert.deepEqual(approvals, [['A', ['catalog:read']], ['B', []]]);
+    assert.equal(JSON.stringify(await first), '[{"name":"Keyboard"}]');
+    assert.equal(sends, 1);
+  `);
+  execFileSync(process.execPath, [target], { timeout: 15000 });
+}
+
 const temp = fs.mkdtempSync(path.join(root, 'node_modules/.viewstem-docs-'));
 const runs=[];
 try {
@@ -53,6 +100,7 @@ try {
         const target=path.join(temp,name);fs.writeFileSync(target,code);
         const output=execFileSync(process.execPath,[target],{encoding:'utf8',timeout:15000});
         assert.deepEqual(output.trimEnd().split('\n'),expected[name],file);
+        if (name === 'server-executor.mjs') verifyQueuedCaller(code, target, file);
         names.push(name);runs.push({file:path.relative(root,file),example:name,output:output.trimEnd()});
       }
     }

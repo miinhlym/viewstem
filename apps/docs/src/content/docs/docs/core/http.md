@@ -216,9 +216,13 @@ Core copies synchronous JSON results from `select` before yielding control. For 
 
 Return dense JSON arrays from `select`. Put metadata in an object such as `{ items, total }` instead of attaching properties to the array. Core counts compact UTF-8 JSON bytes, including each occurrence of a shared value. It stops at the first detected failure. An oversized prefix yields `LIMIT_EXCEEDED` without inspecting later values. Invalid JSON, including extra array properties, yields `HTTP_ERROR` if detected first.
 
-The example uses a mock transport and caller. In a service, derive the caller from the authenticated session and pass `{ caller, signal }` on each invocation.
+### Keep the caller stable during a lookup
 
-Core keeps the caller reference. Copy the identity and permissions needed by the operation from the authenticated session on each call and keep them immutable until it settles. If you include nested objects, snapshot those too. A missing Login token returns `HTTP_ERROR` and stops the data request.
+Core keeps the `caller` reference, including while a request waits in the queue. Keep the shared executor private to the server module. Route each lookup through a function that copies only the fields it needs from the authenticated session before calling the executor. Read permissions and identity from the callback’s `caller` throughout the lookup.
+
+This example uses a mock transport and session. Freezing the outer object alone would leave the role list shared. Copy and freeze the array of role strings too. If you include nested objects, copy and freeze each of them as well. If the operation only needs one permission, you can instead capture a boolean such as `canReadCatalog: session.roles.includes('catalog:read')` and check `caller.canReadCatalog` in `authorize`.
+
+Before calling `lookupProducts`, verify that the authenticated session has a valid tenant ID and an array of role names. If validation or copying fails, reject the lookup at the host. Never pass the original session to the executor as a fallback.
 
 ```js title="server-executor.mjs"
 import { createRegistry } from '@viewstem/core';
@@ -243,7 +247,7 @@ const execute = createServerExecutor({
       },
     },
   },
-  authorize: ({ caller }) => caller.canReadCatalog,
+  authorize: ({ caller }) => caller.roles.includes('catalog:read'),
   http: {
     authorize: ({ method, destination }) => method === 'GET'
       && new URL(destination).origin === 'https://catalog.example.test',
@@ -256,13 +260,27 @@ const execute = createServerExecutor({
   requestTimeoutMs: 5000,
 });
 
-const caller = Object.freeze({ tenant: 'A', canReadCatalog: true });
-const result = await execute(
-  { datasourceRef: 'catalog', path: '/products', params: { color: 'red' } },
-  { caller },
-);
-console.log(JSON.stringify(result));
+function lookupProducts(session, color, signal) {
+  const caller = Object.freeze({
+    tenant: session.tenant,
+    roles: Object.freeze([...session.roles]),
+  });
+  return execute(
+    { datasourceRef: 'catalog', path: '/products', params: { color } },
+    { caller, signal },
+  );
+}
+
+const session = { tenant: 'A', roles: ['catalog:read'] };
+const pending = lookupProducts(session, 'red');
+session.tenant = 'B';
+session.roles.length = 0;
+console.log(JSON.stringify(await pending)); // [{"name":"Keyboard"}]
 ```
+
+The first lookup still returns tenant A’s Keyboard. A new lookup with the updated session fails with `EXECUTION_BLOCKED` because tenant B has no read permission. A snapshot does not enforce later revocations. To revoke access immediately, cancel affected queued and running lookups using their abort signals. Cancellation cannot undo requests already sent upstream. As an additional safeguard, recheck permissions before returning results to prevent disclosure.
+
+A missing Login token returns `HTTP_ERROR` and stops the data request.
 
 Each executor snapshots the registered connections and operations. Use ASCII letters, digits, hyphens and underscores in each path segment. Only declared string parameters are accepted. Ports support a string schema, optional string enum and required flag. Defaults and type references are unsupported. Registration rejects overlap with fixed parameter names. The host must also check case folding and aliases used by the upstream API. Registration rejects unpaired UTF-16 surrogates in port enum values and in fixed parameter names and string values (including array elements) for Login and data requests.
 
