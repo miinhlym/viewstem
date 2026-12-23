@@ -278,7 +278,7 @@ session.roles.length = 0;
 console.log(JSON.stringify(await pending)); // [{"name":"Keyboard"}]
 ```
 
-The first lookup still returns tenant A’s Keyboard. A new lookup with the updated session fails with `EXECUTION_BLOCKED` because tenant B has no read permission. A snapshot does not enforce later revocations. If access must end immediately, the host must cancel outstanding calls or recheck access before releasing results.
+The first lookup still returns tenant A’s Keyboard. A new lookup with the updated session fails with `EXECUTION_BLOCKED` because tenant B has no read permission. A snapshot does not enforce later revocations. To revoke access immediately, cancel affected queued and running lookups using their abort signals. Cancellation cannot undo requests already sent upstream. As an additional safeguard, recheck permissions before returning results to prevent disclosure.
 
 A missing Login token returns `HTTP_ERROR` and stops the data request.
 
