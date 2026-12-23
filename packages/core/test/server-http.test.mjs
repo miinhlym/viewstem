@@ -351,6 +351,58 @@ test('a per-call identity snapshot stays consistent while the host session chang
   assert.ok(seen.every(value => value === caller));
 });
 
+for (const queued of [false, true]) {
+  test(`host snapshots isolate tenant and role changes ${queued ? 'while queued' : 'during approval'}`, async () => {
+    const gate = Promise.withResolvers();
+    const approvals = [], destinations = [], secrets = [], selections = [];
+    const config = options(login, (_, { caller }) => {
+      selections.push(caller);
+      return caller.tenant;
+    });
+    if (queued) config.concurrency = { maxActive: 1, maxQueued: 3 };
+    config.authorize = async ({ caller }) => {
+      approvals.push(caller);
+      await gate.promise;
+      return caller.roles.includes('read');
+    };
+    config.http.authorize = ({ caller }) => { destinations.push(caller); return true; };
+    config.http.resolveSecret = (_, { caller }) => { secrets.push(caller); return 'key'; };
+    let sends = 0;
+    config.http.transport = () => { sends++; return Response.json({ token: 'ok' }); };
+    const execute = createServerExecutor(config);
+    const session = { tenant: 'A', roles: ['read'] };
+    const run = () => {
+      const caller = Object.freeze({ tenant: session.tenant, roles: Object.freeze([...session.roles]) });
+      return { caller, result: execute(lookup, { caller }) };
+    };
+
+    const holder = queued ? run() : undefined;
+    const first = run();
+    session.tenant = 'B';
+    session.roles.push('edit');
+    const second = run();
+    session.roles.length = 0;
+    const denied = run();
+    const rejection = assert.rejects(denied.result, { code: 'EXECUTION_BLOCKED' });
+    session.roles.push('read');
+    assert.deepEqual(approvals, queued ? [holder.caller] : [first.caller, second.caller, denied.caller]);
+    gate.resolve();
+    if (holder) await holder.result;
+    assert.deepEqual(await Promise.all([first.result, second.result]), ['A', 'B']);
+    assert.deepEqual(first.caller.roles, ['read']);
+    assert.deepEqual(second.caller.roles, ['read', 'edit']);
+
+    await rejection;
+    const allowed = queued ? [holder.caller, first.caller, second.caller] : [first.caller, second.caller];
+    assert.equal(approvals.at(-1), denied.caller);
+    assert.equal(sends, allowed.length * 2);
+    for (const [calls, count] of [[approvals.slice(0, -1), 1], [destinations, 4], [secrets, 2], [selections, 1]]) {
+      assert.equal(calls.length, allowed.length * count);
+      for (const caller of allowed) assert.equal(calls.filter(value => value === caller).length, count);
+    }
+  });
+}
+
 // No timer can fire while a synchronous host callback occupies the event loop.
 for (const stage of ['initial denial', 'final denial', 'policy exception', 'selector exception']) {
   test(`server deadline takes precedence over a late ${stage}`, async () => {
