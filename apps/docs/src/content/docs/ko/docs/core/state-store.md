@@ -23,13 +23,21 @@ scope가 없는 `StateStore`를 반환합니다. 호스트가 만든 Store는 `c
 | `createScope()` | `StateScope` 반환 | 독립된 이름 공간과 수명을 만듭니다. |
 | `transaction(run)` | 동기 콜백; 해당 결과 반환 | 값·구조·scope 수명을 원자적으로 변경합니다. 예외가 나면 롤백합니다. Promise/thenable 반환은 금지합니다. |
 | `writeBatch(changes)` | 읽기 전용 `[StateHandle, unknown][]`; void | 모든 대상과 값을 검증한 뒤 반영합니다. 같은 대상이 중복되면 배치를 거절합니다. |
-| `subscribe(selector, listener)` | `null`, `StateAddress` 하나 또는 주소 배열; 구독 해제 함수 | 현재 관찰값을 즉시 전달하고 이후 해당 변경을 전달합니다. `null`은 전체 State입니다. |
+| `subscribe(selector, listener)` | `null`, `StateAddress` 하나 또는 주소 배열; 구독 해제 함수 | 트랜잭션 밖에서는 즉시, 안에서는 커밋 시 최초 관찰값을 전달합니다. `null`은 전체 State입니다. |
 | `registerReaction(owner, reaction)` | 발급된 `StateScope`; `{ watch: StateHandle[], target: StateHandle, value: unknown }`; 해제 함수 | 감시 값이 바뀌면 고정값을 설정합니다. watch는 비어 있으면 안 되며 중복 target reaction과 순환을 거절합니다. |
 | `connectUrl(options)` | `UrlConnection` 반환 | Store당 활성 연결 하나입니다. [URL](../url/)에서 설명합니다. |
 | `getDiagnostics()` | `readonly PublicError[]` | Store 관찰자와 정리 오류를 모읍니다. URL 연결 오류는 `connection.getDiagnostics()`에서 읽습니다. |
 | `dispose()` | void | URL, 모든 scope, 시계 구독, 관찰자를 정리합니다. |
 
 reaction은 같은 변경 확정 과정에 포함됩니다. 호출자가 같은 배치에서 reaction의 target을 명시적으로 썼다면 해당 확정 과정에서는 명시적 쓰기가 우선합니다. listener에서 발생한 쓰기는 현재 전달 중인 관찰값을 바꾸지 않고 큐에 들어갑니다. listener 예외는 진단으로 기록합니다.
+
+## 트랜잭션 안에서 구독하기
+
+`store.transaction()` 안에서 등록한 구독은 가장 바깥쪽 트랜잭션이 성공해야 시작합니다. 예를 들어 0을 1로 바꾸고 구독한 뒤 다시 0으로 되돌리면 새 구독자는 0을 한 번 받습니다. 기존 구독자는 최종 값이 같아 통지를 받지 않습니다. 변경이 있으면 기존 구독자에게 먼저 알리고, 새 구독자에게는 등록 순서대로 확정값과 `changes: []`를 전달합니다.
+
+구독 콜백에서 시작한 트랜잭션은 반환 후 대기열에서 차례가 왔을 때 확정됩니다. 구독만 등록해도 앞선 쓰기를 기다립니다. 롤백하거나 첫 통지 전에 구독을 해제하거나 Store를 폐기하면 해당 구독은 시작하지 않습니다.
+
+이전에 최초 콜백으로 작업 중인 값을 확인했다면 본문에서 State 핸들의 `read()`를 호출하세요. 함께 롤백해야 하는 쓰기도 본문에서 실행하세요. 최초 콜백의 쓰기는 커밋 후 별도로 처리합니다.
 
 ## 동기 구독자 피드백
 
@@ -99,6 +107,6 @@ Store는 최초 호출이 반환되기 전에 구독자가 예약한 쓰기를 �
 
 ## StoreObservation
 
-`states`는 직렬화한 주소 키별 값 스냅샷이며 `values`는 같은 키의 준비된 값만 포함합니다. 키는 단순 State 이름이 아니라 `JSON.stringify([scopeId, name])`입니다. `changes`는 `{ kind: 'added' | 'updated' | 'removed' | 'replaced', target: StateAddress, generation: number }` 항목을 가집니다. 구독 직후의 즉시 전달에서는 changes가 비어 있습니다. 삭제된 값은 없어도 삭제 기록은 changes에 남습니다.
+`states`는 직렬화한 주소 키별 값 스냅샷이며 `values`는 같은 키의 준비된 값만 포함합니다. 키는 단순 State 이름이 아니라 `JSON.stringify([scopeId, name])`입니다. `changes`는 `{ kind: 'added' | 'updated' | 'removed' | 'replaced', target: StateAddress, generation: number }` 항목을 가집니다. 최초 통지에서는 `changes`가 비어 있습니다. 삭제된 값은 없어도 삭제 기록은 changes에 남습니다.
 
 실행 예제는 [State 공유와 URL 동기화](../guides/state-and-url/)에 있습니다. 리소스의 State·Derived 선언은 [DSL State와 포트](../../dsl/state-and-ports/)에서 설명합니다.

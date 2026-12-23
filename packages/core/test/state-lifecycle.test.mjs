@@ -546,3 +546,124 @@ await test('observation/initial-listener-isolation-and-reentrancy', () => {
   store.subscribe(source.address, value => { initial.push(value.values[keyOf(source.address)]); if (!value.changes.length) { source.write(1); assert.equal(source.read(), 0); } });
   assert.deepEqual(initial, [0, 1]); assert.deepEqual(seen, [0, 1]); assert.equal(source.read(), 1);
 });
+
+test('transaction subscriptions start once with the outer committed snapshot, including net zero', () => {
+  for (const end of [0, 2]) {
+    const { store, scope } = fixture();
+    const x = scope.registerState('x', { schema: integer, initial: 0 });
+    const events = [];
+    const log = name => ({ values, changes }) => events.push([name, values[keyOf(x.address)], changes.length]);
+    store.subscribe(x.address, log('old'));
+    store.observe(() => events.push('settled'));
+    events.length = 0;
+    store.transaction(() => {
+      x.write(1);
+      const selector = [x.address];
+      store.transaction(() => store.subscribe(selector, log('new')));
+      selector.length = 0;
+      x.write(end);
+      assert.deepEqual(events, []);
+    });
+    assert.deepEqual(events, end ? [['old', 2, 1], ['new', 2, 0], 'settled'] : [['new', 0, 0]]);
+    store.dispose();
+  }
+});
+
+test('transaction subscriptions capture keys, resolve replacements and respect cancellation through delivery', () => {
+  const { store, scope } = fixture();
+  const initial = { schema: integer, initial: 0 };
+  const x = scope.registerState('x', initial), y = scope.registerState('y', initial);
+  const seen = [], record = ({ values }) => seen.push(Object.values(values));
+  let cancel;
+  store.subscribe(x.address, ({ changes }) => { if (changes.length) cancel(); });
+  store.transaction(() => {
+    store.subscribe(x.address, record);
+    store.subscribe(y.address, record);
+    store.subscribe([], record);
+    store.subscribe(null, record);
+    cancel = store.subscribe(x.address, record);
+    const stop = store.subscribe(null, record);
+    stop(); stop();
+    scope.replaceState('x', { schema: integer, initial: 3 });
+    scope.removeState('y');
+    scope.registerState('z', { schema: integer, initial: 4 });
+  });
+  assert.deepEqual(seen, [[3], [], [], [3, 4]]);
+  store.dispose();
+});
+
+test('transaction subscriptions discard aborted registrations without reviving cancelled observers', () => {
+  const { store, scope } = fixture();
+  const x = scope.registerState('x', { schema: integer, initial: 0 });
+  let calls = 0;
+  const stop = store.subscribe(null, () => calls++);
+  for (let i = 0; i < 100; i++) {
+    assert.throws(() => store.transaction(() => {
+      stop();
+      store.transaction(() => store.subscribe(null, () => calls++));
+      throw Error('abort');
+    }), /abort/);
+  }
+  assert.throws(() => store.transaction(() => {
+    store.subscribe(null, () => calls++);
+    return Promise.resolve();
+  }), { code: 'INVALID_DEFINITION' });
+  x.write(1);
+  assert.equal(calls, 1);
+  store.dispose();
+});
+
+test('transaction subscriptions preserve cleanup, immediate registration, baseline and listener isolation', () => {
+  const { store, scope } = fixture(), events = [];
+  const x = scope.registerState('x', { schema: integer });
+  const t = scope.registerState('clock', { schema: integer, initial: 0 });
+  scope.connectClock(t, { now: () => 0, subscribe: () => () => {
+    store.subscribe(x.address, p => events.push(['cleanup', x.read(), p.changes.length]));
+  } });
+  store.observe(() => events.push('settled'));
+  store.observeBaseline(() => events.push('baseline'));
+  store.transaction(() => {
+    store.subscribe(x.address, () => { throw Error('listener'); });
+    store.subscribe(x.address, p => events.push(['body', x.read(), p.changes.length]));
+    store.initialize(x, { status: 'ready', value: 1 });
+    scope.removeState('clock');
+  });
+  assert.deepEqual(events, [['cleanup', 1, 0], ['cleanup', 1, 1], ['body', 1, 0], 'settled', 'baseline']);
+  assert.equal(store.getDiagnostics().length, 1);
+  store.dispose();
+});
+
+test('transaction subscriptions are invalidated by disposal before and during publication', () => {
+  for (const when of ['body', 'cleanup', 'listener']) {
+    const { store, scope } = fixture();
+    const t = scope.registerState('t', { schema: integer, initial: 0 });
+    let calls = 0;
+    if (when === 'cleanup') scope.connectClock(t, { now: () => 0, subscribe: () => () => store.dispose() });
+    store.transaction(() => {
+      if (when === 'listener') store.subscribe(null, () => store.dispose());
+      store.subscribe(null, () => calls++);
+      if (when === 'body') store.dispose();
+      if (when === 'cleanup') scope.removeState('t');
+    });
+    assert.equal(calls, 0);
+    store.subscribe(null, () => calls++)();
+    assert.equal(calls, 1);
+    store.dispose();
+  }
+});
+
+test('transaction subscriptions preserve round 512 and reject 513', () => feedbackProcess(() => {
+  const store = new StateStore();
+  let calls = 0;
+  function next() {
+    if (++calls < 520) store.transaction(() => store.subscribe([], next));
+  }
+  store.subscribe([], next);
+  assert.equal(calls, 513);
+  const errors = store.getDiagnostics();
+  assert.equal(errors.length, 1);
+  assert.equal(JSON.parse(errors[0].location).reason, 'rounds');
+  store.transaction(() => store.subscribe([], () => calls++));
+  assert.equal(calls, 514);
+  store.dispose();
+}));

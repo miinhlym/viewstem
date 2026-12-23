@@ -870,3 +870,106 @@ test('V51 negative zero avoids downstream CEL/reaction/Query requests', async ()
   await initial; const before = calculations; source.write(-0); await tick();
   assert.equal(calculations, before); assert.equal(selected.read(), 9); assert.equal(requests, 1); assert.equal(Object.is(source.read(), -0), false); runtime.dispose(); store.dispose();
 });
+
+test('transaction subscriptions retain FIFO slots and defer writes from first delivery', () => {
+  const store = createStateStore(), scope = store.createScope(), events = [];
+  const x = scope.registerState('x', { schema: integer, initial: 0 });
+  store.subscribe([], () => {
+    x.write(4);
+    store.transaction(() => {
+      store.subscribe(x.address, ({ changes }) => {
+        events.push(['A', x.read(), changes.length]);
+        if (!changes.length) x.write(6);
+      });
+      store.subscribe([], () => events.push(['peer', x.read()]));
+    });
+    x.write(5);
+    store.transaction(() => store.subscribe(x.address, ({ changes }) => events.push(['B', x.read(), changes.length])));
+    events.push('returned');
+  });
+  assert.deepEqual(events, ['returned', ['A', 4, 0], ['peer', 4], ['A', 5, 1], ['B', 5, 0], ['A', 6, 1], ['B', 6, 1]]);
+  store.dispose();
+});
+
+test('transaction subscriptions respect cancellation and disposal while queued', () => {
+  for (const mode of ['cancel', 'dispose']) {
+    const store = createStateStore();
+    let calls = 0;
+    store.subscribe([], () => {
+      const stop = store.transaction(() => store.subscribe(null, () => calls++));
+      if (mode === 'cancel') stop();
+      else store.dispose();
+    });
+    assert.equal(calls, 0);
+    store.dispose();
+  }
+});
+
+test('transaction subscriptions follow replay registrations and abort together on a stale write', () => {
+  for (const mode of ['both', 'cancel', 'stale']) {
+    const store = createStateStore(), scope = store.createScope(), events = [];
+    const initial = { schema: integer, initial: 0 };
+    const target = scope.registerState('target', initial), x = scope.registerState('x', initial);
+    let reads = 0, stops = 0;
+    const connection = store.connectUrl({
+      adapter: { ...memoryUrl().adapter, read: () => ++reads === 1 ? '?p.target=1' : '?p.target=bad' },
+      bindings: [{ target }], restore: false,
+      onError() { store.subscribe(target.address, () => events.push('B')); },
+    });
+    store.subscribe([], () => {
+      if (mode === 'stale') scope.replaceState('x', initial);
+      const cancel = store.transaction(() => {
+        const off = store.subscribe(target.address, () => events.push('A'));
+        connection.restore();
+        scope.connectClock(x, { now: () => 0, subscribe: () => () => stops++ });
+        x.write(0);
+        return off;
+      });
+      if (mode === 'cancel') cancel();
+    });
+    assert.equal(reads, 2);
+    assert.deepEqual(events, mode === 'stale' ? [] : mode === 'cancel' ? ['B'] : ['A', 'B']);
+    if (mode === 'stale') {
+      assert.equal(stops, 1);
+      target.write(2);
+      assert.deepEqual(events, []);
+    }
+    store.dispose();
+    assert.equal(stops, 1);
+  }
+});
+
+test('transaction subscriptions share admission with replay but charge first callback writes', () => {
+  for (const remaining of [0, 1, 2]) {
+    let bodies = 0, calls = 0, denied, second;
+    const { store, queued } = atFeedbackStart(({ store, queued }) => {
+      try {
+        store.transaction(() => {
+          bodies++;
+          store.subscribe(queued.address, ({ changes }) => {
+            if (changes.length) return;
+            calls++;
+            try { queued.write(2); } catch (error) { denied = error; }
+            if (denied) try { queued.write(3); } catch (error) { second = error; }
+          });
+        });
+      } catch (error) {
+        denied = error;
+        try { queued.write(3); } catch (error) { second = error; }
+      }
+    }, 10000 - remaining);
+    assert.equal(bodies, Math.min(1, remaining));
+    assert.equal(calls, bodies);
+    assert.equal(queued.read(), remaining === 2 ? 2 : 1);
+    assert.equal(store.getDiagnostics().length, remaining === 2 ? 0 : 1);
+    if (remaining < 2) {
+      assert.equal(denied, second);
+      assert.equal(denied.code, 'LIMIT_EXCEEDED');
+      assert.equal(JSON.parse(denied.location).reason, 'work');
+      assert.deepEqual(JSON.parse(denied.location).state, queued.address);
+    }
+    queued.write(4);
+    assert.equal(queued.read(), 4);
+    store.dispose();
+  }
+});
