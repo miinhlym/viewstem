@@ -24,6 +24,7 @@ let nextScope = 0, nextGeneration = 0;
 export class StateStore {
   #cells = new Map();
   #subscribers = new Set();
+  #subscriptionEpoch = 0;
   #settledListeners = new Set();
   #baselineListeners = new Set();
   #reactions = new Map();
@@ -105,12 +106,13 @@ export class StateStore {
     try { return run(); }
     finally { pending.replaying = true; }
   }
-  #runTransaction(run, { beforeNotify, deferredMutations, viewCandidate, replaying = false }) {
+  #runTransaction(run, { beforeNotify, deferredMutations, viewCandidate, replaying = false, registrations }) {
     const cells = new Map(this.#cells), reactions = new Map(this.#reactions), scopes = new Set(this.#scopes);
     const previous = new Map([...cells.values()].map(cell => [cell, {...cell}]));
     const lifetimes = new Map([...scopes].map(scope => [this.#scopeLifetimes.get(scope), this.#scopeLifetimes.get(scope).alive]));
     const pending = [];
     pending.replaying = replaying;
+    pending.registrations = registrations;
     pending.viewCandidate = viewCandidate;
     pending.suspendedComputations = viewCandidate ? new Set() : undefined;
     pending.cyclicReactions = new Map();
@@ -144,6 +146,7 @@ export class StateStore {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
       pending.rollingBack = true;
       for (const undo of pending.rollback) undo();
+      for (const entry of pending.registrations ?? []) this.#release(entry);
       restore();
       throw caught;
     } finally { this.#transaction = null; }
@@ -153,10 +156,9 @@ export class StateStore {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
       restore();
       if (deferredMutations.length || pending.rollback.length) {
-        this.#queued.push(() => this.#runTransaction(() => {
-          this.#transaction.rollback.push(...pending.rollback);
-          for (const mutate of deferredMutations) mutate();
-        }, { replaying: true }));
+        this.#queueReplay(deferredMutations, pending.rollback, pending.registrations);
+      } else if (pending.registrations) {
+        this.#queueRegistrations(pending.registrations);
       }
       return result;
     }
@@ -180,14 +182,34 @@ export class StateStore {
       if (after?.generation === last.generation && this.#urlChanges.has(last)) this.#urlChanges.add(change);
       changes.push(change);
     }
+    this.#publish(changes, pending.registrations, pending.baseline);
+    this.#drain();
+    return result;
+  }
+
+  // Create queue entries outside the transaction frame so they cannot retain
+  // its rollback snapshot. Replay callbacks append to the original list.
+  #queueReplay(mutations, rollback, registrations) {
+    this.#queued.push(() => this.#runTransaction(() => {
+      this.#transaction.rollback.push(...rollback);
+      for (const mutate of mutations) mutate();
+    }, { replaying: true, registrations }));
+  }
+
+  #queueRegistrations(registrations) {
+    // Keep the FIFO slot without opening a second transaction.
+    if (registrations.some(entry => this.#eligible(entry))) {
+      this.#queued.push(() => this.#publish([], registrations));
+    }
+  }
+
+  #publish(changes, registrations, baseline) {
     const wasPublishing = this.#publishing;
     this.#publishing = true;
     try {
-      this.#notify(changes);
-      if (pending.baseline) for (const listener of this.#baselineListeners) listener();
+      this.#notify(changes, registrations);
+      if (baseline) for (const listener of this.#baselineListeners) listener();
     } finally { this.#publishing = wasPublishing; }
-    this.#drain();
-    return result;
   }
 
   preview(run) {
@@ -304,8 +326,15 @@ export class StateStore {
     if (!connection.start()) fail('CANCELLED');
     return connection;
   }
-  dispose() { this.assertCanWrite(); this.#url?.dispose(); for(const scope of this.#scopes)scope.dispose();this.#subscribers.clear();this.#settledListeners.clear();this.#baselineListeners.clear(); }
-
+  dispose() {
+    this.assertCanWrite();
+    this.#url?.dispose();
+    for (const scope of this.#scopes) scope.dispose();
+    this.#subscriptionEpoch++;
+    for (const entry of this.#subscribers) this.#release(entry);
+    this.#settledListeners.clear();
+    this.#baselineListeners.clear();
+  }
 
   createScope(prepareDeclaration) {
     this.beginMutation();
@@ -985,6 +1014,8 @@ export class StateStore {
       // address if no captured key identifies a State.
       for (const key of subscriber.selector) {
         if (key === undefined) continue;
+        const address = this.#cells.get(key)?.address;
+        if (address) { this.#observed = address; break; }
         const [scopeId, name] = JSON.parse(key);
         if (typeof scopeId !== 'string' || typeof name !== 'string') continue;
         this.#observed = { scopeId, name };
@@ -1010,24 +1041,33 @@ export class StateStore {
     }
     return Object.freeze({ values: Object.freeze(values), states: Object.freeze(states), changes: Object.freeze(changes) });
   }
-  #notify(changes) {
-    if (!changes.length) return;
+  #notify(changes, registrations) {
+    if (!changes.length && !registrations) return;
     if (this.#transaction) { this.#transaction.push(...changes); return; }
     const keyed = changes.map(change => [keyOf(change.target), change]);
     let urlChanges;
     const notifications = [];
-    for (const subscriber of this.#subscribers) {
+    if (changes.length) for (const subscriber of this.#subscribers) {
       const source = subscriber.url ? (urlChanges ??= keyed.filter(([, change]) => this.#urlChanges.has(change))) : keyed;
       const selected = !subscriber.url && !subscriber.selector ? changes
         : source.filter(([key]) => !subscriber.selector || subscriber.selector.has(key)).map(([, change]) => change);
       if (selected.length) notifications.push([subscriber, this.#payload(subscriber.selector, selected)]);
     }
+    // New subscribers start with a snapshot, never this commit's delta.
+    if (registrations) for (const entry of registrations) {
+      if (this.#eligible(entry)) this.#subscribers.add(entry);
+    }
+    const wasNotifying = this.#notifying;
     this.#notifying = true;
     try {
       for (const [subscriber, payload] of notifications) if (this.#subscribers.has(subscriber)) {
         this.#deliver(subscriber, payload);
       }
-    } finally { this.#notifying = false; }
+      if (registrations) for (const entry of registrations) {
+        if (this.#subscribers.has(entry)) this.#deliver(entry, this.#payload(entry.selector, []));
+      }
+    } finally { this.#notifying = wasNotifying; }
+    if (!changes.length) return;
     const wasPublishing = this.#publishing;
     this.#publishing = true;
     try {
@@ -1041,15 +1081,31 @@ export class StateStore {
     this.#subscribers.add(subscriber);
     return () => this.#subscribers.delete(subscriber);
   }
+  #release(entry) {
+    this.#subscribers.delete(entry);
+    entry.listener = null;
+  }
+  #eligible(entry) {
+    if (entry.epoch !== this.#subscriptionEpoch) this.#release(entry);
+    return entry.listener !== null;
+  }
+  #unsubscribe(entry) {
+    return () => this.#release(entry);
+  }
   subscribe(selector, listener) {
     const selected = selector == null ? null : new Set((Array.isArray(selector) ? selector : [selector]).map(keyOf));
-    const subscriber = { selector: selected, listener }; this.#subscribers.add(subscriber);
+    const subscriber = { selector: selected, listener, epoch: this.#subscriptionEpoch };
+    if (this.#transaction) {
+      (this.#transaction.registrations ??= []).push(subscriber);
+      return this.#unsubscribe(subscriber);
+    }
+    this.#subscribers.add(subscriber);
     const wasNotifying = this.#notifying;
     this.#notifying = true;
     try { this.#deliver(subscriber, this.#payload(selected, [])); }
     finally { this.#notifying = wasNotifying; }
     if (!wasNotifying) this.#drain();
-    return () => this.#subscribers.delete(subscriber);
+    return this.#unsubscribe(subscriber);
   }
   getDiagnostics() { return [...this.#diagnostics]; }
 }

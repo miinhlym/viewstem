@@ -23,13 +23,21 @@ Returns a `StateStore` with no scopes. A host-created store can be injected into
 | `createScope()` | Returns `StateScope` | Creates an independent namespace and lifetime. |
 | `transaction(run)` | Synchronous callback; returns its result | Atomic values, structure and scope lifetimes. A thrown exception rolls back. Returning a Promise/thenable is invalid. |
 | `writeBatch(changes)` | Readonly `[StateHandle, unknown][]`; returns void | Validates every target and value before committing. Duplicate targets reject the batch. |
-| `subscribe(selector, listener)` | `null`, one `StateAddress`, or address array; returns unsubscribe | Immediately delivers the current observation, then matching changes. `null` observes all State. |
+| `subscribe(selector, listener)` | `null`, one `StateAddress`, or address array; returns unsubscribe | Delivers the first observation immediately outside a transaction or at commit inside one. `null` observes all State. |
 | `registerReaction(owner, reaction)` | Issued `StateScope`; `{ watch: StateHandle[], target: StateHandle, value: unknown }`; returns unregister | Sets a fixed value when watched values change. Watch list must be nonempty; duplicate target reactions and cycles are rejected. |
 | `connectUrl(options)` | Returns `UrlConnection` | One active connection per store; see [URL](../url/). |
 | `getDiagnostics()` | `readonly PublicError[]` | Collects Store observer and cleanup errors. Read URL errors through `connection.getDiagnostics()`. |
 | `dispose()` | Returns void | Ends URL wiring, all scopes, clock subscriptions and observers. |
 
 Reactions are part of the same change settlement. If the caller explicitly writes a reaction's target in that batch, the explicit write wins for that settlement. Listener-triggered writes are queued rather than changing the observation currently being delivered. Listener exceptions are recorded as diagnostics.
+
+## Subscribing inside a transaction
+
+A subscription created in `store.transaction()` starts when the outermost transaction commits. For example, change 0 to 1, subscribe, then restore 0. The new subscriber receives 0 once. Existing subscribers receive nothing because the final value is unchanged. When values change, existing subscribers receive their updates first. New subscribers then receive the committed snapshot with `changes: []` in registration order.
+
+A transaction started by a subscriber returns before its turn in the queue. Even a subscription alone waits for earlier writes. Rolling back, unsubscribing or disposing the Store before the first delivery prevents that subscription from starting.
+
+If you relied on the first callback to see a tentative value, call the State handle’s `read()` inside the transaction body. Put writes that must roll back together in that body too. Writes from the first callback run separately after commit.
 
 ## Synchronous subscriber feedback
 
@@ -99,6 +107,6 @@ Counters reset after the queue drains. Subscriptions and diagnostics remain. Rem
 
 ## StoreObservation
 
-`states` maps serialized address keys to value snapshots. `values` includes the ready values under those keys. Each key is `JSON.stringify([scopeId, name])`, not a bare State name. `changes` contains `{ kind: 'added' | 'updated' | 'removed' | 'replaced', target: StateAddress, generation: number }` entries. The immediate subscription delivery has an empty change list. A removal appears in `changes` even though its value is no longer present.
+`states` maps serialized address keys to value snapshots. `values` includes the ready values under those keys. Each key is `JSON.stringify([scopeId, name])`, not a bare State name. `changes` contains `{ kind: 'added' | 'updated' | 'removed' | 'replaced', target: StateAddress, generation: number }` entries. The first subscription delivery has an empty change list. A removal appears in `changes` even though its value is no longer present.
 
 Follow [Share State and synchronize a URL](../guides/state-and-url/) for an executable example. Resource-level State and Derived declarations are in [DSL State and ports](../../dsl/state-and-ports/).
