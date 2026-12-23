@@ -50,9 +50,13 @@ function prepareStateUrl(store, { adapter, bindings, limits: custom = {} }) {
   return { adapter, io, prepared, keys, limits };
 }
 export function prepareUrlConnection(store, options, { previous = null, isOpen = () => true, viewOwned = false } = {}) {
+  store.beginMutation();
+  if (!viewOwned && store.urlConnection) fail('INVALID_DEFINITION');
   let previousKeys = connectionTokens.get(previous);
   if (!options && !previousKeys) fail('INVALID_DEFINITION');
   const { adapter, io, prepared = [], keys = new Set(), limits } = options ? prepareStateUrl(store, options) : {};
+  // Only validated bindings can identify a single target before admission.
+  const beginUrlMutation = bindings => store.beginMutation(bindings.length === 1 ? bindings[0].target.address : undefined);
   const { restore = true, onError } = options ?? {};
   const token = {};
   let claims;
@@ -65,6 +69,8 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
   ready.catch(() => {});
   let alive = true, paused = false, started = false, activating = false, initialized = false, readyState = false;
   let revision = 0, cleanupRevision, restoring = false, firstRestore = true, restorePending = restore;
+  let starting = false, startupDenial;
+  const lastDenial = new Map();
   const open = () => alive && store.urlConnection === connection && isOpen();
   const check = () => { if (!open()) fail('CANCELLED'); };
   const initialPending = new Set();
@@ -79,7 +85,14 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     diagnostics.push(item);
     try { onError?.(item); } catch {}
   };
-  const report = (caught, kind, key) => emit(diagnostic(caught, kind, key));
+  const report = (caught, kind, key) => {
+    if (store.isDrainDenial(caught)) {
+      // Mark each kind before onError can reenter the same connection.
+      if (lastDenial.get(kind) === caught) return;
+      lastDenial.set(kind, caught);
+    }
+    emit(diagnostic(caught, kind, key));
+  };
   const limitOutput=patch=>{
     const owned=parts(mergeOwnedUrl(io.read(),patch)).filter(part=>keys.has(part.key));
     if(bytes(owned.map(part=>part.raw).join('&'))>limits.maxOwnedBytes || owned.some(part=>bytes(part.encodedValue)>limits.maxValueBytes))fail('LIMIT_EXCEEDED');
@@ -148,11 +161,12 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       return [binding.target,snapshot];
     });
   };
-  const initialize=()=>{
+  const initialize=(checked = false)=>{
     if(!open()||paused||!started||initialized)return;
     for(const binding of prepared)binding.baseline=store.baseline(binding.target);
-    initialized=prepared.every(binding=>binding.baseline.status!=='pending');
-    if(!initialized)return;
+    if(!prepared.every(binding=>binding.baseline.status!=='pending'))return;
+    if (restorePending && !checked) beginUrlMutation(prepared);
+    initialized=true;
     if (restorePending) applyRestore(failConnect);
     else {
       firstRestore = false;
@@ -163,23 +177,38 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
   };
   const failConnect = caught => {
     if (!open()) return;
+    if (starting && store.isDrainDenial(caught)) startupDenial ??= caught;
     const failure = diagnostic(caught, 'connect');
     close(failure);
-    emit(failure);
+    if (!startupDenial) emit(failure);
   };
-  const guardedInitialize = () => {
-    try { initialize(); }
+  const guardedInitialize = (checked = false) => {
+    try { initialize(checked); }
     catch (caught) { failConnect(caught); }
   };
-  const guardedRestore = () => {
-    const onFailure = readyState ? caught => { if (open()) report(caught, 'restore'); } : failConnect;
-    try { applyRestore(onFailure); }
+  const guardedRestore = (checked = false) => {
+    const onFailure = caught => {
+      if (store.isDrainDenial(caught) || !readyState) failConnect(caught);
+      else if (open()) report(caught, 'restore');
+    };
+    try {
+      if (!checked) beginUrlMutation(prepared);
+      applyRestore(onFailure);
+    }
     catch (caught) { onFailure(caught); }
   };
-  const restoreNow=()=>{
-    if(!open()||paused||!started)return;++revision;dirty.clear();restorePending=true;
-    if(!initialized)guardedInitialize();
-    else guardedRestore();
+  const restoreNow=(external = false)=>{
+    if(!open()||paused||!started)return;
+    try { beginUrlMutation(prepared); }
+    catch (caught) {
+      if (!store.isDrainDenial(caught)) throw caught;
+      if (external || !readyState) failConnect(caught);
+      else report(caught, 'restore');
+      return;
+    }
+    ++revision;dirty.clear();restorePending=true;
+    if(!initialized)guardedInitialize(true);
+    else guardedRestore(true);
   };
   const observeStore=payload=>{
     if (!open() || paused) return;
@@ -228,7 +257,7 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     stopAdapter(stopUrl);
   };
   const dispose = () => close();
-  const connection=Object.freeze({ready,isReady:()=>open()&&!paused&&readyState,restore:restoreNow,getDiagnostics:()=>[...diagnostics], dispose,
+  const connection=Object.freeze({ready,isReady:()=>open()&&!paused&&readyState,restore:()=>restoreNow(),getDiagnostics:()=>[...diagnostics], dispose,
     validateReservation() {
       const pending = prepared.filter(binding => store.baseline(binding.target).status === 'pending');
       store.validateUrlReservation(previous);
@@ -259,29 +288,36 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     start() {
       if (!open()) return false;
       if (!io) { dispose(); return true; }
+      starting = true;
       activating = true;
       try {
         let initialNotifications = 0;
         const stop = io.subscribe(() => {
-          if (started) restoreNow();
+          if (started) restoreNow(true);
           else if (!viewOwned && open()) initialNotifications++;
         });
         if (typeof stop !== 'function') fail('INVALID_DEFINITION');
         if (!open()) { stopAdapter(stop); fail('CANCELLED'); }
         stopUrl = stop;
-        stopBaseline = store.observeBaseline(guardedInitialize);
+        stopBaseline = store.observeBaseline(() => guardedInitialize());
         started = true;
-        initialize();
-        while (initialNotifications-- > 0 && open()) restoreNow();
+        initialize(true);
+        while (initialNotifications-- > 0 && open()) restoreNow(true);
         check();
+        activating = false;
+        writeDirty();
+        // A synchronous navigation during writeOwned can close this connection
+        // inside a nested drain. Report the failure, not View cancellation.
+        if (startupDenial) throw startupDenial;
+        return open();
       } catch (caught) {
+        const denial = startupDenial ?? (store.isDrainDenial(caught) ? caught : undefined);
         const cancelled = !open();
         dispose();
+        if (denial) throw denial;
         if (cancelled) return false;
         throw caught;
-      } finally { activating = false; }
-      writeDirty();
-      return open();
+      } finally { activating = false; starting = false; }
     },
     pause() { paused = true; },
     async cleanupPrevious(timeout, clock) {
@@ -340,14 +376,20 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     },
     async removeOwned(selected = prepared.map(binding => binding.target)) {
       if (!open() || paused) return { applied: false };
-      const selectedKeys = prepared.filter(binding => selected.includes(binding.target)).map(binding => binding.key);
-      if (!selectedKeys.length) return { applied: true };
+      const matched = prepared.filter(binding => selected.includes(binding.target));
+      if (!matched.length) return { applied: true };
+      try { beginUrlMutation(matched); }
+      catch (caught) {
+        if (!store.isDrainDenial(caught)) throw caught;
+        report(caught, 'replace-cleanup');
+        return { applied: false };
+      }
       const current = ++revision;
       cleanupRevision = current;
       const isCurrent = () => open() && !paused && revision === current;
-      for (const key of selectedKeys) dirty.delete(key);
+      for (const { key } of matched) dirty.delete(key);
       try {
-        return await io.writeOwned(Object.fromEntries(selectedKeys.map(key => [key, null])), { mode: 'replace', isCurrent });
+        return await io.writeOwned(Object.fromEntries(matched.map(({ key }) => [key, null])), { mode: 'replace', isCurrent });
       } catch (caught) {
         if (isCurrent()) report(caught, 'replace-cleanup');
         return { applied: false };

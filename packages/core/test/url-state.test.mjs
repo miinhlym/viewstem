@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStateStore, keyOf } from '../src/state.mjs';
 import { equal } from '../src/schema.mjs';
-import { memoryUrl, tick, link } from './fixtures/state/url-adapter.mjs';
+import { memoryUrl, tick, link, withUrlStartBudget } from './fixtures/state/url-adapter.mjs';
 const integer = { type: 'integer' }, string = { type: 'string' }, number = { type: 'number' }, boolean = { type: 'boolean' };
 const nullable = schema => ({ anyOf: [schema, { type: 'null' }] });
 const array = items => ({ type: 'array', items });
@@ -292,5 +292,326 @@ test('initial URL restore flushes the latest dirty State once after subscriber w
   await connection.ready;
   assert.deepEqual(f.commits.map(({ mode, patch }) => ({ mode, patch })), [{ mode: 'push', patch: { 'p.b': '2' } }]);
   assert.equal(b.read(), 2);
+  connection.dispose();
+});
+
+test('URL preparation refuses before adapter getters and releases the next independent connection', () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 1 });
+  let getters = 0, refused;
+  const adapter = { ...f.adapter, get read() { getters++; return f.adapter.read; } };
+  withUrlStartBudget(f, 0, () => {
+    try { bind(f, cell, { adapter }); } catch (caught) { refused = caught; }
+  });
+  assert.equal(refused?.code, 'LIMIT_EXCEEDED');
+  assert.equal(getters, 0);
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.store.getDiagnostics().length, 1);
+  const connection = bind(f, cell, { adapter });
+  assert.equal(connection.isReady(), true);
+  connection.dispose();
+});
+
+test('manual restore and removeOwned refusal preserve output until external refusal terminates ownership', async () => {
+  const f = fixture(undefined, { delayed: true }), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  const reported = [], connection = bind(f, cell, { onError: item => reported.push(item) });
+  cell.write(7);
+  const pending = f.pending[0], restores = [], cleanup = [];
+  let currentAfterManual, ownerAfterManual;
+  withUrlStartBudget(f, 0, () => {
+    for (let i = 0; i < 2; i++) {
+      restores.push(connection.restore());
+      cleanup.push(connection.removeOwned());
+    }
+    currentAfterManual = pending.options.isCurrent();
+    ownerAfterManual = f.store.urlConnection;
+    f.navigate(link({ 'p.value': 9 }));
+  });
+  assert.deepEqual(restores, [undefined, undefined]);
+  assert.equal(currentAfterManual, true);
+  assert.equal(ownerAfterManual, connection);
+  assert.deepEqual(await Promise.all(cleanup), [{ applied: false }, { applied: false }]);
+  assert.equal(f.attempts.length, 1);
+  assert.equal(pending.options.isCurrent(), false);
+  assert.equal(f.store.urlConnection, null);
+  assert.equal(f.listeners.size, 0);
+  assert.deepEqual(reported.map(item => item.kind), ['restore', 'replace-cleanup', 'connect']);
+  assert.equal(f.store.getDiagnostics().length, 1);
+  f.release();
+  assert.equal(cell.read(), 7);
+  const next = bind(f, cell);
+  await next.ready;
+  assert.equal(cell.read(), 9);
+  next.dispose();
+});
+
+for (const method of ['read', 'writeOwned']) {
+  test(`URL output reports one active feedback denial per drain from adapter.${method}`, async () => {
+    const f = fixture();
+    const target = f.scope.registerState('target', { schema: integer, initial: 0 });
+    const other = f.scope.registerState('other', { schema: integer, initial: 0 });
+    const reports = [], original = f.adapter[method];
+    let attempts = 0, armed = false;
+    f.adapter[method] = (...args) => {
+      if (armed) {
+        attempts++;
+        other.write(1);
+      }
+      return original(...args);
+    };
+    const connection = bind(f, target, { onError: item => reports.push(item) });
+    armed = true;
+    for (const start of [1, 3]) {
+      withUrlStartBudget({ store: f.store, scope: f.store.createScope() }, 2, () => {
+        target.write(start);
+        target.write(start + 1);
+      });
+    }
+    assert.equal(attempts, 4);
+    assert.equal(other.read(), 0);
+    assert.equal(target.read(), 4);
+    assert.equal(f.store.getDiagnostics().length, 2);
+    assert.deepEqual(reports.map(({ kind, code }) => [kind, code]), [
+      ['write', 'LIMIT_EXCEEDED'], ['write', 'LIMIT_EXCEEDED'],
+    ]);
+    assert.deepEqual(connection.getDiagnostics(), reports);
+    armed = false;
+    target.write(5);
+    await tick();
+    assert.equal(valueAt(f), 5);
+  });
+}
+
+test('URL output preserves repeated ordinary adapter errors with the same limit code', () => {
+  const f = fixture(), target = f.scope.registerState('target', { schema: integer, initial: 0 });
+  const failure = { code: 'LIMIT_EXCEEDED' }, reports = [];
+  f.adapter.writeOwned = () => { throw failure; };
+  const connection = bind(f, target, { onError: item => reports.push(item) });
+  withUrlStartBudget(f, 2, () => { target.write(1); target.write(2); });
+  assert.equal(f.store.getDiagnostics().length, 0);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(connection.getDiagnostics(), reports);
+});
+
+test('removeOwned reports a synchronous adapter feedback denial once even when onError retries', async () => {
+  const f = fixture();
+  const target = f.scope.registerState('target', { schema: integer, initial: 0 });
+  const other = f.scope.registerState('other', { schema: integer, initial: 0 });
+  const reports = [], removals = [];
+  let writes = 0;
+  f.adapter.writeOwned = () => {
+    writes++;
+    other.write(1);
+    return { applied: true };
+  };
+  const connection = bind(f, target, { onError: item => {
+    reports.push(item);
+    if (reports.length === 1) removals.push(connection.removeOwned());
+  } });
+  withUrlStartBudget(f, 1, () => { removals.push(connection.removeOwned()); });
+  assert.deepEqual(await Promise.all(removals), [{ applied: false }, { applied: false }]);
+  assert.equal(writes, 1);
+  assert.equal(other.read(), 0);
+  assert.equal(f.store.getDiagnostics().length, 1);
+  assert.deepEqual(reports.map(({ kind, code }) => [kind, code]), [['replace-cleanup', 'LIMIT_EXCEEDED']]);
+  assert.deepEqual(connection.getDiagnostics(), reports);
+  assert.deepEqual(await connection.removeOwned(), { applied: true });
+  assert.equal(other.read(), 1);
+});
+
+test('refused removeOwned leaves a pending initial restore current and deduplicates reentrant reporting', async () => {
+  const f = fixture(link({ 'p.value': 8 })), initial = Promise.withResolvers();
+  const cell = f.scope.registerState('value', { schema: integer, pendingInitial: initial.promise });
+  const reports = [], removals = [];
+  const connection = bind(f, cell, { onError: item => {
+    reports.push(item);
+    if (item.kind === 'replace-cleanup') removals.push(connection.removeOwned());
+  } });
+  withUrlStartBudget(f, 0, () => {
+    removals.push(connection.removeOwned(), connection.removeOwned(), connection.removeOwned([]));
+  });
+  assert.deepEqual(await Promise.all(removals), [{ applied: false }, { applied: false }, { applied: false }, { applied: true }]);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].kind, 'replace-cleanup');
+  assert.equal(f.store.urlConnection, connection);
+  assert.equal(connection.isReady(), false);
+  assert.equal(f.attempts.length, 0);
+  initial.resolve(3);
+  await connection.ready;
+  assert.equal(cell.read(), 8);
+  assert.equal(connection.isReady(), true);
+  assert.deepEqual(await connection.removeOwned(), { applied: true });
+  assert.equal(f.attempts.length, 1);
+  connection.dispose();
+});
+
+for (const signals of [1, 2]) test(`startup rethrows trusted refusal of buffered signal ${signals} and releases partial resources`, () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  let reads = 0, stops = 0, refused;
+  const reports = [];
+  const adapter = { ...f.adapter,
+    read() { reads++; return f.read(); },
+    subscribe(listener) {
+      const stop = f.adapter.subscribe(listener);
+      for (let i = 0; i < signals; i++) listener();
+      return () => { stops++; stop(); };
+    },
+  };
+  withUrlStartBudget(f, signals, () => {
+    try { bind(f, cell, { adapter, onError: item => reports.push(item) }); }
+    catch (caught) { refused = caught; }
+  });
+  assert.equal(refused, f.store.getDiagnostics()[0]);
+  assert.equal(refused.code, 'LIMIT_EXCEEDED');
+  assert.equal(reads, 0);
+  assert.equal(stops, 1);
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.store.urlConnection, null);
+  assert.deepEqual(reports.map(item => item.kind), []);
+  const next = bind(f, cell);
+  assert.equal(next.isReady(), true);
+  next.dispose();
+});
+
+test('startup final dirty write rethrows a terminal denial after the subscriber drain has unwound', () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  let listener, stops = 0, thrown;
+  const adapter = { ...f.adapter,
+    subscribe(callback) {
+      listener = callback;
+      cell.write(3);
+      return () => { stops++; };
+    },
+    writeOwned(patch, options) {
+      const result = f.adapter.writeOwned(patch, options);
+      withUrlStartBudget(f, 0, () => listener());
+      return result;
+    },
+  };
+  try { bind(f, cell, { adapter, restore: false }); } catch (caught) { thrown = caught; }
+  assert.equal(thrown, f.store.getDiagnostics()[0]);
+  assert.equal(thrown?.code, 'LIMIT_EXCEEDED');
+  assert.equal(f.store.isDrainDenial(thrown), false);
+  assert.equal(stops, 1);
+  assert.equal(f.store.urlConnection, null);
+  // A synchronous adapter commit remains committed even when its signal fails.
+  assert.equal(valueAt(f), 3);
+  const next = bind(f, cell);
+  assert.equal(next.isReady(), true);
+  next.dispose();
+});
+
+test('an exact-fit connection start shares admission with its immediate restore', async () => {
+  const f = fixture(link({ 'p.value': 4 })), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  let connection;
+  withUrlStartBudget(f, 1, () => { connection = bind(f, cell); });
+  await connection.ready;
+  assert.equal(cell.read(), 4);
+  assert.equal(connection.isReady(), true);
+  assert.equal(f.store.getDiagnostics().length, 0);
+  connection.dispose();
+});
+
+test('ready manual restore reporting is marked before a reentrant onError retry', () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  const reports = [];
+  const connection = bind(f, cell, { onError: item => {
+    reports.push(item);
+    if (item.kind === 'restore') connection.restore();
+  } });
+  withUrlStartBudget(f, 0, () => connection.restore());
+  assert.deepEqual(reports.map(item => item.kind), ['restore']);
+  assert.equal(connection.isReady(), true);
+  assert.equal(f.store.urlConnection, connection);
+  connection.restore();
+  assert.equal(connection.isReady(), true);
+  connection.dispose();
+});
+
+test('startup denial releases keys before stop reentry and cannot release the replacement owner', () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  const other = createStateStore(), external = other.createScope().registerState('external', { schema: integer, initial: 1 });
+  let replacement, refused, starting = true;
+  const adapter = { ...f.adapter, subscribe(listener) {
+    const stop = f.adapter.subscribe(listener);
+    if (!starting) return stop;
+    listener();
+    return () => {
+      stop();
+      starting = false;
+      replacement = other.connectUrl({ adapter, bindings: [{ target: external, key: 'p.value' }], restore: false });
+    };
+  } };
+  withUrlStartBudget(f, 1, () => {
+    try { bind(f, cell, { adapter }); } catch (caught) { refused = caught; }
+  });
+  assert.equal(refused?.code, 'LIMIT_EXCEEDED');
+  assert.equal(f.store.urlConnection, null);
+  assert.equal(other.urlConnection, replacement);
+  assert.equal(f.listeners.size, 1);
+  external.write(11);
+  assert.equal(valueAt(f), 11);
+  replacement.dispose();
+  other.dispose();
+});
+
+test('a denied observer-driven restore rejects pending ready and invalidates accepted cleanup', async () => {
+  const f = fixture(link({ 'p.value': 8 }), { delayed: true });
+  const cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  const reports = [];
+  let connection, cleanup;
+  withUrlStartBudget(f, 3, () => {
+    cell.write(4);
+    connection = bind(f, cell, { onError: item => reports.push(item) });
+    cleanup = connection.removeOwned();
+  });
+  await assert.rejects(connection.ready, { code: 'LIMIT_EXCEEDED', kind: 'connect' });
+  assert.deepEqual(reports.map(item => item.kind), ['connect']);
+  assert.equal(f.store.getDiagnostics().length, 1);
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.pending.length, 1);
+  assert.equal(f.pending[0].options.isCurrent(), false);
+  f.release();
+  assert.deepEqual(await cleanup, { applied: false });
+  assert.equal(cell.read(), 4);
+  assert.equal(f.commits.length, 0);
+  const next = bind(f, cell);
+  await next.ready;
+  assert.equal(cell.read(), 8);
+  next.dispose();
+});
+
+test('manual refusal while initial baseline is pending terminates once and rejects ready', async () => {
+  const f = fixture(), initial = Promise.withResolvers();
+  const cell = f.scope.registerState('value', { schema: integer, pendingInitial: initial.promise });
+  const reports = [], connection = bind(f, cell, { onError: item => reports.push(item) });
+  withUrlStartBudget(f, 0, () => { connection.restore(); connection.restore(); });
+  await assert.rejects(connection.ready, { code: 'LIMIT_EXCEEDED', kind: 'connect' });
+  assert.deepEqual(reports.map(item => item.kind), ['connect']);
+  assert.equal(f.listeners.size, 0);
+  assert.equal(f.store.urlConnection, null);
+  initial.resolve(3);
+  await tick();
+  assert.equal(cell.read(), 3);
+});
+
+test('an unrelated adapter LIMIT_EXCEEDED keeps a ready connection alive', () => {
+  const f = fixture(), cell = f.scope.registerState('value', { schema: integer, initial: 0 });
+  let failing = false;
+  const adapter = { ...f.adapter, read() {
+    if (failing) throw { code: 'LIMIT_EXCEEDED' };
+    return f.read();
+  } };
+  const connection = bind(f, cell, { adapter });
+  failing = true;
+  connection.restore();
+  f.navigate(link({ 'p.value': 4 }));
+  assert.equal(connection.isReady(), true);
+  assert.equal(f.store.urlConnection, connection);
+  assert.equal(f.listeners.size, 1);
+  assert.deepEqual(connection.getDiagnostics().map(item => item.kind), ['restore', 'restore']);
+  assert.equal(f.store.getDiagnostics().length, 0);
+  failing = false;
+  connection.restore();
+  assert.equal(cell.read(), 4);
   connection.dispose();
 });

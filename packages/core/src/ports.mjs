@@ -66,8 +66,7 @@ export function expression(readSnapshot) {
   const token = Object.freeze({}); expressions.set(token, readSnapshot); return token;
 }
 export const stateValue = handle => expression(() => handle.getSnapshot());
-// Only contract inspection unwraps a State. Operations always use the immediate
-// parent so nested calls cannot bypass an ancestor's validation/cancellation.
+// Root lookup is for inspection. Mutations must visit every parent in order.
 export function stateRoot(handle, store) {
   let current = handle;
   while (stateWrappers.has(current)) {
@@ -86,8 +85,23 @@ export function boundedState(baseHandle, guard) {
     || ['read', "getSnapshot", 'write', 'reset'].some(method => typeof baseHandle[method] !== 'function')) fail('TYPE_CONTRACT_MISMATCH');
   const wrapper = { address: baseHandle.address, generation: baseHandle.generation };
   for (const method of ['read', "getSnapshot", 'write', 'reset']) wrapper[method] = (...args) => { guard(method); return baseHandle[method](...args); };
-  stateWrappers.set(wrapper, { base: baseHandle, guarded: true }); return Object.freeze(wrapper);
+  stateWrappers.set(wrapper, { base: baseHandle, guarded: true, guard }); return Object.freeze(wrapper);
 }
+
+// Follow private links rather than calling a parent's public write/reset,
+// which would start another operation. Never skip intervening Action guards.
+function prepareMutation(handle, operation, value) {
+  for (let link; (link = stateWrappers.get(handle)); handle = link.base) {
+    const { guard } = link;
+    if (guard) guard(operation);
+    else {
+      link.verify();
+      if (operation === 'write') value = link.accept(value);
+    }
+  }
+  return { handle, value };
+}
+
 export function createQueryHandle(delegate = {}, source) {
   if (!record(delegate)) fail('INVALID_DEFINITION');
   const channel = source === undefined ? { listeners: new Set() } : queries.get(source);
@@ -173,12 +187,16 @@ export function compilePorts({ resourceKind, ports = {}, types = {}, store }) {
       if (!sameContract(port.schema, contract.schema)) fail('TYPE_CONTRACT_MISMATCH');
     };
     verify();
+    const mutate = (operation, value) =>
+      store.mutatePort(wrapper.address, operation, () => prepareMutation(wrapper, operation, value));
     const wrapper = Object.freeze({ address: handle.address, generation: handle.generation,
       read: () => handle.read(), getSnapshot: () => handle.getSnapshot(),
-      write(value) { verify(); handle.write(accept(port.validator, value)); },
-      reset() { verify(); handle.reset(); },
+      write(value) { mutate('write', value); },
+      reset() { mutate('reset'); },
     });
-    stateWrappers.set(wrapper, { base: handle, store, schema: port.schema, guarded: hasStateGuard(handle) }); return wrapper;
+    stateWrappers.set(wrapper, { base: handle, store, schema: port.schema, guarded: hasStateGuard(handle),
+      verify, accept: value => accept(port.validator, value) });
+    return wrapper;
   }
   return Object.freeze({
     prepareValue(key, inputs) {

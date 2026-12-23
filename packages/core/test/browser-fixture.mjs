@@ -1,6 +1,7 @@
 import { bindTestComponents } from './fixtures/components.mjs';
 // A deliberately small test-only DOM/History adapter; the package has no DOM dependency.
 import { createRegistry, createStateStore, mergeOwnedUrl } from '@viewstem/core';
+export { createStateStore };
 import { createRuntime } from './fixtures/runtime-operations.mjs';
 const p=path=>({'@path':path}),integer={type:'integer'},port=(kind,schema=integer)=>({kind,schema,required:true});
 export async function startBrowserFixture() {

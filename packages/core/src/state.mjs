@@ -5,6 +5,8 @@ import { prepareUrlConnection } from './url.mjs';
 
 const fail = code => { throw coreError(({READ_ONLY:'TYPE_MISMATCH',DUPLICATE_STATE:'INVALID_DEFINITION',DUPLICATE_TARGET:'INVALID_DEFINITION',DUPLICATE_REACTION:'INVALID_DEFINITION',DEPENDENCY_CYCLE:'INVALID_DEFINITION'})[code] ?? code); };
 export const keyOf = address => JSON.stringify([address.scopeId, address.name]);
+const MAX_ROUNDS = 512;
+const MAX_FOLLOW_UP_STARTS = 10_000;
 const missing = Object.freeze({ status: 'missing' });
 const pending = Object.freeze({ status: 'pending' });
 const dependencyCycle = Symbol();
@@ -28,7 +30,10 @@ export class StateStore {
   #notifying = false;
   #publishing = false;
   #queued = [];
-  #draining = false;
+  #round = 0;
+  #starts = 0;
+  #limitError = null;
+  #observed;
   #diagnostics = [];
   #transaction = null;
   #readingStage = null;
@@ -44,26 +49,68 @@ export class StateStore {
   assertCanWrite() {
     if (this.#runningPureCallback) fail('INVALID_DEFINITION');
   }
+  // The trigger can fan out freely. During a drain, charge each new operation
+  // before host code can reenter. Failure never refunds a start. A transaction
+  // and its replay share one start, including any writes inside the callback.
+  beginMutation(target) {
+    this.assertCanWrite();
+    // A stop callback must not extend the undo list of a failed transaction.
+    if (this.#transaction?.rollingBack) {
+      if (this.#limitError) throw this.#limitError;
+      fail('CANCELLED');
+    }
+    // Recorded mutations execute directly. Fresh calls during replay still
+    // need admission, even between notifications (for example adapter.read).
+    if (!this.#round || (this.#transaction && !this.#transaction.replaying)) return;
+    if (this.#limitError) throw this.#limitError;
+    if (this.#round < MAX_ROUNDS && this.#starts < MAX_FOLLOW_UP_STARTS) {
+      this.#starts++;
+      return;
+    }
+    const reason = this.#round >= MAX_ROUNDS ? 'rounds' : 'work';
+    const address = this.#observed ?? target;
+    const state = typeof address?.name === 'string' ? address : undefined;
+    const location = JSON.stringify({ reason, round: this.#round + 1, state });
+    this.#limitError = coreError('LIMIT_EXCEEDED', { location });
+    this.#diagnostics.push(this.#limitError);
+    throw this.#limitError;
+  }
+  isDrainDenial(error) {
+    return this.#limitError !== null && error === this.#limitError;
+  }
+  #report(error) {
+    if (!this.isDrainDenial(error)) this.#diagnostics.push(safeError(error));
+  }
   runPureCallback(run) {
     const previous = this.#runningPureCallback;
     this.#runningPureCallback = true;
     try { return run(); }
     finally { this.#runningPureCallback = previous; }
   }
-  transaction(run, beforeNotify, { viewCandidate = false } = {}) {
-    this.assertCanWrite();
-    if (this.#transaction) {
+  transaction(run, beforeNotify, { viewCandidate = false, refresh = false } = {}) {
+    const pending = this.#transaction;
+    // Reconcile a committed change even if a subscriber exhausted the budget.
+    if (refresh && viewCandidate && beforeNotify && !pending) this.assertCanWrite();
+    else this.beginMutation();
+    if (pending) {
       if (beforeNotify) fail('INVALID_DEFINITION');
-      return run();
+      return pending.replaying ? this.#joinReplay(pending, run) : run();
     }
-    if (this.#notifying && !beforeNotify) return this.#runTransaction(run, undefined, [], viewCandidate);
-    return this.#runTransaction(run, beforeNotify, undefined, viewCandidate);
+    const deferredMutations = this.#notifying && !beforeNotify ? [] : undefined;
+    return this.#runTransaction(run, { beforeNotify, deferredMutations, viewCandidate });
   }
-  #runTransaction(run, beforeNotify, deferredMutations, viewCandidate) {
+  #joinReplay(pending, run) {
+    // This admitted callback owns its nested writes, including on the last start.
+    pending.replaying = false;
+    try { return run(); }
+    finally { pending.replaying = true; }
+  }
+  #runTransaction(run, { beforeNotify, deferredMutations, viewCandidate, replaying = false }) {
     const cells = new Map(this.#cells), reactions = new Map(this.#reactions), scopes = new Set(this.#scopes);
     const previous = new Map([...cells.values()].map(cell => [cell, {...cell}]));
     const lifetimes = new Map([...scopes].map(scope => [this.#scopeLifetimes.get(scope), this.#scopeLifetimes.get(scope).alive]));
     const pending = [];
+    pending.replaying = replaying;
     pending.viewCandidate = viewCandidate;
     pending.suspendedComputations = viewCandidate ? new Set() : undefined;
     pending.cyclicReactions = new Map();
@@ -95,6 +142,7 @@ export class StateStore {
     }
     catch (caught) {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
+      pending.rollingBack = true;
       for (const undo of pending.rollback) undo();
       restore();
       throw caught;
@@ -105,10 +153,10 @@ export class StateStore {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
       restore();
       if (deferredMutations.length || pending.rollback.length) {
-        this.#queued.push(() => this.transaction(() => {
+        this.#queued.push(() => this.#runTransaction(() => {
           this.#transaction.rollback.push(...pending.rollback);
           for (const mutate of deferredMutations) mutate();
-        }));
+        }, { replaying: true }));
       }
       return result;
     }
@@ -251,8 +299,6 @@ export class StateStore {
   }
   releaseUrl(connection) { if (this.#url === connection) this.#url = null; }
   connectUrl(options) {
-    this.assertCanWrite();
-    if (this.#url) fail('INVALID_DEFINITION');
     const connection = prepareUrlConnection(this, options);
     connection.installReservation(connection.validateReservation());
     if (!connection.start()) fail('CANCELLED');
@@ -261,14 +307,21 @@ export class StateStore {
   dispose() { this.assertCanWrite(); this.#url?.dispose(); for(const scope of this.#scopes)scope.dispose();this.#subscribers.clear();this.#settledListeners.clear();this.#baselineListeners.clear(); }
 
 
-  createScope() {
-    this.assertCanWrite();
+  createScope(prepareDeclaration) {
+    this.beginMutation();
     const store = this, scopeId = `scope-${++nextScope}`;
     const lifetime = { alive: true, clockSubscriptions: new Set() }, { clockSubscriptions } = lifetime;
     const current = () => { if (!lifetime.alive) fail('CANCELLED'); };
+    const register = (name, declaration, replace) => {
+      store.beginMutation({ scopeId, name });
+      current();
+      // Public declaration validation may invoke host getters.
+      if (prepareDeclaration) declaration = prepareDeclaration(declaration);
+      return store.#register(scopeId, name, declaration, replace, current);
+    };
     const scope = Object.freeze({ scopeId,
       connectClock(target, clock) {
-        store.assertCanWrite();
+        store.beginMutation(isStateHandle(target) ? target.address : undefined);
         current();
         const cell = store.#cellFor(target);
         if (cell.derived) fail('READ_ONLY');
@@ -281,7 +334,6 @@ export class StateStore {
         let initial = accept(clock.now());
         let active = true, subscribing = true, subscriptionError, stop;
         const update = (snapshot, initialWrite = false) => {
-          store.assertCanWrite();
           store.#perform(() => {
             if (!active || !isCurrent()) {
               if (initialWrite && store.#transaction) fail('CANCELLED');
@@ -296,7 +348,7 @@ export class StateStore {
           clockSubscriptions.delete(unsubscribe);
           cell.clockSubscriptions.delete(unsubscribe);
           if (typeof stop === 'function') {
-            try { stop(); } catch (caught) { store.#diagnostics.push(safeError(caught)); }
+            try { stop(); } catch (caught) { store.#report(caught); }
           }
         };
         try {
@@ -305,7 +357,10 @@ export class StateStore {
             if (!active || !isCurrent()) return;
             if (subscribing) {
               try { initial = accept(value); } catch (caught) { subscriptionError ??= caught; }
-            } else update(accept(value));
+            } else {
+              store.beginMutation(cell.address);
+              update(accept(value));
+            }
           });
           subscribing = false;
           if (typeof stop !== 'function') fail('INVALID_DEFINITION');
@@ -321,10 +376,15 @@ export class StateStore {
           throw caught;
         }
       },
-      registerState(name, declaration) { current(); return store.#register(scopeId, name, declaration, false, current); },
-      replaceState(name, declaration) { current(); return store.#register(scopeId, name, declaration, true, current); },
+      registerState(name, declaration) { return register(name, declaration, false); },
+      replaceState(name, declaration) { return register(name, declaration, true); },
       getState(name) { current(); return store.#lookup({ scopeId, name }).handle; },
-      removeState(name) { current(); store.#remove(store.#lookup({ scopeId, name })); },
+      removeState(name) {
+        const address = { scopeId, name };
+        store.beginMutation(address);
+        current();
+        store.#remove(address);
+      },
       dispose() {
         store.assertCanWrite();
         if (!lifetime.alive) return;
@@ -393,7 +453,6 @@ export class StateStore {
     catch (error) { throw safeError(error, 'TYPE_MISMATCH'); }
   }
   #register(scopeId, name, declaration, replace, checkScope) {
-    this.assertCanWrite();
     const address = Object.freeze({ scopeId, name }), key = keyOf(address), previous = this.#cells.get(key);
     if (replace ? !previous : previous) fail(replace ? 'REFERENCE_NOT_FOUND' : 'DUPLICATE_STATE');
     if (!declaration || typeof declaration !== 'object' || !Object.hasOwn(declaration, 'schema')) fail('INVALID_DEFINITION');
@@ -407,19 +466,16 @@ export class StateStore {
     if (Object.hasOwn(declaration, 'pendingInitial') && Object.hasOwn(declaration, 'initial')) fail('INVALID_DEFINITION');
     if (Object.hasOwn(declaration, 'pendingInitial')) {
       cell.state = pending; cell.baseline = pending;
-      Promise.resolve(declaration.pendingInitial).then(value => this.#settleInitial(cell, value), error => this.#settleInitial(cell, undefined, error, true)).catch(error => this.#diagnostics.push(safeError(error)));
+      Promise.resolve(declaration.pendingInitial).then(value => this.#settleInitial(cell, value), error => this.#settleInitial(cell, undefined, error, true)).catch(error => this.#report(error));
     } else if (Object.hasOwn(declaration, 'initial')) cell.state = cell.baseline = this.#accept(cell, declaration.initial);
     const store = this;
     cell.handle = Object.freeze({ address, generation: cell.generation,
       read() { const snapshot = store.#snapshot(cell); if (snapshot.status === 'pending') fail('VALUE_PENDING'); if (snapshot.status === 'error') throw snapshot.error; return snapshot.status === 'ready' ? snapshot.value : undefined; },
       getSnapshot() { return store.#snapshot(cell); },
-      write(value) { store.writeBatch([[cell.handle, value]]); },
+      write(value) { store.writeBatch([[cell.handle, value]], { target: address }); },
       reset() {
-        store.assertCanWrite();
-        store.#current(cell); if (cell.derived) fail('READ_ONLY');
-        if (cell.baseline.status === 'pending') fail('VALUE_PENDING');
-        if (cell.baseline.status === 'error') throw cell.baseline.error;
-        store.#perform(() => store.#writePrepared(new Map([[cell, cell.baseline]]), 'explicit'));
+        store.beginMutation(address);
+        store.#reset(cell);
       },
     });
     const initial = this.#transaction?.deferredMutations ? { ...cell } : undefined;
@@ -459,8 +515,8 @@ export class StateStore {
       for(const listener of this.#baselineListeners)listener();
     });
   }
-  #remove(cell) {
-    this.assertCanWrite();
+  #remove(address) {
+    const cell = this.#lookup(address);
     this.#perform(() => {
       this.#current(cell); this.#cells.delete(keyOf(cell.address));
       this.#invalidateReactionGraph();
@@ -470,8 +526,25 @@ export class StateStore {
     });
   }
 
-  writeBatch(changes, { origin = 'explicit' } = {}) {
-    this.assertCanWrite();
+  // Admit before port validation. A reentrant call gets its own check, but
+  // cannot revoke this start by exhausting the budget during preparation.
+  mutatePort(address, operation, prepare) {
+    this.beginMutation(address);
+    const { handle, value } = prepare();
+    if (operation === 'reset') this.#reset(this.#cellFor(handle));
+    else this.#writeBatch([[handle, value]], 'explicit');
+  }
+  #reset(cell) {
+    this.#current(cell); if (cell.derived) fail('READ_ONLY');
+    if (cell.baseline.status === 'pending') fail('VALUE_PENDING');
+    if (cell.baseline.status === 'error') throw cell.baseline.error;
+    this.#perform(() => this.#writePrepared(new Map([[cell, cell.baseline]]), 'explicit'));
+  }
+  writeBatch(changes, { origin = 'explicit', target } = {}) {
+    this.beginMutation(target);
+    this.#writeBatch(changes, origin);
+  }
+  #writeBatch(changes, origin) {
     const prepared = this.#prepareWrites(changes);
     this.#perform(() => this.#writePrepared(prepared, origin));
   }
@@ -491,7 +564,7 @@ export class StateStore {
     this.#commit(prepared, new Set(prepared.keys()), origin);
   }
   stageBatch(changes) {
-    this.assertCanWrite();
+    this.beginMutation();
     const baseline = new Map([...this.#cells.values()].map(cell => [cell, cell.state]));
     const previouslyWritten = new Set([...baseline.keys()].filter(cell => cell.writes));
     const referenceCells = new Set(baseline.keys());
@@ -559,10 +632,11 @@ export class StateStore {
       },
     };
   }
-  registerReaction(owner, { watch, target, value }, { candidate = false } = {}) {
-    this.assertCanWrite();
+  registerReaction(owner, declaration, { candidate = false } = {}) {
+    this.beginMutation();
     const lifetime = this.#scopeLifetimes.get(owner);
     if (!lifetime) fail('INVALID_DEFINITION');
+    const { watch, target, value } = declaration;
     if (!lifetime.alive) fail('CANCELLED');
     if (!Array.isArray(watch) || watch.length === 0) fail('INVALID_DEFINITION');
     const cell = this.#cellFor(target), watched = watch.map(handle => this.#cellFor(handle));
@@ -583,6 +657,7 @@ export class StateStore {
         } catch (error) { this.#reactions.delete(cell); throw error; }
       }
     });
+    let detachQueued = false;
     return () => {
       this.assertCanWrite();
       const remove = () => {
@@ -590,7 +665,14 @@ export class StateStore {
         if (!candidate) this.#structuralCommit([], { retryBlocked: true });
       };
       if (candidate) this.#mutate(remove);
-      else this.#perform(remove);
+      else if (this.#transaction || !this.#notifying) this.#perform(remove);
+      else if (!detachQueued) {
+        // Only direct, irrevocable teardown may suppress a duplicate request.
+        detachQueued = true;
+        this.#perform(() => {
+          try { remove(); } finally { detachQueued = false; }
+        });
+      }
     };
   }
   #removeReactions(remove) {
@@ -877,13 +959,41 @@ export class StateStore {
     this.#drain();
   }
   #drain() {
-    if (this.#draining || this.#notifying || this.#transaction) return;
-    this.#draining = true;
+    if (this.#round || this.#notifying || this.#transaction || !this.#queued.length) return;
     try {
       while (this.#queued.length) {
-        try { this.#queued.shift()(); } catch (error) { this.#diagnostics.push(errorState(error).error); }
+        // Finish every admitted entry, including teardown. Its subscribers
+        // append to the next round without changing this round's FIFO order.
+        this.#round++;
+        const current = this.#queued;
+        this.#queued = [];
+        for (const run of current) {
+          try { run(); } catch (error) { this.#report(error); }
+        }
       }
-    } finally { this.#draining = false; }
+    } finally {
+      this.#round = this.#starts = 0;
+      this.#limitError = null;
+    }
+  }
+  #deliver(subscriber, payload) {
+    const previous = this.#observed;
+    const target = payload.changes[0]?.target;
+    if (target) this.#observed = target;
+    else if (this.#round && subscriber.selector?.size) {
+      // A sparse selector contributes undefined to the Set. Keep the enclosing
+      // address if no captured key identifies a State.
+      for (const key of subscriber.selector) {
+        if (key === undefined) continue;
+        const [scopeId, name] = JSON.parse(key);
+        if (typeof scopeId !== 'string' || typeof name !== 'string') continue;
+        this.#observed = { scopeId, name };
+        break;
+      }
+    }
+    const { listener } = subscriber;
+    try { listener(payload); } catch (error) { this.#report(error); }
+    finally { this.#observed = previous; }
   }
   #payload(selector, changes) {
     const values = Object.create(null), states = Object.create(null);
@@ -915,14 +1025,14 @@ export class StateStore {
     this.#notifying = true;
     try {
       for (const [subscriber, payload] of notifications) if (this.#subscribers.has(subscriber)) {
-        try { subscriber.listener(payload); } catch (error) { this.#diagnostics.push(errorState(error).error); }
+        this.#deliver(subscriber, payload);
       }
     } finally { this.#notifying = false; }
     const wasPublishing = this.#publishing;
     this.#publishing = true;
     try {
       const addresses = keyed.map(([key]) => key);
-      for(const listener of this.#settledListeners)try{listener(addresses);}catch(caught){this.#diagnostics.push(safeError(caught));}
+      for(const listener of this.#settledListeners)try{listener(addresses);}catch(caught){this.#report(caught);}
     } finally { this.#publishing = wasPublishing; }
   }
   observe(listener) { this.#settledListeners.add(listener);return ()=>this.#settledListeners.delete(listener); }
@@ -936,7 +1046,7 @@ export class StateStore {
     const subscriber = { selector: selected, listener }; this.#subscribers.add(subscriber);
     const wasNotifying = this.#notifying;
     this.#notifying = true;
-    try { listener(this.#payload(selected, [])); } catch (error) { this.#diagnostics.push(safeError(error)); }
+    try { this.#deliver(subscriber, this.#payload(selected, [])); }
     finally { this.#notifying = wasNotifying; }
     if (!wasNotifying) this.#drain();
     return () => this.#subscribers.delete(subscriber);

@@ -889,7 +889,7 @@ export class View {
           }
           afterCommit?.();
         };
-      }, { viewCandidate: true });
+      }, { viewCandidate: true, refresh: !commit });
     } catch (caught) {
       plan.connections = null;
       plan.stateCells.clear();
@@ -1182,8 +1182,10 @@ export class View {
     } catch (caught) {
       connection.dispose();
       if (this.alive) this.reportUrl(caught, 'connect');
-      this.url = null;
-      this.urlBindings = undefined;
+      if (this.url === connection || this.urlTransition === connection) {
+        this.url = null;
+        this.urlBindings = undefined;
+      }
     } finally {
       if (this.urlTransition === connection) this.urlTransition = null;
       if (this.alive) {
