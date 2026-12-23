@@ -475,10 +475,7 @@ export class StateStore {
       write(value) { store.writeBatch([[cell.handle, value]], { target: address }); },
       reset() {
         store.beginMutation(address);
-        store.#current(cell); if (cell.derived) fail('READ_ONLY');
-        if (cell.baseline.status === 'pending') fail('VALUE_PENDING');
-        if (cell.baseline.status === 'error') throw cell.baseline.error;
-        store.#perform(() => store.#writePrepared(new Map([[cell, cell.baseline]]), 'explicit'));
+        store.#reset(cell);
       },
     });
     const initial = this.#transaction?.deferredMutations ? { ...cell } : undefined;
@@ -529,8 +526,25 @@ export class StateStore {
     });
   }
 
+  // Admit before port validation. A reentrant call gets its own check, but
+  // cannot revoke this start by exhausting the budget during preparation.
+  mutatePort(address, operation, prepare) {
+    this.beginMutation(address);
+    const { handle, value } = prepare();
+    if (operation === 'reset') this.#reset(this.#cellFor(handle));
+    else this.#writeBatch([[handle, value]], 'explicit');
+  }
+  #reset(cell) {
+    this.#current(cell); if (cell.derived) fail('READ_ONLY');
+    if (cell.baseline.status === 'pending') fail('VALUE_PENDING');
+    if (cell.baseline.status === 'error') throw cell.baseline.error;
+    this.#perform(() => this.#writePrepared(new Map([[cell, cell.baseline]]), 'explicit'));
+  }
   writeBatch(changes, { origin = 'explicit', target } = {}) {
     this.beginMutation(target);
+    this.#writeBatch(changes, origin);
+  }
+  #writeBatch(changes, origin) {
     const prepared = this.#prepareWrites(changes);
     this.#perform(() => this.#writePrepared(prepared, origin));
   }

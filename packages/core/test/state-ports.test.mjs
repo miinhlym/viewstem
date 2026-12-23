@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { compilePorts, expression, stateValue, createQueryHandle as queryFixture, sameContract, boundedState, boundedQuery } from '../src/ports.mjs';
 import { StateStore } from '../src/state.mjs';
 import test from 'node:test';
+import { withUrlStartBudget } from './fixtures/state/url-adapter.mjs';
 
 const integer = { type: 'integer' }, number = { type: 'number' };
 const value = (schema = integer, extra = {}) => ({ kind: 'Value', schema, ...extra });
@@ -166,7 +167,11 @@ await test('K04/followup-write-revalidates-value-permissions-and-generation', ()
   linked.write(3); linked.reset(); assert.equal(source.read(), 1);
   scope.replaceState('source', { schema, initial: 9 }); code(() => linked.write(2), 'CANCELLED'); code(() => linked.reset(), 'CANCELLED'); assert.equal(scope.getState('source').read(), 9);
   const checks = [], target = { address: { scopeId: 'private', name: 'target' }, generation: 1, getSnapshot: () => ({ status: 'ready', value: 1 }), read: () => 1, write: () => checks.push('write'), reset: () => checks.push('reset') };
-  let writable = true, currentSchema = integer; const checkingStore = { contract: () => ({ schema: currentSchema, writable }) };
+  let writable = true, currentSchema = integer;
+  const checkingStore = {
+    contract: () => ({ schema: currentSchema, writable }),
+    mutatePort(address, operation, prepare) { prepare(); assert.fail('expected contract rejection'); },
+  };
   const port = compile({ input: state() }, { store: checkingStore }).prepare({ input: target }).ports.input;
   writable = false; code(() => port.write(1), 'TYPE_CONTRACT_MISMATCH'); writable = true; currentSchema = number; code(() => port.write(1), 'TYPE_CONTRACT_MISMATCH'); assert.deepEqual(checks, []);
 });
@@ -185,6 +190,88 @@ await test('integration/pending-initial-error-propagates-without-default-or-exec
   code(() => { ports.prepare(inputs); executions++; }, 'INPUT_NOT_READY'); delayed.reject({ code: 'TIMEOUT' }); await tick();
   code(() => { ports.prepare(inputs); executions++; }, 'TIMEOUT'); assert.equal(executions, 0);
 });
+test('State ports charge failed resets and stale mutations before verification', async () => {
+  for (const mode of ['replaced', 'removed', 'pending', 'failed']) {
+    const { store, scope } = fixture(), initial = defer();
+    const cell = scope.registerState('cell', { schema: integer, pendingInitial: initial.promise });
+    const probe = scope.registerState('probe', { schema: integer, initial: 0 });
+    const port = compile({ input: state() }, { store }).prepare({ input: cell }).ports.input;
+    if (mode === 'replaced') scope.replaceState('cell', { schema: integer, initial: 8 });
+    if (mode === 'removed') scope.removeState('cell');
+    if (mode === 'failed') {
+      initial.reject({ code: 'TIMEOUT' }); await tick();
+      assert.equal(cell.getSnapshot().status, 'error');
+    }
+    const operations = mode === 'replaced' || mode === 'removed' ? ['reset', 'write'] : ['reset'];
+    for (const op of operations) for (const handle of [port, cell]) for (const remaining of [1, 0, 2]) {
+      probe.write(0);
+      let failure, next;
+      withUrlStartBudget({ store, scope: store.createScope() }, remaining, () => {
+        try {
+          if (op === 'reset') handle.reset();
+          else handle.write(9);
+        } catch (error) { failure = error; }
+        try { probe.write(42); } catch (error) { next = error; }
+      });
+      const expected = { replaced: 'CANCELLED', removed: handle === cell && op === 'reset' ? 'CANCELLED' : 'REFERENCE_NOT_FOUND',
+        pending: 'VALUE_PENDING', failed: 'TIMEOUT' };
+      assert.equal(failure?.code, remaining ? expected[mode] : 'LIMIT_EXCEEDED', mode);
+      if (!remaining) assert.equal(failure, next);
+      assert.equal(next?.code, remaining < 2 ? 'LIMIT_EXCEEDED' : undefined, mode);
+      assert.equal(probe.read(), remaining < 2 ? 0 : 42);
+      if (mode === 'replaced') assert.equal(scope.getState('cell').read(), 8);
+    }
+    store.dispose();
+  }
+});
+
+test('nested State guards preserve cancellation order and independent reentry on the last start', () => {
+  for (const mode of ['invalid', 'cancel', 'reset', 'sealed', 'caught', 'propagate']) {
+    const { store, scope } = fixture(), cell = scope.registerState('cell', { schema: integer, initial: 0 });
+    const ports = compile({ input: state() }, { store }), wrap = input => ports.prepare({ input }).ports.input;
+    let calls = 0, nested, outer, next;
+    const handle = wrap(boundedState(wrap(cell), () => {
+      if (++calls > 1) return;
+      if (mode !== 'caught' && mode !== 'propagate') throw { code: 'CANCELLED' };
+      try { handle.write(9); } catch (error) { nested = error; if (mode === 'propagate') throw error; }
+    }));
+    withUrlStartBudget({ store, scope }, mode === 'sealed' ? 0 : 1, () => {
+      try {
+        if (mode === 'reset') handle.reset();
+        else handle.write(mode === 'invalid' ? 'bad' : 5);
+      } catch (error) { outer = error; }
+      try { cell.write(42); } catch (error) { next = error; }
+    });
+    assert.equal(calls, mode === 'invalid' || mode === 'sealed' ? 0 : 1, mode);
+    assert.equal(next?.code, 'LIMIT_EXCEEDED', mode);
+    assert.equal(store.getDiagnostics().length, 1);
+    assert.equal(store.getDiagnostics()[0], next);
+    if (mode === 'caught' || mode === 'propagate') assert.equal(nested, next);
+    if (mode === 'sealed' || mode === 'propagate') assert.equal(outer, next);
+    else assert.equal(outer?.code, mode === 'caught' ? undefined : mode === 'invalid' ? 'TYPE_MISMATCH' : 'CANCELLED');
+    assert.equal(cell.read(), mode === 'caught' ? 5 : 0);
+    store.dispose();
+  }
+});
+
+test('a State port rejects round 513 before validation and preserves the observed address', () => {
+  const { store, scope } = fixture(), cell = scope.registerState('cell', { schema: integer, initial: 0 });
+  const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });
+  const port = compile({ input: state() }, { store }).prepare({ input: cell }).ports.input;
+  let failure;
+  store.subscribe(trigger.address, ({ changes }) => {
+    if (!changes.length) return;
+    if (trigger.read() < 513) trigger.write(trigger.read() + 1);
+    else try { port.write('bad'); } catch (error) { failure = error; }
+  });
+  trigger.write(1);
+  assert.equal(failure?.code, 'LIMIT_EXCEEDED');
+  assert.deepEqual(JSON.parse(failure.location), { reason: 'rounds', round: 513, state: trigger.address });
+  assert.equal(store.getDiagnostics()[0], failure);
+  port.write(2); assert.equal(cell.read(), 2);
+  store.dispose();
+});
+
 await test('integration/nested-State-ports-reconnect-without-bypassing-ancestor-guards', () => {
   const { store, scope } = fixture(), cell = scope.registerState('source', { schema: integer, initial: 1 });
   const ports = compile({ input: state() }, { store }), parent = ports.prepare({ input: cell }).ports.input;

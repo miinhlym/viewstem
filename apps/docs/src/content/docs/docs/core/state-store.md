@@ -59,6 +59,8 @@ The Store processes writes from subscribers before the original call returns. A 
 - **512 rounds.** The original change is round 0. All writes its listeners queue form round 1. Writes queued while processing round 1 form round 2, and so on.
 - **10,000 follow-up operations.** Counting starts with operations for round 2. One batch or outer transaction counts once, including replay. Independent calls count separately, including Scope and Reaction creation, Clock setup and URL operations. Failed attempts, unchanged writes and read-only transactions still count. The number of listeners and values does not.
 
+A `write()` or `reset()` through nested State ports counts once, even if port validation fails. A cancelled Action handle that rejects the call before it reaches the first port throws `CANCELLED` without using a start.
+
 While the queue drains, independent writes from URL adapter reads or error handlers count even when they run immediately. A transaction started by a replay callback counts once with all its nested writes. Updating a View to reflect a committed change costs no extra start. A new write from a View listener counts separately.
 
 When a listener exceeds either limit, the Store refuses further mutations in that chain. Direct Store calls throw `LIMIT_EXCEEDED` inside the listener. Other listeners still run and accepted work finishes in FIFO order. Reads, subscriptions and disposal remain available. Changes initiated by cleanup face the same limits. During transaction rollback, a Clock stop callback cannot start new mutations on that Store. Such calls throw the current limit error if one exists, or `CANCELLED` otherwise. See [URL failure handling](../url/#subscriber-feedback-and-url-failures).

@@ -148,11 +148,86 @@ test('queued URL errors share the feedback denial and only charge independent ca
   }
 });
 
-test('a transaction started by a replay callback gets one start and restores admission on exit', () => {
+async function feedbackView(store, inputs, registerActions) {
+  const registry = createRegistry(), ports = {}, bindings = {};
+  for (const key of Object.keys(inputs)) {
+    ports[key] = { kind: 'State', schema: integer };
+    bindings[key] = { '@path': '/ports/' + key };
+  }
+  registerActions?.(registry, ports);
+  bindTestComponents(registry, [{ kind: 'Component', id: 'Leaf', spec: { ports } }]);
+  const runtime = createRuntime({ registry, stateStore: store });
+  const { view, initialComplete } = await runtime.createView({
+    view: { ports, render: { id: 'leaf', componentRef: 'Leaf', inputs: bindings } }, inputs,
+  });
+  await initialComplete;
+  return { runtime, view, linked: view.getSnapshot().roots[0].inputs };
+}
+
+test('direct, nested View and Action State calls spend one feedback start before validation', async () => {
+  for (const path of ['direct', 'view', 'action', 'cancelled']) {
+    const store = createStateStore(), scope = store.createScope();
+    const count = scope.registerState('count', { schema: integer, initial: 1 });
+    const probe = scope.registerState('probe', { schema: integer, initial: 0 });
+    const ready = Promise.withResolvers(), release = Promise.withResolvers();
+    const { runtime, view, linked } = await feedbackView(store, { count }, (registry, ports) => {
+      registry.registerAction({ kind: 'Action', id: 'hold', spec: { ports } }, async ({ inputs }) => {
+        ready.resolve(inputs.count);
+        await release.promise;
+      });
+    });
+    let handle = path === 'direct' ? count : linked.count, running;
+    try {
+      if (path === 'action' || path === 'cancelled') {
+        running = runtime.invokeAction({ owner: view, actionRef: 'hold', inputs: { count: linked.count } });
+        handle = await Promise.race([ready.promise, running]);
+        if (path === 'cancelled') {
+          const rejected = assert.rejects(running, { code: 'CANCELLED' });
+          view.dispose();
+          running = rejected;
+          await rejected;
+        }
+      }
+      for (const remaining of [1, 0, 2]) for (const op of ['invalid', 'write', 'same', 'reset']) {
+        const label = [path, remaining, op].join('/');
+        count.write(2); probe.write(0);
+        const before = store.getDiagnostics().length;
+        let error, next;
+        withUrlStartBudget({ store, scope: store.createScope() }, remaining, () => {
+          if (path !== 'cancelled') { handle.read(); handle.getSnapshot(); }
+          try {
+            if (op === 'reset') handle.reset();
+            else handle.write(op === 'invalid' ? 'bad' : op === 'same' ? 2 : 3);
+          } catch (caught) { error = caught; }
+          try { probe.write(42); } catch (caught) { next = caught; }
+        });
+        const cancelled = path === 'cancelled', denied = remaining <= (cancelled ? 0 : 1);
+        assert.equal(error?.code, cancelled ? 'CANCELLED' : !remaining ? 'LIMIT_EXCEEDED' : op === 'invalid' ? 'TYPE_MISMATCH' : undefined, label);
+        assert.equal(next?.code, denied ? 'LIMIT_EXCEEDED' : undefined, label);
+        assert.equal(count.read(), cancelled || !remaining ? 2 : op === 'reset' ? 1 : op === 'write' ? 3 : 2, label);
+        assert.equal(probe.read(), denied ? 0 : 42, label);
+        const added = store.getDiagnostics().slice(before);
+        assert.equal(added.length, Number(denied), label);
+        if (denied) {
+          assert.equal(added[0], next);
+          assert.equal(JSON.parse(next.location).reason, 'work');
+          if (!remaining && !cancelled) assert.equal(error, next);
+        }
+        probe.write(7); assert.equal(probe.read(), 7);
+      }
+    } finally {
+      release.resolve(); await running;
+      runtime.dispose(); store.dispose();
+    }
+  }
+});
+
+test('a transaction started by a replay callback gets one start and restores admission on exit', async () => {
   for (const mode of ['sealed', 'fit', 'next', 'throw']) {
     const store = createStateStore(), scope = store.createScope();
     const register = name => scope.registerState(name, { schema: integer, initial: 0 });
     const target = register('target'), a = register('a'), b = register('b'), probe = register('probe');
+    const { runtime, linked } = await feedbackView(store, { a, b });
     const seen = [], failure = Error('exit');
     let reads = 0, first, nested, next;
     store.subscribe([a.address, b.address], ({ changes }) => { if (changes.length) seen.push([a.read(), b.read()]); });
@@ -163,8 +238,8 @@ test('a transaction started by a replay callback gets one start and restores adm
         try {
           store.transaction(() => {
             if (mode === 'throw') throw failure;
-            a.write(1);
-            store.transaction(() => b.write(2));
+            linked.a.write(1);
+            store.transaction(() => linked.b.write(2));
           });
         } catch (error) { nested = error; }
         if (mode !== 'fit') try { probe.write(42); } catch (error) { next = error; }
@@ -185,7 +260,7 @@ test('a transaction started by a replay callback gets one start and restores adm
       assert.equal(store.getDiagnostics().length, 1);
     }
     probe.write(7); assert.equal(probe.read(), 7);
-    store.dispose();
+    runtime.dispose(); store.dispose();
   }
 });
 
