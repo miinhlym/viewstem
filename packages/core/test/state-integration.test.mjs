@@ -167,6 +167,83 @@ test('cleanup after refusal cannot acquire new Scope or mutate, and Clock stop d
   queued.write(9); assert.equal(queued.read(), 9); store.dispose();
 });
 
+test('Clock rollback cannot grow its own cleanup list or start another mutation', () => {
+  for (const mode of ['direct', 'replay', 'sealed']) {
+    let starts = 0, stops = 0, now = 0, denial, refused, ran = false;
+    const attach = (store, scope, target) => {
+      const clock = {
+        now() { now++; return 8; },
+        subscribe() {
+          starts++;
+          return () => {
+            // Bound the failure independently, even if every stop adds another Clock.
+            if (++stops >= 8) return;
+            try { store.transaction(() => { ran = true; }); } catch (error) { refused = error; }
+            scope.connectClock(target, clock);
+          };
+        },
+      };
+      scope.connectClock(target, clock);
+      scope.connectClock(target, clock);
+    };
+    let store, queued;
+    if (mode === 'direct') {
+      store = createStateStore();
+      const scope = store.createScope(), failure = Error('abort');
+      queued = scope.registerState('queued', { schema: integer, initial: 1 });
+      assert.throws(() => store.transaction(() => { attach(store, scope, queued); throw failure; }), e => e === failure);
+    } else {
+      ({ store, queued } = atFeedbackStart(({ store, scope, trigger, queued }) => {
+        scope.replaceState('trigger', { schema: integer, initial: 2 });
+        store.transaction(() => { trigger.write(9); attach(store, scope, queued); });
+        if (mode === 'sealed') try { queued.write(3); } catch (error) { denial = error; }
+      }, mode === 'sealed' ? 9998 : 0));
+    }
+    assert.deepEqual([now, starts, stops, ran, queued.read()], [2, 2, 2, false, 1], mode);
+    if (mode === 'sealed') {
+      assert.equal(denial.code, 'LIMIT_EXCEEDED');
+      assert.equal(refused, denial);
+    } else assert.equal(refused.code, 'CANCELLED');
+    assert.deepEqual(store.getDiagnostics().map(e => e.code), mode === 'sealed'
+      ? ['LIMIT_EXCEEDED', 'CANCELLED'] : Array(mode === 'direct' ? 2 : 3).fill('CANCELLED'));
+    queued.write(2); assert.equal(queued.read(), 2);
+    store.dispose(); assert.equal(stops, 2);
+  }
+});
+
+test('failed public operations consume the last start before validation and reuse the denial', () => {
+  for (const kind of ['duplicate', 'register', 'replace', 'remove', 'batch', 'reaction']) {
+    let touched = 0;
+    const { store, queued } = atFeedbackStart(({ store, queued, attempt }) => {
+      const expected = ['register', 'replace', 'remove'].includes(kind) ? 'CANCELLED' : 'INVALID_DEFINITION';
+      assert.throws(attempt, { code: expected });
+      let denial;
+      try { queued.write(3); } catch (error) { denial = error; }
+      assert.equal(denial?.code, 'LIMIT_EXCEEDED', kind);
+      assert.throws(attempt, error => error === denial);
+    }, 9999, ({ store, queued }) => {
+      const closed = store.createScope();
+      closed.dispose();
+      if (kind === 'duplicate') store.connectUrl({
+        adapter: { read: () => 'https://example.org/', subscribe: () => () => {}, writeOwned() {} },
+        bindings: [{ target: queued }], restore: false,
+      });
+      const attempt = {
+        duplicate: () => store.connectUrl({ get adapter() { touched++; } }),
+        register: () => closed.registerState('x', { schema: integer }),
+        replace: () => closed.replaceState('x', { schema: integer }),
+        remove: () => closed.removeState('x'),
+        batch: () => store.writeBatch([], {}),
+        reaction: () => store.registerReaction({}, { get watch() { touched++; } }),
+      }[kind];
+      return { attempt };
+    });
+    assert.equal(touched, 0); assert.equal(queued.read(), 1);
+    assert.deepEqual(store.getDiagnostics().map(e => e.code), ['LIMIT_EXCEEDED']);
+    queued.write(4); assert.equal(queued.read(), 4); store.dispose();
+  }
+});
+
 test('a final admitted stale replay retains atomic rollback and releases tentative Clock resources', () => {
   let stops = 0, created, denial;
   const { store, scope, queued } = atFeedbackStart(({ store, scope, trigger, queued }) => {

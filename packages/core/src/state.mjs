@@ -54,6 +54,11 @@ export class StateStore {
   // and its replay share one start, including any writes inside the callback.
   beginMutation(target) {
     this.assertCanWrite();
+    // A stop callback must not extend the undo list of a failed transaction.
+    if (this.#transaction?.rollingBack) {
+      if (this.#limitError) throw this.#limitError;
+      fail('CANCELLED');
+    }
     if (!this.#round || !this.#notifying || this.#transaction) return;
     if (this.#limitError) throw this.#limitError;
     if (this.#round < MAX_ROUNDS && this.#starts < MAX_FOLLOW_UP_STARTS) {
@@ -125,6 +130,7 @@ export class StateStore {
     }
     catch (caught) {
       for (const scope of pending.createdScopes) this.#scopeLifetimes.get(scope).alive = false;
+      pending.rollingBack = true;
       for (const undo of pending.rollback) undo();
       restore();
       throw caught;
@@ -281,8 +287,6 @@ export class StateStore {
   }
   releaseUrl(connection) { if (this.#url === connection) this.#url = null; }
   connectUrl(options) {
-    this.assertCanWrite();
-    if (this.#url) fail('INVALID_DEFINITION');
     const connection = prepareUrlConnection(this, options);
     connection.installReservation(connection.validateReservation());
     if (!connection.start()) fail('CANCELLED');
@@ -297,8 +301,8 @@ export class StateStore {
     const lifetime = { alive: true, clockSubscriptions: new Set() }, { clockSubscriptions } = lifetime;
     const current = () => { if (!lifetime.alive) fail('CANCELLED'); };
     const register = (name, declaration, replace) => {
-      current();
       store.beginMutation({ scopeId, name });
+      current();
       // Public declaration validation may invoke host getters.
       if (prepareDeclaration) declaration = prepareDeclaration(declaration);
       return store.#register(scopeId, name, declaration, replace, current);
@@ -363,7 +367,12 @@ export class StateStore {
       registerState(name, declaration) { return register(name, declaration, false); },
       replaceState(name, declaration) { return register(name, declaration, true); },
       getState(name) { current(); return store.#lookup({ scopeId, name }).handle; },
-      removeState(name) { current(); store.#remove({ scopeId, name }); },
+      removeState(name) {
+        const address = { scopeId, name };
+        store.beginMutation(address);
+        current();
+        store.#remove(address);
+      },
       dispose() {
         store.assertCanWrite();
         if (!lifetime.alive) return;
@@ -498,7 +507,6 @@ export class StateStore {
     });
   }
   #remove(address) {
-    this.beginMutation(address);
     const cell = this.#lookup(address);
     this.#perform(() => {
       this.#current(cell); this.#cells.delete(keyOf(cell.address));
@@ -600,9 +608,9 @@ export class StateStore {
   }
   registerReaction(owner, declaration, { candidate = false } = {}) {
     this.beginMutation();
-    const { watch, target, value } = declaration;
     const lifetime = this.#scopeLifetimes.get(owner);
     if (!lifetime) fail('INVALID_DEFINITION');
+    const { watch, target, value } = declaration;
     if (!lifetime.alive) fail('CANCELLED');
     if (!Array.isArray(watch) || watch.length === 0) fail('INVALID_DEFINITION');
     const cell = this.#cellFor(target), watched = watch.map(handle => this.#cellFor(handle));

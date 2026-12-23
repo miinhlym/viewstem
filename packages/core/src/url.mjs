@@ -51,6 +51,7 @@ function prepareStateUrl(store, { adapter, bindings, limits: custom = {} }) {
 }
 export function prepareUrlConnection(store, options, { previous = null, isOpen = () => true, viewOwned = false } = {}) {
   store.beginMutation();
+  if (!viewOwned && store.urlConnection) fail('INVALID_DEFINITION');
   let previousKeys = connectionTokens.get(previous);
   if (!options && !previousKeys) fail('INVALID_DEFINITION');
   const { adapter, io, prepared = [], keys = new Set(), limits } = options ? prepareStateUrl(store, options) : {};

@@ -62,10 +62,13 @@ function storeHandle(implementation) {
     transaction: run => implementation.transaction(run),
     subscribe: (selector, listener) => implementation.subscribe(selector, listener),
     writeBatch(changes, ...unsupported) {
-      if (unsupported.length) fail('INVALID_DEFINITION');
+      if (unsupported.length) {
+        implementation.beginMutation();
+        fail('INVALID_DEFINITION');
+      }
       return implementation.writeBatch(changes);
     },
-    registerReaction: (owner, declaration) => implementation.registerReaction(unwrap(scopes, owner), declaration),
+    registerReaction: (owner, declaration) => implementation.registerReaction(scopes.get(owner), declaration),
     connectUrl(options) {
       const connection = implementation.connectUrl(options);
       if (!urlHandles.has(connection)) urlHandles.set(connection, handle({
