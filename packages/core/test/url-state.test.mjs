@@ -344,6 +344,54 @@ test('manual restore and removeOwned refusal preserve output until external refu
   next.dispose();
 });
 
+for (const method of ['read', 'writeOwned']) {
+  test(`URL output reports one active feedback denial per drain from adapter.${method}`, async () => {
+    const f = fixture();
+    const target = f.scope.registerState('target', { schema: integer, initial: 0 });
+    const other = f.scope.registerState('other', { schema: integer, initial: 0 });
+    const reports = [], original = f.adapter[method];
+    let attempts = 0, armed = false;
+    f.adapter[method] = (...args) => {
+      if (armed) {
+        attempts++;
+        other.write(1);
+      }
+      return original(...args);
+    };
+    const connection = bind(f, target, { onError: item => reports.push(item) });
+    armed = true;
+    for (const start of [1, 3]) {
+      withUrlStartBudget({ store: f.store, scope: f.store.createScope() }, 2, () => {
+        target.write(start);
+        target.write(start + 1);
+      });
+    }
+    assert.equal(attempts, 4);
+    assert.equal(other.read(), 0);
+    assert.equal(target.read(), 4);
+    assert.equal(f.store.getDiagnostics().length, 2);
+    assert.deepEqual(reports.map(({ kind, code }) => [kind, code]), [
+      ['write', 'LIMIT_EXCEEDED'], ['write', 'LIMIT_EXCEEDED'],
+    ]);
+    assert.deepEqual(connection.getDiagnostics(), reports);
+    armed = false;
+    target.write(5);
+    await tick();
+    assert.equal(valueAt(f), 5);
+  });
+}
+
+test('URL output preserves repeated ordinary adapter errors with the same limit code', () => {
+  const f = fixture(), target = f.scope.registerState('target', { schema: integer, initial: 0 });
+  const failure = { code: 'LIMIT_EXCEEDED' }, reports = [];
+  f.adapter.writeOwned = () => { throw failure; };
+  const connection = bind(f, target, { onError: item => reports.push(item) });
+  withUrlStartBudget(f, 2, () => { target.write(1); target.write(2); });
+  assert.equal(f.store.getDiagnostics().length, 0);
+  assert.equal(reports.length, 2);
+  assert.deepEqual(connection.getDiagnostics(), reports);
+});
+
 test('removeOwned reports a synchronous adapter feedback denial once even when onError retries', async () => {
   const f = fixture();
   const target = f.scope.registerState('target', { schema: integer, initial: 0 });

@@ -85,12 +85,13 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     diagnostics.push(item);
     try { onError?.(item); } catch {}
   };
-  const report = (caught, kind, key) => emit(diagnostic(caught, kind, key));
-  const reportDenial = (caught, kind) => {
-    // One error per drain. Mark each operation before onError can retry it.
-    if (lastDenial.get(kind) === caught) return;
-    lastDenial.set(kind, caught);
-    report(caught, kind);
+  const report = (caught, kind, key) => {
+    if (store.isDrainDenial(caught)) {
+      // Mark each kind before onError can reenter the same connection.
+      if (lastDenial.get(kind) === caught) return;
+      lastDenial.set(kind, caught);
+    }
+    emit(diagnostic(caught, kind, key));
   };
   const limitOutput=patch=>{
     const owned=parts(mergeOwnedUrl(io.read(),patch)).filter(part=>keys.has(part.key));
@@ -202,7 +203,7 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
     catch (caught) {
       if (!store.isDrainDenial(caught)) throw caught;
       if (external || !readyState) failConnect(caught);
-      else reportDenial(caught, 'restore');
+      else report(caught, 'restore');
       return;
     }
     ++revision;dirty.clear();restorePending=true;
@@ -380,7 +381,7 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       try { beginUrlMutation(matched); }
       catch (caught) {
         if (!store.isDrainDenial(caught)) throw caught;
-        reportDenial(caught, 'replace-cleanup');
+        report(caught, 'replace-cleanup');
         return { applied: false };
       }
       const current = ++revision;
@@ -390,10 +391,7 @@ export function prepareUrlConnection(store, options, { previous = null, isOpen =
       try {
         return await io.writeOwned(Object.fromEntries(matched.map(({ key }) => [key, null])), { mode: 'replace', isCurrent });
       } catch (caught) {
-        if (isCurrent()) {
-          if (store.isDrainDenial(caught)) reportDenial(caught, 'replace-cleanup');
-          else report(caught, 'replace-cleanup');
-        }
+        if (isCurrent()) report(caught, 'replace-cleanup');
         return { applied: false };
       } finally {
         if (cleanupRevision === current) cleanupRevision = undefined;
