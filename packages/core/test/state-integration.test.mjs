@@ -217,6 +217,31 @@ test('queued adapter reads can catch a denied write or propagate it as a termina
   }
 });
 
+test('sparse selectors preserve initial delivery, diagnostic context and unsubscribe during feedback', () => {
+  for (const empty of [false, true]) {
+    const seen = [];
+    const { store, trigger, queued, result: stop } = atFeedbackStart(({ store, trigger, queued }) => {
+      const selector = new Array(2);
+      if (!empty) selector.push(trigger.address, queued.address);
+      return store.subscribe(selector, ({ changes }) => {
+        seen.push(changes.length);
+        if (!changes.length) trigger.write(9);
+      });
+    }, 10000);
+    assert.deepEqual(seen, [0]);
+    assert.equal(typeof stop, 'function');
+    assert.equal(trigger.read(), 1);
+    const diagnostics = store.getDiagnostics();
+    assert.deepEqual(diagnostics.map(error => error.code), ['LIMIT_EXCEEDED']);
+    assert.deepEqual(JSON.parse(diagnostics[0].location).state, empty ? queued.address : trigger.address);
+    trigger.write(2);
+    stop();
+    trigger.write(3);
+    assert.deepEqual(seen, empty ? [0] : [0, 1]);
+    store.dispose();
+  }
+});
+
 test('filtered listener address and unrelated failures survive atomic batch refusal', () => {
   const store = createStateStore(), scope = store.createScope();
   const trigger = scope.registerState('trigger', { schema: integer, initial: 0 });

@@ -967,10 +967,15 @@ export class StateStore {
     const target = payload.changes[0]?.target;
     if (target) this.#observed = target;
     else if (this.#round && subscriber.selector?.size) {
-      // Initial delivery has no changes. Use the captured selector key, not
-      // the caller's possibly mutable address or any of the observed values.
-      const [scopeId, name] = JSON.parse(subscriber.selector.values().next().value);
-      if (typeof scopeId === 'string' && typeof name === 'string') this.#observed = { scopeId, name };
+      // A sparse selector contributes undefined to the Set. Keep the enclosing
+      // address if no captured key identifies a State.
+      for (const key of subscriber.selector) {
+        if (key === undefined) continue;
+        const [scopeId, name] = JSON.parse(key);
+        if (typeof scopeId !== 'string' || typeof name !== 'string') continue;
+        this.#observed = { scopeId, name };
+        break;
+      }
     }
     const { listener } = subscriber;
     try { listener(payload); } catch (error) { this.#report(error); }
