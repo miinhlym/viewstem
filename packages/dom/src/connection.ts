@@ -267,7 +267,6 @@ class BrowserConnection {
 
   async #runRetry(retry: Retry) {
     const { generation } = retry;
-    let attempted = false;
     let failure: { cause: unknown } | undefined;
     try {
       while (true) {
@@ -289,11 +288,12 @@ class BrowserConnection {
         retry.targets.clear();
         if (!targets.length) continue;
         for (const node of targets) this.#retryNodes.set(node, retry);
-        attempted = true;
         this.#schedule(this.#work.projection, 'retry', targets);
         // The next wait also collects requests that join while this attempt is rendering.
       }
-      if (attempted && failure) throw failure.cause;
+      // Empty requests return before a batch starts. A newer projection may
+      // have retried every target itself, but its display failure still counts.
+      if (failure) throw failure.cause;
     } finally {
       for (const [node, owner] of this.#retryNodes) if (owner === retry) this.#retryNodes.delete(node);
       if (this.#retry === retry) this.#retry = undefined;

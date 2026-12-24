@@ -184,7 +184,13 @@ async function recovery() {
 }
 
 async function retryDuringStateWrite() {
+  await runRetryDuringStateWrite(false);
+  await runRetryDuringStateWrite(true);
+}
+
+async function runRetryDuringStateWrite(failAgain) {
   let broken = true;
+  const errors = [];
   const runtime = createRuntime();
   const schema = { type: 'string' };
   const item = id => reactComponent({
@@ -207,19 +213,27 @@ async function retryDuringStateWrite() {
   const ref = createRef();
   const root = createRoot(target, { onCaughtError() {} });
   try {
-    flushSync(() => root.render(<ViewstemView view={view} ref={ref} />));
-    check(await result(ref.current.whenRendered()) !== 'ok', 'chart fails initially');
-    broken = false;
+    flushSync(() => root.render(<ViewstemView view={view} ref={ref} onError={d => errors.push(d.error.code)} />));
+    check(await result(ref.current.whenRendered()) === 'INTERNAL_ERROR', 'chart fails initially');
+    broken = failAgain;
     const retry = ref.current.retryFailed();
     // Write between completion of the previous display wait and retry target selection.
     for (let i = 0; i < 4; i++) await Promise.resolve();
     view.getState('label').write('B');
-    await retry;
-    await ref.current.whenRendered();
+    const retried = await result(retry);
+    const rendered = await result(ref.current.whenRendered());
     const items = view.getSnapshot().roots[0].slots.items;
-    check(items.length === 2 && items.every(node => node.inputs.label === 'B' &&
-      target.querySelector('[data-item="' + node.id + '"]')?.textContent === node.inputs.label),
-    'retry and healthy sibling match the latest snapshot');
+    check(items.length === 2 && items.every(node => node.inputs.label === 'B'), 'both inputs advance to B');
+    check(target.querySelector('[data-item="Sibling"]')?.textContent === 'B', 'healthy sibling shows B');
+    const chart = target.querySelector('[data-item="Chart"]');
+    if (failAgain) {
+      check(!chart && rendered === 'INTERNAL_ERROR', 'the new projection still fails');
+      check(retried === 'INTERNAL_ERROR', 'retry reports the remaining display failure');
+      check(errors.join() === 'INTERNAL_ERROR,INTERNAL_ERROR', 'one diagnostic per failed projection');
+    } else {
+      check(retried === 'ok' && rendered === 'ok' && chart?.textContent === 'B', 'retry recovers with B');
+      check(errors.join() === 'INTERNAL_ERROR', 'only the initial chart failed');
+    }
   } finally {
     root.unmount();
     await runtime.dispose();
