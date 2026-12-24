@@ -1,6 +1,6 @@
 {
   "name": "@viewstem/react",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "React components, portals and slots for Viewstem browser views",
   "license": "MIT",
   "type": "module",
@@ -29,8 +29,8 @@
     "test": "node --test test/consumer.test.mjs"
   },
   "dependencies": {
-    "@viewstem/core": "0.1.2",
-    "@viewstem/dom": "0.1.2"
+    "@viewstem/core": "0.2.0",
+    "@viewstem/dom": "0.2.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",
