@@ -58,6 +58,34 @@ globalThis.parentFailure = async delayed => {
   return state;
 };
 
+globalThis.rotatePending = async count => {
+  const runtime = createRuntime();
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'rotate', version: '1', components: [
+    root(), binding('Child', { ports: { value: text } }, ctx => ({
+      ...(Number(ctx.node.id.slice(1)) % 2 ? { updatePending() {} } : {}),
+      update() {}, setPending() {}, dispose() {},
+    })),
+  ] }));
+  const keys = Array.from({ length: count }, (_, index) => 'v' + index);
+  const inputs = Object.fromEntries(keys.map(key => [key, 'ready']));
+  const renderer = createRenderer({ runtime, connectors: [connector] });
+  const mounted = renderer.mount({ target, inputs, source: {
+    ports: Object.fromEntries(keys.map(key => [key, { kind: 'Value', schema: true }])),
+    render: { id: 'root', componentRef: 'Root', slots: { default: keys.map(id => ({
+      id, componentRef: 'Child', inputs: { value: path('/ports/' + id) },
+    })) } },
+  } });
+  const view = await mounted.ready;
+  await mounted.whenRendered();
+  for (const key of keys) {
+    const next = { ...inputs };
+    delete next[key];
+    await view.setInputs(next); await mounted.whenRendered();
+    await view.setInputs(inputs); await mounted.whenRendered();
+  }
+  globalThis.mounted = mounted;
+};
+
 globalThis.slotOnly = async () => {
   const runtime = createRuntime();
   let changeSlot, fail, savedEmit, releaseCleanup;
@@ -489,7 +517,9 @@ async function browserPage(t, observeSubscriptions = false) {
         const original = 'return rendererView(view).subscribeRenderProjection(listener);';
         assert.ok(source.includes(original));
         return { contents: source.replace(original,
-          'globalThis.projectionListeners = () => rendererView(view).renderListeners.size; ' + original) };
+          'globalThis.projectionListeners = () => rendererView(view).renderListeners.size; ' +
+          'globalThis.projections = []; return rendererView(view).subscribeRenderProjection(projection => {' +
+          'globalThis.projections.push(new WeakRef(projection)); listener(projection); });') };
       });
     } }] : [],
   });
@@ -509,6 +539,20 @@ for (const delayed of [false, true]) {
     });
   });
 }
+
+test('recovered nodes release historical projections while mounted', { timeout: 10_000 }, async t => {
+  const page = await browserPage(t, true);
+  await page.evaluate(() => globalThis.rotatePending(16));
+  const session = await page.context().newCDPSession(page);
+  await session.send('HeapProfiler.collectGarbage');
+  const counts = await page.evaluate(() => {
+    const refs = globalThis.projections;
+    return [refs.length, refs.filter(ref => ref.deref()).length];
+  });
+  assert.ok(counts[0] > 16);
+  assert.equal(counts[1], 1);
+  await page.evaluate(() => globalThis.mounted.unmount());
+});
 
 test('later slot commits touch only that slot and await retired children', { timeout: 10_000 }, async t => {
   const page = await browserPage(t);

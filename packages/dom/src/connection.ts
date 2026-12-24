@@ -27,7 +27,7 @@ type MountedNode = {
   fallback: Fallback | undefined;
   failure: Failure | undefined;
   lastReadyInputs: NodeSnapshot['inputs'] | undefined;
-  pendingProjection: RenderProjection | undefined;
+  pendingProjection: Pick<RenderProjection, 'generation' | 'sequence'> | undefined;
   tokens: Set<() => void>;
 };
 type Work = {
@@ -551,9 +551,11 @@ class BrowserConnection {
         try {
           if (!node.pending) node.handle.setPending(true);
           node.pending = true;
-          if (node.pendingProjection !== work.projection) {
-            node.pendingProjection = work.projection;
-            node.handle.updatePending?.(signal);
+          const { generation, sequence } = work.projection;
+          if (node.handle.updatePending && (node.pendingProjection?.generation !== generation
+            || node.pendingProjection.sequence !== sequence)) {
+            node.pendingProjection = { generation, sequence };
+            node.handle.updatePending(signal);
           }
           if (!this.#canRender(node, work)) return;
           if (node.handle.whenRendered) await untilAborted(node.handle.whenRendered(signal), signal);
