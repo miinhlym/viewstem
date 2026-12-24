@@ -81,6 +81,66 @@ async function latestProjectionDuringPreparation() {
   }
 }
 
+async function replaceInputsAfterHandleCall(operation) {
+  const target = document.querySelector('main');
+  const root = createRoot(target, { onCaughtError() {} });
+  const ref = createRef(), runtime = createRuntime();
+  const started = Promise.withResolvers();
+  let hold = false, broken = true, renders = 0;
+  const connector = {
+    id: 'slow', accepts: () => true,
+    mount: () => ({
+      update() {}, setPending() {}, dispose() {},
+      whenRendered(signal) {
+        if (!hold) return;
+        hold = false;
+        started.resolve();
+        return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      },
+    }),
+  };
+  const schema = { type: 'integer' };
+  const contract = { kind: 'Component', id: 'Chart', spec: { ports: { n: { kind: 'Value', required: true, schema } } } };
+  const retry = operation === 'retryFailed';
+  const component = retry ? reactComponent(contract, () => {
+    if (broken) throw Error('chart failed');
+    renders++;
+    return <span>chart</span>;
+  }) : { contract, connectorId: 'slow', implementation: 'slow' };
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'replace', version: '1', components: [component] }));
+  try {
+    const view = await runtime.createView({
+      ports: { v: { kind: 'Value', schema: { type: 'string' } } },
+      states: { n: { kind: 'State', schema, initial: 1 } },
+      render: { id: 'chart', componentRef: 'Chart', inputs: { n: { '@path': '/states/n' } } },
+    }, { inputs: { v: 'a' } });
+    flushSync(() => root.render(<ViewstemView view={view} connectors={[connector]} ref={ref} />));
+    const handle = ref.current;
+    check(await outcome(handle.whenRendered()) === (retry ? 'INTERNAL_ERROR' : 'ok'), 'initial ' + operation);
+    if (retry) broken = false;
+    else {
+      hold = true;
+      view.getState('n').write(2);
+      await started.promise;
+    }
+    // No microtask between the handle call and replacement. The chart does not read v.
+    const previous = outcome(handle[operation]());
+    await view.setInputs({ v: 'b' });
+    const oldResult = await previous;
+    const current = await outcome(handle.whenRendered());
+    check(oldResult === 'CANCELLED', operation + ' crossed into the next application: ' + oldResult);
+    check(current === (retry ? 'INTERNAL_ERROR' : 'ok'), 'replacement display result for ' + operation);
+    if (retry) {
+      check(renders === 0 && !target.querySelector('span'), 'old retry must not render the replacement');
+      await handle.retryFailed();
+      check(target.textContent === 'chart', 'new application can retry explicitly');
+    }
+  } finally {
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
 async function ownedClosureAndSlots() {
   const target = document.querySelector('main'), root = createRoot(target), ref = createRef();
   const ready = Promise.withResolvers();
@@ -131,6 +191,8 @@ export async function sessions() {
   await new Promise(resolve => requestAnimationFrame(resolve));
   await supersedeDuringPreparation();
   await latestProjectionDuringPreparation();
+  await replaceInputsAfterHandleCall('whenRendered');
+  await replaceInputsAfterHandleCall('retryFailed');
   await ownedClosureAndSlots();
   await observerFailures();
   for (const borrowed of [true, false]) {

@@ -184,11 +184,14 @@ async function recovery() {
 }
 
 async function retryDuringStateWrite() {
-  await runRetryDuringStateWrite(false);
-  await runRetryDuringStateWrite(true);
+  // Cover a same-turn write, retry target selection and an already scheduled retry.
+  for (const turns of [0, 2, 4]) {
+    await runRetryDuringStateWrite(false, turns);
+    await runRetryDuringStateWrite(true, turns);
+  }
 }
 
-async function runRetryDuringStateWrite(failAgain) {
+async function runRetryDuringStateWrite(failAgain, turns) {
   let broken = true;
   const errors = [];
   const runtime = createRuntime();
@@ -217,8 +220,7 @@ async function runRetryDuringStateWrite(failAgain) {
     check(await result(ref.current.whenRendered()) === 'INTERNAL_ERROR', 'chart fails initially');
     broken = failAgain;
     const retry = ref.current.retryFailed();
-    // Write between completion of the previous display wait and retry target selection.
-    for (let i = 0; i < 4; i++) await Promise.resolve();
+    for (let i = 0; i < turns; i++) await Promise.resolve();
     view.getState('label').write('B');
     const retried = await result(retry);
     const rendered = await result(ref.current.whenRendered());

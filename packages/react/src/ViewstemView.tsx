@@ -109,7 +109,9 @@ class Session implements ViewstemHandle {
     this.firstCommit.resolve();
   }
   async whenRendered(): Promise<void> {
-    const attachment = await this.connection();
+    // Register against the current application before a same-turn setInputs().
+    const attachment = this.attachment ?? await this.connection();
+    if (!this.open) throw cancelled();
     if (this.committed) return attachment.whenRendered();
     const generation = this.view!.getSnapshot().generation;
     await this.firstCommit.promise;
@@ -126,7 +128,7 @@ class Session implements ViewstemHandle {
     return attachment.whenSettled(application);
   }
   async retryFailed(): Promise<void> {
-    await this.connection();
+    if (!this.attachment) await this.connection();
     if (!this.open) throw cancelled();
     if (this.retry) await this.retry(REACT_CONNECTOR_ID);
   }
