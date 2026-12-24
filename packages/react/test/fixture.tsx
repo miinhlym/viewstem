@@ -242,6 +242,34 @@ async function runRetryDuringStateWrite(failAgain, turns) {
   }
 }
 
+async function registeredContract() {
+  const root = createRoot(target), ref = createRef(), runtime = createRuntime();
+  const schema = { type: 'integer' };
+  const spec = { slots: { legend: {} }, ports: { count: { kind: 'State', schema, required: true } } };
+  const set = defineResourceSet({ id: 'snapshot', version: '1', components: [
+    reactComponent({ kind: 'Component', id: 'Counter', spec }, ({ inputs }) =>
+      <figure>{inputs.count.read()}<ViewstemSlot name="legend" /></figure>),
+    reactComponent({ kind: 'Component', id: 'Label', spec: {} }, () => <span> units</span>),
+  ] });
+  runtime.registry.registerResourceSet(set);
+  const view = await runtime.createView({ states: { count: { kind: 'State', schema, initial: 1 } },
+    render: { id: 'counter', componentRef: 'Counter', inputs: { count: { '@path': '/states/count' } },
+      slots: { legend: [{ id: 'label', componentRef: 'Label' }] } } });
+  try {
+    for (const key of [1, 2]) {
+      flushSync(() => root.render(<ViewstemView key={key} view={view} ref={ref} />));
+      await ref.current.whenRendered();
+      check(target.textContent === key + ' units', 'registered slot on attachment ' + key);
+      if (key === 1) {
+        delete spec.slots.legend;
+        spec.ports.count.kind = 'Value';
+      }
+      view.getState('count').write(key + 1);
+      await until(() => target.textContent === (key + 1) + ' units', 'registered State port refresh ' + key);
+    }
+  } finally { root.unmount(); await view.dispose(); }
+}
+
 async function withdrawnEvents() {
   const root = createRoot(target), ref = createRef();
   const runtime = createRuntime();
@@ -405,7 +433,7 @@ async function independentDisplays() {
 }
 
 window.runChecks = async () => {
-  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, withdrawnEvents, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
+  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, registeredContract, withdrawnEvents, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
     try { await scenario(); await tick(); }
     catch (cause) { throw Error(scenario.name + ': ' + (cause.stack || JSON.stringify(cause))); }
   }

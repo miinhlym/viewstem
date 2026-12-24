@@ -8,6 +8,8 @@ Register component contracts and implementations through `defineResourceSet` in 
 
 A `fallback({ parent, anchor, node, error })` can insert static DOM before `anchor` in `parent`. Return a handle with `dispose()` to clean up resources such as timers. Without `update(context)`, a returned handle is disposed and the fallback is recreated when the node's status or error changes. Implement `update(context)` to use the latest snapshot in place. Optional `whenRendered()` signals completion.
 
+The renderer passes the registered contract snapshot as `context.contract` to connector mounts. Use it for slot and port checks even if the caller later edits the original object.
+
 A connector places its DOM before `context.anchor` in `context.parent`, then returns a `MountedComponent`. Register each named content host with `provideSlot`. Its cleanup callback withdraws that registration. The browser renderer places Viewstem children in registered hosts and handles movement and disposal. An implementation should stop its work when the supplied instance or update signal is aborted.
 
 A synchronous DOM component returns `update()`, `setPending()`, and `dispose()`.

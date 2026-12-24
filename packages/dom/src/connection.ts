@@ -633,7 +633,7 @@ class BrowserConnection {
             && this.#work?.projection.componentBinding(id) === binding;
           if (snapshot.status === 'ready') node.lastReadyInputs = snapshot.inputs;
           node.handle = connector.mount(binding.implementation, {
-            node: snapshot, parent: node.branch.parent, anchor: node.end, signal: node.lifetime.signal,
+            node: snapshot, contract: binding.contract, parent: node.branch.parent, anchor: node.end, signal: node.lifetime.signal,
             hostContext: this.options.hostContext, invalidate: () => this.#invalidate(node),
             emit: (event, payload, isAttemptCurrent) => this.host.emit(node.snapshot, event, payload,
               () => current() && (isAttemptCurrent?.() ?? true)),

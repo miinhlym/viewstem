@@ -1,6 +1,8 @@
-import type { NodeSnapshot, PublicError } from '@viewstem/core';
+import type { ComponentContract, NodeSnapshot, PublicError } from '@viewstem/core';
 
 export interface ComponentMountContext {
+  /** Contract captured by the registered resource set. */
+  readonly contract?: ComponentContract;
   readonly parent: HTMLElement;
   readonly anchor: Node;
   readonly node: NodeSnapshot;

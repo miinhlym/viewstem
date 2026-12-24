@@ -4,7 +4,7 @@ import type { ComponentMountContext } from '@viewstem/dom';
 import type { ReactComponent } from './types.js';
 import { cancelled, deferred, validateParent } from './errors.js';
 
-export interface ReactImplementation { readonly component: ReactComponent; readonly contract: ComponentContract }
+export interface ReactImplementation { readonly component: ReactComponent }
 export interface PortalEntry { readonly retiring?: boolean; readonly instance: PortalInstance; readonly version: number; readonly node: NodeSnapshot; readonly pending: boolean }
 const empty: readonly PortalEntry[] = Object.freeze([]);
 let nextKey = 0;
@@ -95,7 +95,8 @@ export class PortalInstance {
     void result.catch(() => {});
     return result;
   };
-  constructor(readonly store: PortalStore, readonly implementation: ReactImplementation, readonly context: ComponentMountContext) {
+  constructor(readonly store: PortalStore, readonly implementation: ReactImplementation, readonly context: ComponentMountContext,
+    private readonly contract: ComponentContract) {
     validateParent(context.parent);
     this.host = context.parent.ownerDocument.createElement('div');
     this.host.dataset.viewstemReact = String(this.key);
@@ -109,8 +110,8 @@ export class PortalInstance {
   update(node: NodeSnapshot) {
     if (!this.alive) return;
     const projection = this.context.projection?.();
-    const capabilities = Object.values(this.implementation.contract.spec.ports ?? {}).some(port => port.kind === 'State' || port.kind === 'Query');
-    const changed = !equalComponentInputs(this.implementation.contract, this.node.inputs, node.inputs);
+    const capabilities = Object.values(this.contract.spec.ports ?? {}).some(port => port.kind === 'State' || port.kind === 'Query');
+    const changed = !equalComponentInputs(this.contract, this.node.inputs, node.inputs);
     const projected = capabilities && (projection?.generation !== this.projection?.generation || projection?.sequence !== this.projection?.sequence);
     this.projection = projection;
     if (!changed && !projected) { this.node = node; return; }
@@ -170,7 +171,7 @@ export class PortalInstance {
         try {
           for (const { name, host } of this.slots.values()) {
             validateParent(host.parentElement);
-            if (!Object.hasOwn(this.implementation.contract.spec.slots ?? {}, name) || active.has(name)) throw new Error('Invalid React slot.');
+            if (!Object.hasOwn(this.contract.spec.slots ?? {}, name) || active.has(name)) throw new Error('Invalid React slot.');
             active.set(name, host);
           }
           for (const [name, provided] of this.provided) {
