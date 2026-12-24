@@ -562,8 +562,11 @@ class BrowserConnection {
       if (waiting && node.handle && node.hasRenderedReady) {
         node.acceptingSlots = true;
         try {
-          if (!node.pending) node.handle.setPending(true);
-          node.pending = true;
+          if (!node.pending) {
+            node.handle.setPending(true);
+            node.pending = true;
+            if (!this.#canRender(node, work)) return;
+          }
           const { generation, sequence } = work.projection;
           if (node.handle.updatePending && (node.pendingProjection?.generation !== generation
             || node.pendingProjection.sequence !== sequence)) {

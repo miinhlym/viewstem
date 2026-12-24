@@ -259,7 +259,9 @@ globalThis.closeDuringRender = async phase => {
   const runtime = createRuntime();
   const trace = [];
   const detachOnDisconnect = phase === 'fallback.disconnect';
-  const warm = phase === 'setPending' || phase === 'fallback.update' || detachOnDisconnect;
+  const pendingTransition = phase === 'setPending' || phase === 'updatePending';
+  const warm = pendingTransition || phase === 'fallback.update' || detachOnDisconnect;
+  let mirrorUpdates = 0;
   const withFallback = phase.startsWith('fallback');
   let screen, closing, armed = false;
   function observe(callback) {
@@ -284,6 +286,10 @@ globalThis.closeDuringRender = async phase => {
       return {
         update(next) { element.textContent = next.inputs.value; },
         setPending(pending) { if (local && pending) observe('setPending'); },
+        updatePending() {
+          if (local) observe('updatePending');
+          else mirrorUpdates++;
+        },
         whenRendered() { if (local) observe('whenRendered'); },
         dispose() { if (local) observe('dispose'); element.remove(); },
       };
@@ -324,7 +330,8 @@ globalThis.closeDuringRender = async phase => {
   }
   const outcome = await code(screen.whenRendered());
   await closing;
-  const closed = { trace: [...trace], outcome, empty: left.childNodes.length === 0 };
+  await mirror.whenRendered();
+  const closed = { trace: [...trace], outcome, empty: left.childNodes.length === 0, mirrorUpdates };
   armed = false;
   await view.setInputs({ value: 'restored' });
   const reused = renderer.attach(view, left);
@@ -585,6 +592,7 @@ test('closing a display during rendering stops later callbacks and releases its 
     ['accepts', ['accepts', 'detach']],
     ['mount', ['accepts', 'mount', 'detach', 'dispose']],
     ['setPending', ['setPending', 'detach', 'dispose']],
+    ['updatePending', ['setPending', 'updatePending', 'detach', 'dispose']],
     ['fallback.mount', ['fallback.mount', 'detach', 'fallback.dispose']],
     ['fallback.update', ['fallback.update', 'detach', 'fallback.dispose']],
     ['fallback.disconnect', ['fallback.disconnect', 'detach']],
@@ -592,6 +600,7 @@ test('closing a display during rendering stops later callbacks and releases its 
   for (const [phase, trace] of cases) await t.test(phase, async () => {
     assert.deepEqual(await page.evaluate(name => globalThis.closeDuringRender(name), phase), {
       trace, outcome: 'CANCELLED', empty: true, restored: ['restored', 'restored'],
+      mirrorUpdates: phase === 'setPending' || phase === 'updatePending' ? 1 : 0,
     });
   });
 });
