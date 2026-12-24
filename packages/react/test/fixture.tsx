@@ -414,7 +414,10 @@ async function retiringDashboard() {
   for (const replace of [true, false]) {
     const root = createRoot(target), ref = createRef();
     const started = Promise.withResolvers(), finish = Promise.withResolvers();
-    let domEmit, cleanupEvent, calls = 0;
+    let domEmit, chartEmit, cleanupEvent, calls = 0;
+    const rejections = [];
+    const onRejection = event => rejections.push(event.reason?.code);
+    window.addEventListener('unhandledrejection', onRejection);
     const runtime = createRuntime({ authorize({ operation }) {
       if (operation === 'invoke') calls++;
       return true;
@@ -426,6 +429,7 @@ async function retiringDashboard() {
       return { update() {}, setPending() {}, dispose() {} };
     } } };
     const chart = reactComponent(contract, props => {
+      chartEmit = props.emit;
       const emit = domEmit;
       useLayoutEffect(() => () => { cleanupEvent = result(emit('change', null)); }, []);
       return <SalesChart {...props} />;
@@ -447,21 +451,28 @@ async function retiringDashboard() {
       show(a);
       await ref.current.whenRendered();
       const oldButton = button('Last 7 days'), oldEmit = domEmit;
+      const oldBar = button('12'), oldChart = chartEmit;
       const running = oldEmit('hold', null);
       await started.promise;
       if (replace) show(b);
       else root.unmount();
       oldButton.click();
+      oldBar.click(); // The example intentionally uses void emit(...).
+      const cancelledChart = result(oldChart('select', null));
       const immediate = result(oldEmit('change', null));
       finish.resolve();
       check(await running === 42, 'already started Action finishes on borrowed View');
       if (replace) await ref.current.whenRendered();
       await tick();
+      check(await cancelledChart === 'CANCELLED', 'awaited chart emit immediately after close');
       check(await immediate === 'CANCELLED', 'DOM emit immediately after close');
       check(await cleanupEvent === 'CANCELLED', 'DOM emit during chart layout cleanup');
       oldButton.click();
+      oldBar.click();
+      check(await result(oldChart('select', null)) === 'CANCELLED', 'chart emit after cleanup');
       check(await result(oldEmit('change', null)) === 'CANCELLED', 'DOM emit after cleanup');
       await tick();
+      check(!rejections.length, 'unhandled chart rejection: ' + rejections.join());
       check(calls === 1 && unchanged(a) && unchanged(b), 'retired dashboard cannot start Actions');
       if (replace) {
         button('Last 7 days').click();
@@ -471,6 +482,7 @@ async function retiringDashboard() {
         check(unchanged(a) && calls === 3, 'only the new dashboard handles events');
       }
     } finally {
+      window.removeEventListener('unhandledrejection', onRejection);
       finish.resolve();
       if (ref.current) root.unmount();
       await runtime.dispose();

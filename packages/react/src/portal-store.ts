@@ -96,8 +96,9 @@ export class PortalInstance {
   private disposal: Promise<void> | undefined;
   readonly emit = (event: string, payload: unknown): Promise<unknown> => {
     const attempt = this.attempt;
-    if (!this.alive || this.pending || !attempt.active || this.failure) return Promise.reject(cancelled());
-    const result = this.context.emit(event, payload, () => this.alive && !this.pending && attempt.active && !this.failure);
+    const current = () => this.alive && !this.pending && attempt.active && !this.failure;
+    const result = current() ? this.context.emit(event, payload, current) : Promise.reject(cancelled());
+    // Support void emit(...) while preserving the rejection for await callers.
     void result.catch(() => {});
     return result;
   };
