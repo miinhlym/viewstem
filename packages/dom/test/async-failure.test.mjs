@@ -22,6 +22,62 @@ const root = () => binding('Root', { slots: { default: {} } }, ctx => {
   return { update() {}, setPending() {}, dispose() {} };
 });
 
+globalThis.unretainedSynchronousFailure = async mode => {
+  const runtime = createRuntime(), errors = [];
+  let mounts = 0;
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'sync-failure', version: '1', components: [
+    binding('Chart', { ports: { value: text } }, context => {
+      mounts++;
+      context.reportFailure({ code: 'INTERNAL_ERROR', message: 'synchronous failure' });
+      return { update() {}, setPending() {}, dispose() {} };
+    }),
+  ] }));
+  const renderer = createRenderer({ runtime, connectors: [{ ...connector, retainFailure: false, renderUnready: true }] });
+  const mounted = renderer.mount({ target, inputs: mode === 'pending' ? {} : { value: mode === 'error' ? 42 : 'A' },
+    source: { ports: { value: { kind: 'Value', schema: true } },
+      render: { id: 'chart', componentRef: 'Chart', inputs: { value: path('/ports/value') } } },
+    onError: diagnostic => errors.push(diagnostic.error.code) });
+  await mounted.ready;
+  const outcome = await code(mounted.whenRendered());
+  await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
+  return { outcome, mounts, errors };
+};
+
+globalThis.fastRecoveryDiagnostic = async mode => {
+  const runtime = createRuntime(), errors = [];
+  let context;
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'fast-recovery', version: '1', components: [
+    binding('Chart', { ports: { value: text } }, ctx => {
+      context = ctx;
+      const output = document.createElement('output');
+      output.textContent = ctx.node.inputs.value;
+      ctx.parent.insertBefore(output, ctx.anchor);
+      return { update(node) { output.textContent = node.inputs.value; }, setPending() {}, dispose() { output.remove(); } };
+    }),
+  ] }));
+  const renderer = createRenderer({ runtime, connectors: [connector] });
+  const mounted = renderer.mount({ target, inputs: { value: 'A' }, onError: e => errors.push([e.nodeId, e.error.code]), source: {
+    ports: { value: { kind: 'Value', schema: true } },
+    states: { value: { kind: 'State', schema: { type: 'string' }, initial: 'A' } },
+    render: { id: 'chart', componentRef: 'Chart', inputs: { value: path(mode === 'state' ? '/states/value' : '/ports/value') } },
+  } });
+  const view = await mounted.ready;
+  await mounted.whenRendered();
+  const end = context.beginRender();
+  context.reportFailure({ code: 'INTERNAL_ERROR', message: 'A failed' });
+  end();
+  if (mode === 'state') view.getState('value').write('B');
+  else await view.setInputs({ value: 'B' });
+  const recovered = await code(mounted.whenRendered());
+  const first = target.textContent;
+  if (mode === 'state') view.getState('value').write('C');
+  else await view.setInputs({ value: 'C' });
+  const later = await code(mounted.whenRendered());
+  const result = { recovered, first, later, last: target.textContent, errors };
+  await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
+  return result;
+};
+
 globalThis.parentFailure = async delayed => {
   const runtime = createRuntime(), errors = [];
   let parent, child, sibling, disposed = 0;
@@ -567,6 +623,25 @@ async function browserPage(t, observeSubscriptions = false) {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   return page;
+}
+
+for (const mode of ['ready', 'pending', 'error']) {
+  test('unretained synchronous ' + mode + ' failure does not remount in the same projection', { timeout: 10_000 }, async t => {
+    const page = await browserPage(t);
+    assert.deepEqual(await page.evaluate(mode => globalThis.unretainedSynchronousFailure(mode), mode), {
+      outcome: mode === 'error' ? 'TYPE_MISMATCH' : 'INTERNAL_ERROR', mounts: 1,
+      errors: mode === 'error' ? ['TYPE_MISMATCH', 'INTERNAL_ERROR'] : ['INTERNAL_ERROR'],
+    });
+  });
+}
+
+for (const mode of ['state', 'inputs']) {
+  test('fast ' + mode + ' recovery reports the original render failure once', { timeout: 10_000 }, async t => {
+    const page = await browserPage(t);
+    assert.deepEqual(await page.evaluate(mode => globalThis.fastRecoveryDiagnostic(mode), mode), {
+      recovered: 'success', first: 'B', later: 'success', last: 'C', errors: [['chart', 'INTERNAL_ERROR']],
+    });
+  });
 }
 
 for (const delayed of [false, true]) {

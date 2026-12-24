@@ -8,7 +8,7 @@ type Host = { readonly isOpen: () => boolean; readonly emit: RenderEmission; rea
 type Branch = { parent: HTMLElement; before: Node | null; nodes: Map<string, MountedNode>; isOpen: () => boolean };
 type Slot = { branch: Branch };
 type Fallback = { start: Comment; handle: MountedDisplayFallback | undefined; status: NodeSnapshot['status']; errorKey: string };
-type Failure = { error: PublicError; inputs: NodeSnapshot['inputs']; diagnosed: boolean; retained: boolean };
+type Failure = { error: PublicError; inputs: NodeSnapshot['inputs']; observedInputs: NodeSnapshot['inputs']; status: NodeSnapshot['status']; retained: boolean };
 type MountedNode = {
   key: string;
   snapshot: NodeSnapshot;
@@ -165,10 +165,6 @@ class BrowserConnection {
         const failure = node.failure;
         if (!failure || !this.#live(node)) continue;
         work.failures.push({ cause: displayError(node.snapshot, failure.error), nodeId: node.snapshot.id });
-        if (!failure.diagnosed) {
-          failure.diagnosed = true;
-          this.onError(failure.error, node.snapshot.id);
-        }
       }
       work.phase = 'done';
       if (this.#current(work) && (this.#openTokens || this.#dirtySlots.size || this.#pendingFailures.size)) this.#schedule(projection, 'collect');
@@ -206,11 +202,16 @@ class BrowserConnection {
   #reportFailure(node: MountedNode, cause: unknown) {
     if (!this.#live(node) || node.failure || this.#pendingFailures.has(node)) return;
     const connector = node.binding && this.connectors.get(node.binding.connectorId);
-    this.#pendingFailures.set(node, { error: createDiagnostic('render', cause).error,
-      inputs: node.lastReadyInputs ?? node.snapshot.inputs, diagnosed: false, retained: !!connector?.retainFailure });
+    const failure: Failure = { error: createDiagnostic('render', cause).error,
+      inputs: node.lastReadyInputs ?? node.snapshot.inputs, observedInputs: node.snapshot.inputs,
+      status: node.snapshot.status, retained: !!connector?.retainFailure };
+    this.#pendingFailures.set(node, failure);
     // Reconciliation may still be waiting for this connector or one of its slots.
     // Keep the failed range for fallback, but stop its work before collection.
     this.#cancelNode(node);
+    // Delivery belongs to the observed occurrence, even if the next input
+    // recovers before collection. Only the active display error is retained.
+    this.onError(failure.error, node.snapshot.id);
     this.#resumeCollection?.();
     this.#requestCollect();
   }
@@ -550,8 +551,11 @@ class BrowserConnection {
       const queuedFailure = this.#pendingFailures.get(node);
       if (queuedFailure) {
         this.#pendingFailures.delete(node);
-        if (snapshot.status !== 'ready' || !binding || !queuedFailure.retained
-          || equalComponentInputs(binding.contract, queuedFailure.inputs, snapshot.inputs)) {
+        const unchanged = queuedFailure.retained
+          ? snapshot.status !== 'ready' || !binding || equalComponentInputs(binding.contract, queuedFailure.inputs, snapshot.inputs)
+          : queuedFailure.status === snapshot.status && (!binding
+            || equalComponentInputs(binding.contract, queuedFailure.observedInputs, snapshot.inputs));
+        if (unchanged) {
           await this.#replaceWithFallback(node, queuedFailure.error, work, queuedFailure);
           return;
         }
@@ -563,7 +567,7 @@ class BrowserConnection {
       if (node.lifetime.signal.aborted) return;
       if (node.failure) {
         const same = binding && equalComponentInputs(binding.contract, node.failure.inputs, snapshot.inputs);
-        if (snapshot.status !== 'ready' || (node.failure.retained && same && retryFailure !== node.failure)) {
+        if (node.failure.retained && (snapshot.status !== 'ready' || (same && retryFailure !== node.failure))) {
           await this.#fallback(node, node.failure.error, work);
           return;
         }
