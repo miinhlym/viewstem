@@ -6,7 +6,7 @@ import { createRenderer as domRenderer } from '@viewstem/dom';
 import { createRenderer as svelteRenderer, svelteComponent, svelteConnector } from '@viewstem/svelte';
 import { ViewstemView, reactComponent, ViewstemSlot } from '@viewstem/react';
 import { ui } from '@viewstem/ui';
-import { Accent, contract, dashboard, charts, Dashboard } from './dashboard.js';
+import { Accent, contract, dashboard, charts, Dashboard, SalesChart } from './dashboard.js';
 import Layout from './Layout.svelte';
 import SharedChart from './SharedChart.svelte';
 import { sessions } from './sessions.js';
@@ -410,6 +410,74 @@ async function readyCommit() {
   } finally { await runtime.dispose(); }
 }
 
+async function retiringDashboard() {
+  for (const replace of [true, false]) {
+    const root = createRoot(target), ref = createRef();
+    const started = Promise.withResolvers(), finish = Promise.withResolvers();
+    let domEmit, cleanupEvent, calls = 0;
+    const runtime = createRuntime({ authorize({ operation }) {
+      if (operation === 'invoke') calls++;
+      return true;
+    } });
+    const probe = { contract: { kind: 'Component', id: 'Probe', spec: {
+      events: { change: { schema: true }, hold: { schema: true } },
+    } }, connectorId: 'dom', implementation: { mount({ emit }) {
+      domEmit = emit;
+      return { update() {}, setPending() {}, dispose() {} };
+    } } };
+    const chart = reactComponent(contract, props => {
+      const emit = domEmit;
+      useLayoutEffect(() => () => { cleanupEvent = result(emit('change', null)); }, []);
+      return <SalesChart {...props} />;
+    });
+    runtime.registry.registerResourceSet(ui).registerResourceSet(defineResourceSet({
+      id: 'retirement', version: '1', components: [probe, chart],
+      actions: [{ definition: { kind: 'Action', id: 'hold', spec: { output: { schema: { type: 'integer' } } } },
+        implementation: async () => { started.resolve(); await finish.promise; return 42; } }],
+    }));
+    const source = structuredClone(dashboard);
+    const children = source.render.slots.default;
+    children.unshift({ id: 'probe', componentRef: 'Probe', on: {
+      change: children.find(node => node.id === 'week').on.click, hold: { actionRef: 'hold' },
+    } });
+    const a = await runtime.createView(source), b = await runtime.createView(source);
+    const show = view => flushSync(() => root.render(<ViewstemView ref={ref} view={view} />));
+    const unchanged = view => view.getState('period').read() === 1 && view.getState('selected').read() === 0;
+    try {
+      show(a);
+      await ref.current.whenRendered();
+      const oldButton = button('Last 7 days'), oldEmit = domEmit;
+      const running = oldEmit('hold', null);
+      await started.promise;
+      if (replace) show(b);
+      else root.unmount();
+      oldButton.click();
+      const immediate = result(oldEmit('change', null));
+      finish.resolve();
+      check(await running === 42, 'already started Action finishes on borrowed View');
+      if (replace) await ref.current.whenRendered();
+      await tick();
+      check(await immediate === 'CANCELLED', 'DOM emit immediately after close');
+      check(await cleanupEvent === 'CANCELLED', 'DOM emit during chart layout cleanup');
+      oldButton.click();
+      check(await result(oldEmit('change', null)) === 'CANCELLED', 'DOM emit after cleanup');
+      await tick();
+      check(calls === 1 && unchanged(a) && unchanged(b), 'retired dashboard cannot start Actions');
+      if (replace) {
+        button('Last 7 days').click();
+        await until(() => button('84'), 'new dashboard period');
+        button('84').click();
+        await until(() => b.getState('selected').read() === 1, 'new dashboard selection');
+        check(unchanged(a) && calls === 3, 'only the new dashboard handles events');
+      }
+    } finally {
+      finish.resolve();
+      if (ref.current) root.unmount();
+      await runtime.dispose();
+    }
+  }
+}
+
 async function independentDisplays() {
   const runtime = createRuntime();
   runtime.registry.registerResourceSet(ui).registerResourceSet(charts);
@@ -433,7 +501,7 @@ async function independentDisplays() {
 }
 
 window.runChecks = async () => {
-  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, registeredContract, withdrawnEvents, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
+  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, registeredContract, withdrawnEvents, lateSlot, preparation, readyCommit, retiringDashboard, independentDisplays, sessions]) {
     try { await scenario(); await tick(); }
     catch (cause) { throw Error(scenario.name + ': ' + (cause.stack || JSON.stringify(cause))); }
   }

@@ -31,6 +31,7 @@ export class Session implements ViewstemHandle {
   private committed = false;
   private cleanup: Promise<void> | undefined;
   private preparation: Promise<void> | undefined;
+  private stopped: Promise<void> | undefined;
   private released: Promise<void> | undefined;
   private lastDisposalListener: ViewstemViewProps['onError'];
   constructor(readonly settings: ViewstemViewProps, readonly phase: (phase: SessionPhase) => void) { this.latest = settings; }
@@ -121,15 +122,22 @@ export class Session implements ViewstemHandle {
     if (!this.open) throw cancelled();
     if (this.retry) await this.retry(REACT_CONNECTOR_ID);
   }
+  private stopDisplay(): Promise<void> {
+    // detach() revokes events from every connector before React cleanup can
+    // call a saved emit. Keep portal boundaries alive until cleanup commits.
+    // The renderer reports individual detach failures through onDisposal.
+    return this.stopped ??= Promise.allSettled([this.attachment?.detach(), this.store.close()]).then(([, portals]) => {
+      if (portals.status === 'rejected') this.report(createDiagnostic('dispose', portals.reason));
+    });
+  }
   private release(): Promise<void> {
     return this.released ??= this.releaseResources();
   }
   private async releaseResources() {
-    await this.store.close();
-    const cleanup = [this.attachment?.detach(), this.renderer?.dispose()];
+    await this.stopDisplay();
+    const cleanup = [this.renderer?.dispose()];
     if (this.settings.source !== undefined) cleanup.push(this.view?.dispose());
-    const results = await Promise.allSettled(cleanup);
-    const ownedResult = results[2];
+    const [, ownedResult] = await Promise.allSettled(cleanup);
     if (ownedResult?.status === 'rejected') this.report(createDiagnostic('dispose', ownedResult.reason));
     if (this.runtime) {
       const runtime = this.runtime;
@@ -141,15 +149,14 @@ export class Session implements ViewstemHandle {
     if (this.cleanup) return this.cleanup;
     this.lastDisposalListener = this.latest.onError;
     this.open = false;
+    void this.stopDisplay();
     this.controller.abort();
     this.ready.reject(cancelled());
     this.firstCommit.reject(cancelled());
     this.retry = undefined;
     this.phase({ status: 'closed' });
-    const portalsClosed = this.store.close();
     this.cleanup = Promise.resolve().then(async () => {
       await this.preparation;
-      await portalsClosed;
       await this.release();
       this.lastDisposalListener = undefined;
     });
