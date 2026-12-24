@@ -163,7 +163,7 @@ include checks that launch installed Google Chrome.
 | --- | --- |
 | Maintainer Markdown only | Check local links and commands against their owners; `git diff --check`. No site build is needed. |
 | Site routes/content/menu | Fresh `npm run build:docs`, then `node apps/docs/scripts/verify-docs-site.mjs`; `node apps/docs/scripts/verify-starlight-i18n.mjs` for Starlight localization changes |
-| Astro/Svelte/TypeScript | `npm run typecheck:docs`; `node apps/docs/scripts/verify-site-svelte.mjs` checks upstream site sources, React exclusion and built islands |
+| Astro/Svelte/TypeScript | `npm run typecheck:docs`; `node apps/docs/scripts/verify-site-svelte.mjs` checks upstream site sources, dependency ownership and Svelte-only islands. The React adapter and its test dependencies share the lockfile but the docs app must not import them |
 | Core, DSL, UI usage snippets or task guides | Respectively `node apps/docs/scripts/verify-core-docs.mjs`, `node apps/docs/scripts/verify-dsl-docs.mjs`, `node apps/docs/scripts/verify-ui-docs.mjs`, `node apps/docs/scripts/verify-task-guides.mjs` |
 | Component references/setup | Generator `--check`; `node apps/docs/scripts/verify-component-setup.mjs` |
 | Component example and tabs | `node --test apps/docs/scripts/component-demo-session.test.mjs`; `node apps/docs/scripts/verify-component-demos.mjs` |

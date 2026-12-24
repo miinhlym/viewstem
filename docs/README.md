@@ -11,6 +11,7 @@ Start with the [public documentation](https://viewstem.miinhlym.workers.dev/docs
 | Core | [Package guide](../packages/core/README.md) | [Core types](../packages/core/src/index.d.ts), [HTTP types](../packages/core/src/http.d.ts), [CEL types](../packages/core/src/cel.d.ts) |
 | DOM | [Package guide](../packages/dom/README.md) | [DOM exports](../packages/dom/src/index.ts) |
 | Svelte | [Package guide](../packages/svelte/README.md) | [Svelte exports](../packages/svelte/src/lib/index.ts) |
+| React | [Package guide](../packages/react/README.md) | [React exports](../packages/react/src/index.ts) |
 | UI | [Package guide](../packages/ui/README.md) | [UI exports](../packages/ui/src/index.ts), [support catalog entry](../packages/ui/package.json#L22) |
 
 The [release documentation sources](../apps/docs/src/content/docs/docs/) and [product contracts (Korean)](VIEWSTEM-SPEC.md) are also available at this revision. The [consumer skill](../skills/viewstem/SKILL.md) has separate [Codex installation and support guidance](../skills/viewstem/integrations/codex.md).

@@ -7,7 +7,7 @@ Viewstem은 프레임워크에 독립적인 선언형 UI 런타임입니다. JSO
 
 ## 첫 화면 실행하기
 
-[첫 View 예제](../examples/first-view/)는 브라우저에서 바로 실행할 수 있습니다. 앱에서 실행하려면 [빠른 시작](./quickstart/)을, Svelte 앱에 연결하려면 [Svelte 연결 가이드](./svelte/guides/mount-in-svelte/)를 따라가세요.
+[첫 View 예제](../examples/first-view/)는 브라우저에서 바로 실행할 수 있습니다. 앱에서 실행하려면 [빠른 시작](./quickstart/)을, Svelte 앱에 연결하려면 [Svelte 연결 가이드](./svelte/guides/mount-in-svelte/)를 따라가세요. React 앱에서는 [React 차트와 기본 UI를 함께 표시](./react/)해 보세요.
 
 <a id="core-concepts"></a>
 
@@ -23,4 +23,4 @@ Viewstem은 프레임워크에 독립적인 선언형 UI 런타임입니다. JSO
 
 ## 패키지별 사용법과 API
 
-[Core](./core/)에서 실행·상태·데이터 API를 확인하세요. 브라우저 DOM에서 공통 UI 카탈로그를 쓰려면 [Viewstem UI](./ui/)를, 네이티브 Svelte 컴포넌트를 쓰려면 [Svelte](./svelte/)에서 앱 컴포넌트 등록 방법을 확인하세요. JSON 정의의 정확한 필드는 [DSL 레퍼런스](./dsl/)에서 찾을 수 있습니다.
+[Core](./core/)에서 실행·상태·데이터 API를 확인하세요. 브라우저 DOM에서 공통 UI 카탈로그를 쓰려면 [Viewstem UI](./ui/)를, 네이티브 Svelte 컴포넌트를 쓰려면 [Svelte](./svelte/)에서 앱 컴포넌트 등록 방법을 확인하세요. JSON 정의의 정확한 필드는 [DSL 레퍼런스](./dsl/)에서 찾을 수 있습니다. [React API](./react/types/)에서 JSX 속성과 완료 핸들을 확인할 수 있습니다.

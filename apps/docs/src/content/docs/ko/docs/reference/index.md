@@ -12,6 +12,7 @@ description: 개념을 익혔다면 해결하려는 작업은 패키지 가이�
 | [@viewstem/dom](../dom/) | 직접 구현한 DOM 컴포넌트 마운트, 슬롯 제공, CSS 범위 지정 |
 | [@viewstem/ui](../ui/) | 공통 UI 카탈로그를 등록하고 브라우저 DOM에 View 연결 |
 | [@viewstem/svelte](../svelte/) | View 마운트, Svelte 어댑터 작성, 연결 수명 관리 |
+| [@viewstem/react](../react/) | View 생성과 연결, React 컴포넌트 등록, 슬롯과 오류 복구 |
 
 패키지 메뉴는 개요 → 사용 가이드 → API 레퍼런스 순서입니다. API 페이지에서 시그니처, 옵션·기본값, 반환값, 오류와 수명을 설명합니다. Viewstem UI의 [컴포넌트 목록](../ui/components/)에서 66개 계열의 상세 페이지로 이동할 수 있습니다.
 

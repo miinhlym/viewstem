@@ -78,6 +78,14 @@ export async function shutdown() {
 
 비동기로 DOM을 갱신하는 `ComponentConnector`는 반환하는 `MountedComponent`에 `whenRendered(signal)`을 구현합니다. 렌더러는 해당 컴포넌트와 슬롯에 배치한 자식의 렌더링이 끝날 때까지 기다립니다. View의 소유권과 완료·실패 처리 방식은 [공통 런타임·렌더링 계약](../guides/runtime-and-rendering/)을 참고하세요. 기본 컴포넌트는 [@viewstem/ui](../ui/)에서 제공됩니다.
 
+## 비동기 연결자의 후속 변경
+
+초기 렌더 뒤에도 슬롯 위치가 바뀌는 연결자는 변경을 시작할 때 `const end = context.beginRender?.()`로 대기를 등록하고 성공·실패·취소 모두에서 `end?.()`를 호출하세요. 같은 투영의 슬롯 변경은 해당 슬롯의 자식만 다시 배치합니다. 연결자가 직접 감지한 렌더 오류는 `context.reportFailure?.(error)`로 알립니다.
+
+- `retainFailure: true`를 설정하면 같은 입력의 실패가 유지됩니다. 표시 옵션 `registerRetry`로 받은 함수에 연결자 ID를 넘기면 입력이 준비된 실패 노드만 재시도합니다.
+- `context.projection?.()`은 현재 적용 세대와 투영 번호를 반환합니다. `updatePending(signal)`은 다른 입력이 대기 중일 때도 마지막 State·Query 핸들에서 새 값을 읽을 수 있게 합니다.
+- `createRenderer`의 `onViewClosed(view)`는 View가 닫혀 연결이 종료될 때 호출됩니다. `onDisposal(diagnostic)`을 지정하면 정리 중 오류를 자원마다 한 번씩 이 콜백에서 받습니다.
+
 ## 컴포넌트 셋의 CSS 범위 지정하기
 
 DOM과 CSS 빌드에 같은 패키지 고유 ID를 사용합니다. 소유 요소에는 `@viewstem/dom/styles`에서 가져온 `createStyleScope`의 `createElement`, `createElementNS`, `mark`를 사용합니다. 빌린 슬롯과 호스트 요소는 기존 범위를 따릅니다.

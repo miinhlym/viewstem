@@ -12,6 +12,7 @@
 | [@viewstem/core](packages/core/README.ko.md) | DOM·프레임워크 의존성 없이 검증, 값, 상태, Query·Action 실행, 화면 수명 관리 |
 | [@viewstem/dom](packages/dom/README.ko.md) | 브라우저 렌더러와 DOM 컴포넌트 연결자 |
 | [@viewstem/svelte](packages/svelte/README.ko.md) | Svelte 5 클라이언트 렌더러. `createRenderer()`로 시작하고 컴포넌트를 명시적으로 등록 |
+| [@viewstem/react](packages/react/README.ko.md) | React 19 앱에서 View를 표시하고 React 컴포넌트를 등록합니다. |
 | [@viewstem/ui](packages/ui/README.ko.md) | 브라우저용 기본 컴포넌트 카탈로그와 스타일 |
 
 패키지는 로컬에서 빌드하고 검증했습니다. 패키지 버전이나 로컬 검증 결과가

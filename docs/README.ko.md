@@ -11,6 +11,7 @@
 | Core | [패키지 안내](../packages/core/README.ko.md) | [Core 타입](../packages/core/src/index.d.ts), [HTTP 타입](../packages/core/src/http.d.ts), [CEL 타입](../packages/core/src/cel.d.ts) |
 | DOM | [패키지 안내](../packages/dom/README.ko.md) | [DOM export](../packages/dom/src/index.ts) |
 | Svelte | [패키지 안내](../packages/svelte/README.ko.md) | [Svelte export](../packages/svelte/src/lib/index.ts) |
+| React | [패키지 안내](../packages/react/README.ko.md) | [React export](../packages/react/src/index.ts) |
 | UI | [패키지 안내](../packages/ui/README.ko.md) | [UI export](../packages/ui/src/index.ts), [지원 카탈로그 진입점](../packages/ui/package.json#L22) |
 
 [공개 사이트 문서 원본](../apps/docs/src/content/docs/ko/docs/)과 [제품 계약](VIEWSTEM-SPEC.md)도 이 리비전에서 확인할 수 있습니다. [소비자용 스킬](../skills/viewstem/SKILL.md)은 [Codex 설치 및 지원 안내](../skills/viewstem/integrations/codex.md)를 따릅니다.

@@ -12,6 +12,7 @@ Use package guides to complete a task, then look up exact fields and method cont
 | [@viewstem/dom](../dom/) | Mount custom DOM components, provide slots, and scope component CSS |
 | [@viewstem/ui](../ui/) | Register the shared UI catalog and attach a View to a browser DOM container |
 | [@viewstem/svelte](../svelte/) | Mount a View, write a Svelte adapter, and manage attachment lifetimes |
+| [@viewstem/react](../react/) | Create or attach a View, bind React components, place slots and retry failed charts |
 
 Each package menu follows overview → usage guides → API reference. API pages explain signatures, options and defaults, return values, errors, and lifetimes. The Viewstem UI [component catalog](../ui/components/) links to detailed pages for all 66 families.
 

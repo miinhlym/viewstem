@@ -24,7 +24,7 @@ Core는 ESM 패키지이며 Node에서 사용하려면 Node.js 22 이상이 필�
 2. [State 공유와 URL 동기화](./guides/state-and-url/): 호스트가 소유한 셀과 명시적인 URL 어댑터를 연결합니다.
 3. [HTTP와 코드 Action 연결하기](./guides/http-and-actions/): 요청 실행기를 주입하고 Action 계약을 통해 앱 함수를 호출합니다.
 
-Svelte 화면을 만들려면 [Svelte 렌더러](../svelte/)에서 시작하세요. 렌더러가 내부 Core 런타임을 만들거나 전달받습니다.
+Svelte 화면을 만들려면 [Svelte 렌더러](../svelte/)에서 시작하세요. 렌더러가 내부 Core 런타임을 만들거나 전달받습니다. React 앱에서는 [기존 View 연결 예제](../react/guides/manage-view-lifecycle/)를 참고하세요.
 
 ## API 찾기
 

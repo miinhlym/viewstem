@@ -131,6 +131,15 @@ export default defineConfig({
           ],
         },
         {
+          label: '@viewstem/react',
+          collapsed: true,
+          items: [
+            'docs/react',
+            { label: 'Usage guides', translations: { ko: '사용 가이드' }, items: ['docs/react/guides/mount-in-react', 'docs/react/guides/write-a-component', 'docs/react/guides/manage-view-lifecycle'] },
+            { label: 'API reference', translations: { ko: 'API 레퍼런스' }, items: ['docs/react/reference', 'docs/react/components', 'docs/react/handle', 'docs/react/errors', 'docs/react/types'] },
+          ],
+        },
+        {
           label: '@viewstem/svelte',
           collapsed: true,
           items: [

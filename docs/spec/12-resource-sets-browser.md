@@ -1,6 +1,6 @@
 # 리소스 셋과 브라우저 렌더링
 
-2026-11-16 이관 기준의 확정 설계다. 패키지 역할과 공개 계약이 지켜야 할 의미를 다룬다. 현재 사용 가능한 API는 [호스트 연결 명세](07-host-integration.md), 선택의 배경은 [결정 이력](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/history/resource-sets-browser-2026-11-16.md), 코드 기준점과 미결 사항은 [구현 인계](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/resource-sets-browser-2026-11-16.md)를 따른다.
+2026-11-16 이관 설계와 승인된 [React 연결 범위](../designs/react-56.md)를 포함한 확정 계약이다. 패키지 역할과 공개 계약이 지켜야 할 의미를 다룬다. 현재 사용 가능한 API는 [호스트 연결 명세](07-host-integration.md)와 패키지 공개 타입, 선택의 배경은 [결정 이력](../decisions.md)을 따른다. 이 계약의 추가가 npm 발행이나 검증 완료를 뜻하지 않는다.
 
 ## 제품과 패키지 역할
 
@@ -13,14 +13,15 @@ Viewstem은 개인 프로젝트인 범용 선언형 UI 런타임이다. Core는 
 | `@viewstem/core` | DOM과 프레임워크에 독립적인 View 실행, State, Query, Action 및 리소스 셋 공통 기반 |
 | `@viewstem/dom` | 공통 브라우저 기반과 바닐라 DOM 컴포넌트 연결자. 두 역할을 패키지 내부에서 구분한다. |
 | `@viewstem/svelte` | 공통 브라우저 기반을 이용하는 Svelte 컴포넌트 연결자와 Svelte 앱 편의 기능 |
+| `@viewstem/react` | 공통 브라우저 기반을 이용하는 React 컴포넌트 연결자와 앱 트리 안의 포털 기반 View 표시 |
 | `@viewstem/ui` | 같은 공개 계약으로 작성하는 기본 DOM 컴포넌트 리소스 셋. Svelte 의존성을 두지 않는다. |
 | Patchview | 서비스가 Viewstem을 직접 사용하면서 가져와 등록하는 회사 리소스 프리셋. 회사 레이아웃, PlantMap, ECharts, 업무 Action 등의 정의와 필요한 구현을 제공한다. |
 
-공통 연결 계약만으로 제삼자가 React 연결자를 만들 수 있어야 한다. Viewstem의 초기 제공 연결자는 DOM과 Svelte다. `@viewstem/svelte`와 `@viewstem/ui`는 `@viewstem/dom`에 의존하고, DOM만 사용하는 앱은 Svelte 없이 실행한다. 설치 조합은 [설치 안내](../../apps/docs/src/content/docs/ko/docs/installation/index.md)를 따른다.
+공통 연결 계약으로 제삼자 연결자를 만들 수 있어야 한다. 공식 연결자는 DOM·Svelte·React를 제공한다. `@viewstem/svelte`, `@viewstem/react`와 `@viewstem/ui`는 `@viewstem/dom`에 의존하며, DOM만 사용하는 앱은 Svelte와 React 없이 실행한다. 설치 조합은 [설치 안내](../../apps/docs/src/content/docs/ko/docs/installation/index.md)를 따른다.
 
 기본 UI는 일반 리소스 셋의 등록 규칙을 따른다. 서비스가 `@viewstem/ui` 셋을 직접 등록하거나, 이를 의존성으로 선언한 다른 셋을 등록할 때 함께 등록된다.
 
-Svelte가 DOM 위에서 동작한다는 표현에서 DOM은 공통 브라우저 기반을 가리킨다. Svelte 코드는 Svelte 연결자가 맡고, 바닐라 DOM 코드는 DOM 연결자가 맡는다. 단일 View에서 DOM·Svelte·React 리소스를 섞는 것이 구조적 목표다. 사용하려는 리소스에 맞는 연결자와 구현이 등록되어야 하며 혼합 렌더링의 React 연결자는 설계 목표다. 실제 검증은 [설치 패키지의 DOM·Svelte·제삼자 연결자 혼합 테스트](../../packages/dom/test/public-consumer.test.mjs)에서 확인한다.
+Svelte와 React가 DOM 위에서 동작한다는 표현에서 DOM은 공통 브라우저 기반을 가리킨다. 각 프레임워크의 코드는 해당 연결자가 맡고, 바닐라 DOM 코드는 DOM 연결자가 맡는다. 단일 View에서 DOM·Svelte·React 리소스를 섞을 수 있으며 사용하려는 리소스에 맞는 연결자와 구현이 등록되어야 한다. 검증 범위는 [설치 패키지 혼합 테스트](../../packages/dom/test/public-consumer.test.mjs)와 [React 패키지 검사](../../packages/react/package.json)에서 확인한다.
 
 ## 셋 식별과 등록
 
@@ -100,6 +101,7 @@ Viewstem은 서비스가 신뢰해 직접 가져온 셋·연결자 코드만 실
 - 같은 슬롯 안에서 같은 수명의 자식 순서만 바뀌면 렌더 인스턴스를 유지한다. 부모가 슬롯 DOM을 교체하면 기존 자식 렌더 인스턴스를 한 번 정리한 뒤 새 슬롯에 다시 마운트한다. Viewstem 노드 수명이 같으면 다시 마운트하더라도 core State는 보존한다.
 - 이미 표시한 노드의 필수 입력이 대기 상태가 되면, 노드 수명과 슬롯이 같은 동안 렌더 인스턴스를 유지하고 대기 상태를 표시한다. 해당 노드에서 새 Action을 시작하는 이벤트는 거절한다. 입력이 준비되면 유지한 인스턴스에 새 입력을 반영한다.
 - 대기 중에 철회되거나 교체된 슬롯의 자식 정리도 렌더 완료 대기에 포함한다. 대기 중 새 슬롯 제공은 기억하고, 입력이 준비된 뒤 그 슬롯의 자식을 마운트한다.
+- 같은 Core 투영에서 슬롯의 제공·이동·교체·철회는 변경된 슬롯의 이전·새 자식만 처리한다. 무관한 형제의 갱신이나 추가 완료 대기를 요청하지 않는다. 이미 진행 중인 표시 작업과 미해소 실패는 해당 연결의 대기 결과에 포함한다.
 - 컴포넌트 이벤트로 Action을 시작하려는 시점에, 이벤트를 보낸 표시 연결과 렌더 인스턴스가 여전히 유효하고 이벤트의 노드 수명과 구현 연결이 현재 View와 일치해야 한다.
 - 한 core View의 State·Action·이벤트 공유와 프레임워크 native context 전파는 계약이 다르다. DOM 경계를 넘는 Svelte native context 전파는 미확정이며 향후 지원 여부도 열려 있다.
 - 1차 검증은 Svelte Layout 안의 DOM Button, DOM Card 안의 Svelte PlantMap 또는 Chart를 기준으로 한다. 임의 중첩과 프레임워크별 기능 전체의 지원은 이 사례에서 일반화하지 않는다. Menu·Trigger의 결합, `table`·`select`의 DOM 의미, 직접 자식 CSS와 wrapper, portal, SSR·hydration, context·transition의 상세 동작은 별도 범위다. [수락 시나리오](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/resource-sets-browser-2026-11-16.md#후속-수락-시나리오)
@@ -107,6 +109,42 @@ Viewstem은 서비스가 신뢰해 직접 가져온 셋·연결자 코드만 실
 코드 Component의 구현 바인딩을 보존하는 갱신은 포트·슬롯·이벤트의 해석된 계약을 유지한다. 직접 계약 변경과 참조 Type 변경에 같은 기준을 적용한다. 다른 계약에 맞춘 새 구현을 게시하려면 계약과 바인딩을 `replaceResource({ component })`로 함께 교체한다. 새 View와 명시적으로 교체를 적용한 열린 View에 새 조합을 사용한다.
 
 독립 셋 패키지는 앱과 같은 Core 모듈 인스턴스에서 셋을 정의한다. 앱 쪽에 해석되도록 Core를 peer dependency로 선언하고 해당 패키지 번들에서 외부화한다.
+
+React 차트를 제공하는 독립 셋도 앱과 같은 `@viewstem/react`, `react`, `react-dom`을 사용하도록 peer dependency로 선언하고 번들에서 제외한다.
+
+## 표시 실패의 보존과 복구
+
+슬롯 철회·교체 시 이전 분기의 진행 중인 표시 대기를 취소하고 자식을 정리한다. 다른 분기의 대기는 유지한다. 재시도는 호출 시점에 확정된 대상이 없으면 바로 성공하고, 같은 연결자에 대한 동시 요청만 합친다. 등록 콜백이 실패해도 투영 구독을 남기지 않는다.
+
+연결자는 후속 렌더 작업을 등록하고 렌더 실패 보존을 선택할 수 있다. 실패를 감지한 인스턴스는 즉시 새 이벤트 전송을 차단한다. 복구 후에도 이전 인스턴스가 보관한 이벤트 함수는 `CANCELLED`로 거절한다. 이미 시작한 Action의 효과는 되돌리지 않는다.
+
+실패 복구는 마지막으로 mount 또는 update에 실제 전달한 준비된 입력과 비교한다. 입력 대기와 입력 오류는 이 기준을 덮어쓰지 않는다. 입력 오류 동안에는 입력 오류를 우선 보고하고 명시적 재시도 대상에서 제외한다. 같은 준비된 입력으로 돌아오면 원래 렌더 실패를 유지한다. 다른 준비된 입력이면 한 번 자동 재시도한다. 노드 교체·제거 시 이전 실패를 폐기한다. 각 원인은 한 번 진단하며, 투영 교체로 이전 대기가 취소돼도 같은 수명의 미해소 실패는 다음 표시 대기에 반영한다.
+
+`@viewstem/core/renderer`의 `equalComponentInputs(contract, a, b)`는 자체 키 집합과 포트 종류에 따라 비교한다. Value는 [Core의 변경 동등성](10-value-contracts.md)을 따르며 배열은 순서를 비교하고 Map·Set의 삽입 순서는 무시한다. 순서가 축이나 범례의 의미라면 배열로 전달한다. State는 일반 포트 래퍼를 제외한 실제 대상과 세대를 비교하되 보호 경계가 다르면 다른 입력이다. Query는 같은 핸들 객체여야 한다. 같은 핸들의 내부 값만 바뀌면 정상 차트는 최신 투영을 받지만 실패한 차트를 자동 재시도하지 않는다.
+
+`whenSettled(application)`는 그 연결과 적용의 최초 성공 보고만 보존한다. 최초 성공 뒤의 후속 표시 실패는 `whenRendered()`에 반영하고 이미 보존한 성공 보고는 바꾸지 않는다. 최초 성공 전 실패는 완료 대기를 거절할 수 있다. 새 적용이 확정되면 이전 적용의 미완료 대기는 `CANCELLED`가 되며, 연결 종료 뒤에는 보존한 성공 보고보다 `CANCELLED`가 우선한다.
+
+## View 종료와 정리 진단
+
+Core와 DOM 호스트의 선택적 `onViewClosed(view)`는 외부에서 View가 닫히면 생성형과 연결형 모두 정리 완료를 기다리지 않고 한 번 통지한다. 이미 명시적 해제를 시작했으면 다시 통지하지 않는다. 콜백 예외는 정리를 중단하지 않는다. 기존 View를 빌린 표시의 해제는 그 View와 다른 표시를 닫지 않는다. 대상은 모든 정리가 끝나야 다시 연결할 수 있다.
+
+선택적 `onDisposal`이 있으면 호스트는 `collectDisposals`를 켜고 활성 중과 종료 중의 자원별 정리 실패를 전용 콜백으로 한 번씩 전달한다. 서로 다른 자원이 같은 오류 객체를 던져도 각각 보고한다. 일반 렌더·Query 진단은 종료된 연결에 전달하지 않는다. 정리 하나가 실패해도 나머지를 마치고, View 정리 실패·종료 중 첫 노드 정리 실패·독립 연결자 정리 실패 순으로 대표 원인을 골라 해제 대기를 거절한다. 옵션을 생략한 기존 호스트와 연결자의 보고·거절 동작은 유지한다.
+
+## React 앱 연결
+
+React와 React DOM은 같은 19.x 버전을 사용한다. `ViewstemView`는 source로 전용 Runtime과 View를 만들거나 앱이 소유한 view를 빌린다. 두 모드를 섞거나 모두 생략하면 준비 실패다. 연결형에서는 빈 배열인 resourceSets나 값이 undefined인 inputs·url도 허용하지 않는다. 생성형의 선택적 inputs·url은 앱이 생략한 경우 그대로 생략하며, resourceSets의 기본값만 빈 배열이다. 기본 UI는 자동 등록하지 않는다. DOM·React 연결자를 기본 제공하고 추가 연결자를 받되 중복 ID는 준비 실패다.
+
+생성 설정의 source·view·inputs·url이 바뀌면 시작 전에 취소된 중간 연결이 있어도 앞선 모든 연결을 정리한 뒤 다시 시작한다. 셋과 연결자 배열은 같은 원소와 순서면 유지한다. 콜백·pending·renderError 변경은 연결을 유지한다. 필터를 보존하며 입력을 갱신하려면 기존 View의 setInputs를 사용한다. 같은 owner·노드 수명·대상 정의·반복 키 경로가 유지되는 State를 보존한다. 반복 키 순서만 바뀌면 State가 키를 따라가고 키를 교체하면 새 노드는 초기 상태다.
+
+준비 중에는 pending, 준비 실패에는 renderError를 표시하며 둘의 기본 화면은 비어 있다. 준비에 성공한 활성 연결마다 onReady를 한 번 호출한다. 준비 실패나 외부 View 종료는 같은 설정의 재렌더로 재시작하지 않는다. 새 설정 또는 React key로 시작한다. 생성한 View는 세션이 소유하며 앱이 직접 dispose해도 화면을 비우고 대기·재시도를 취소한다. StrictMode의 재연결과 늦은 준비 결과가 이전 세션의 화면이나 onReady를 되살려서는 안 된다. 정리 실패는 그 세션의 마지막 onError에만 전달한다.
+
+`reactComponent`는 함수·클래스 컴포넌트의 계약과 구현을 묶으며 memo·lazy 객체를 직접 받지 않는다. 입력 준비 전에는 차트를 생성하지 않고 후속 대기에는 직전 준비된 입력과 pending을 전달한다. 포털은 ViewstemView 위 앱 Provider의 값을 받는다. 슬롯의 별도 React 포털은 차트 내부 Provider를 상속하지 않는다. 같은 View를 다른 Provider 아래에 연결하면 입력은 공유하고 Context와 표시 결과는 독립적이다. Viewstem 이벤트는 명시적 emit으로 전달한다.
+
+`ViewstemSlot`은 포털마다 선언된 이름의 위치 하나를 확정한다. 확정 전에 사라진 일시적 중복은 허용한다. 미선언 이름과 확정된 중복은 해당 포털의 렌더 오류다. 포털 밖에서는 일반 React 오류를 던진다. 슬롯 내부는 Viewstem 자식 전용이며 제거·이동·교체는 [혼합 트리의 소유권](#혼합-트리의-소유권)을 따른다. 표시 대상·차트 호스트·슬롯 div의 직접 부모는 div, section, article, main, aside, header, footer, nav, figure, form, fieldset, li, td, th인 HTML 요소로 한정한다. JSX 배치는 앱이 책임지고 연결자가 만드는 호스트는 삽입 전에 검사한다.
+
+핸들의 whenRendered는 준비와 현재 관찰한 커밋·슬롯 처리를 기다린다. whenSettled는 지정 적용의 최초 Query와 표시 반영을 기다린다. 두 대기는 첫 성공 전에 준비 화면을 제거한 React 커밋까지 기다린다. Suspense의 빈 대체 화면도 슬롯 정리를 마치면 그 회차의 완료다. 페인트와 차트 내부의 모든 후속 요청은 기다리지 않는다. retryFailed는 현재 표시에서 입력이 준비된 실패 React 노드만 한 번 다시 그리며 View·State와 정상 형제를 유지한다. 동시 요청은 합치고 적용 교체·종료 시 취소한다. 대상이 없으면 성공하고, 대상이 있으면 연결 전체의 현재 미해소 오류를 결과에 포함한다.
+
+서버는 빈 표시 대상과 준비 화면만 출력한다. View 실행·데이터 요청·포털 생성은 클라이언트 커밋 뒤 시작한다. View 내용의 SSR·기존 View DOM 수화·React Native·독립 React 루트와 임의 JSX의 JSON 직렬화는 지원 범위 밖이다.
 
 ## UI 셋의 스타일 소유권
 
