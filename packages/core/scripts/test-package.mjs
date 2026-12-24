@@ -16,6 +16,10 @@ try {
  await writeFile(join(directory,'package.json'),JSON.stringify({private:true,type:'module'}));
  execute('npm',['install',join(directory,packed.filename),'--ignore-scripts','--no-audit','--no-fund']);
  const installed=join(directory,'node_modules/@viewstem/core');
+ for(const [file,locale] of [['README.md',''],['README.ko.md','ko/']]){
+  const readme=await readFile(join(installed,file),'utf8');
+  assert.ok(readme.includes(`](https://viewstem.miinhlym.workers.dev/${locale}docs/react/)`),file);
+ }
  assert.equal(JSON.parse(await readFile(join(installed,'package.json'),'utf8')).license,'MIT');
  assert.equal(await readFile(join(installed,'LICENSE'),'utf8'),await readFile(join(root,'LICENSE'),'utf8'));
  assert.ok((await readFile(join(installed,'dist/THIRD-PARTY-NOTICES.txt'),'utf8')).includes(await readFile(join(pkg,'vendor/cel-js/LICENSE'),'utf8')));

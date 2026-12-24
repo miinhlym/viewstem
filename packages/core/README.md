@@ -58,7 +58,7 @@ For exact types and fields, see `dist/index.d.ts`, `dist/http.d.ts`, and `dist/c
 
 ## Host integration
 
-Use the [React adapter](../react/README.md) to attach a View or create one in JSX with React 19. Connector authors can compare ready inputs with `equalComponentInputs(contract, a, b)` from `@viewstem/core/renderer`. It uses Core value equality for Value ports and compares the targets of State and Query ports.
+Use the [React adapter](https://viewstem.miinhlym.workers.dev/docs/react/) to attach a View or create one in JSX with React 19. Connector authors can compare ready inputs with `equalComponentInputs(contract, a, b)` from `@viewstem/core/renderer`. It uses Core value equality for Value ports and compares the targets of State and Query ports.
 
 Render the `roots` from `view.getSnapshot()` or `subscribe()`. Each node includes `instanceId`, `generation`, `status`, `inputs`, `children`, and named `slots`. Pass only the declared payload to `view.emit(node, event, payload)`. Keep DOM event objects in the host. Setting `when:false` or removing a node ends its lifetime. A temporary wait for inputs preserves existing state and execution connections.
 
