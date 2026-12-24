@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const registry = 'https://registry.npmjs.org';
-const packages = ['core', 'dom', 'svelte', 'ui'];
+const packages = ['core', 'dom', 'svelte', 'ui', 'react'];
 const releaseBot = 'viewstem-release[bot]';
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const run = (command, args, options) => execFileSync(command, args, { encoding: 'utf8', ...options }).trim();
@@ -107,6 +107,19 @@ export async function verifyPublishPrerequisites(targets, readManifest, readMeta
     const previous = readManifest(directory, true);
     assert.ok(previous, `Missing previous manifest for @viewstem/${directory}`);
     assert.equal(previous.name, `@viewstem/${directory}`);
+    // The React workspace enters the release train at 0.0.0 without a registry record.
+    if (directory === 'react' && previous.version === '0.0.0') {
+      const current = readManifest(directory, false);
+      if (current.version === '0.0.0') continue;
+      assert.equal(current.version, '0.1.0', 'Unexpected initial React version');
+      try {
+        await getMetadata(previous.name);
+      } catch (error) {
+        if (!(error instanceof RegistryNotFound) || error.packageName !== previous.name) throw error;
+        metadata.set(previous.name, { versions: {}, 'dist-tags': {} });
+      }
+      continue;
+    }
     const published = await getMetadata(previous.name);
     assert.ok(published.versions[previous.version],
       `Previous release ${previous.name}@${previous.version} is missing on npm; rerun its release before publishing this batch`);
@@ -173,13 +186,20 @@ async function verifyChangesetsPlan() {
   }
 }
 
-async function readRegistry(name) {
-  const response = await fetch(`${registry}/${encodeURIComponent(name)}`, {
+class RegistryNotFound extends Error {
+  constructor(name) {
+    super(`${name} is missing on npm. Verify the package's public registry record before retrying.`);
+    this.packageName = name;
+  }
+}
+
+export async function readRegistry(name, request = fetch) {
+  const response = await request(`${registry}/${encodeURIComponent(name)}`, {
     headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' },
     signal: AbortSignal.timeout(30_000),
   });
   if (response.status === 404) {
-    throw new Error(`${name} is missing on npm. Verify the package's public registry record before retrying.`);
+    throw new RegistryNotFound(name);
   }
   if (!response.ok) throw new Error(`Could not read ${name} from npm (HTTP ${response.status})`);
   return response.json();

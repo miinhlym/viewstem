@@ -7,7 +7,7 @@ import { setTimeout } from 'node:timers/promises';
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const publicReleaseWaitMs = 10 * 60_000;
 const retryIntervalMs = 10_000;
-const npmPackages = new Set(['core', 'dom', 'svelte', 'ui'].map(name => `@viewstem/${name}`));
+const npmPackages = new Set(['core', 'dom', 'svelte', 'ui', 'react'].map(name => `@viewstem/${name}`));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const registries = {
   npm: {
@@ -117,6 +117,8 @@ async function verifyNpmSource({ name, version }, archive, { sha, repository, re
 const packageDirectory = name => `packages/${name.slice('@viewstem/'.length)}`;
 
 export function deploymentPackages(releases, manifests, dependencies) {
+  assert.ok(!manifests.some(pkg => pkg.name === '@viewstem/react' && pkg.version === '0.0.0'),
+    'The React package candidate is not published');
   const versions = new Map(manifests.map(({ name, version }) => [name, version]));
   for (const { registry, name, version } of releases) {
     if (registry !== 'npm') continue;

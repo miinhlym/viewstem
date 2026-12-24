@@ -18,7 +18,7 @@ PR applies version bumps and generates changelogs from pending changesets.
 
 1. Run `npx changeset` from the repository root. Select the affected packages
    and choose a SemVer bump for each. Changesets tracks `core`, `dom`, `svelte`,
-   and `ui` independently. Use a patch for compatible fixes and performance
+   `ui`, and `react` independently. Use a patch for compatible fixes and performance
    improvements.
 2. Write every changeset summary as **exactly one paragraph**. Aim for one
    short sentence naming the feature and what changes for package users.
@@ -78,6 +78,15 @@ tarball integrity matches. If an out-of-band publication already advanced
 `latest`, resolve the missing versions at the registry before retrying an older
 batch. If publishing succeeded and the site failed, rerun the docs job in the
 original workflow. Retry tag or GitHub Release failures in the record job.
+
+### First React release
+
+The React workspace starts at `0.0.0`. Verify Trusted Publishing for
+`@viewstem/react` before merging its first release PR. The publisher processes
+Core and DOM before React and checks exact internal dependencies. Only the
+initial transition to `0.1.0` accepts an absent React registry record. A retry
+still verifies tarball integrity. The site requires all five public archives.
+Remove the initial publication exception after confirming the first release.
 
 ### Trusted Publishing setup
 
