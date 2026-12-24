@@ -91,6 +91,9 @@ export function shouldPublish(target, metadata, integrity) {
     return false;
   }
   const latest = metadata['dist-tags'].latest;
+  // npm reserves a new package name when its first upload is staged.
+  if (target.name === '@viewstem/react' && target.version === '0.1.0' && latest === '0.0.0-stage'
+      && Object.hasOwn(metadata.versions, latest) && Object.keys(metadata.versions).length === 1) return true;
   assert.ok(!latest || compareVersions(target.version, latest) > 0,
     `Refusing to move ${target.name}@latest back from ${latest} to ${target.version}`);
   return true;

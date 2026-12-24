@@ -281,3 +281,14 @@ test('only initial React publication accepts an absent npm record and reuses the
   const published = await verifyPublishPrerequisites(targets, readManifest, () => registryVersions(['0.1.0']));
   assert.equal(shouldPublish(targets[0], published.get('@viewstem/react'), 'matching'), false);
 });
+
+test('only the first React release can advance from the sole npm staging placeholder', () => {
+  const target = { name: '@viewstem/react', version: '0.1.0' };
+  const staged = registryVersions(['0.0.0-stage']);
+  assert.equal(shouldPublish(target, staged, 'new'), true);
+  assert.throws(() => shouldPublish({ ...target, name: '@viewstem/core' }, staged, 'new'));
+  assert.throws(() => shouldPublish({ ...target, version: '0.1.1' }, staged, 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.2.0', '0.0.0-stage']), 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.0.0-beta']), 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.1.0', '0.0.0-stage']), 'new'), /different tarball/);
+});

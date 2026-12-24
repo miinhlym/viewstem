@@ -81,12 +81,27 @@ original workflow. Retry tag or GitHub Release failures in the record job.
 
 ### First React release
 
-The React workspace starts at `0.0.0`. Verify Trusted Publishing for
-`@viewstem/react` before merging its first release PR. The publisher processes
-Core and DOM before React and checks exact internal dependencies. Only the
-initial transition to `0.1.0` accepts an absent React registry record. A retry
-still verifies tarball integrity. The site requires all five public archives.
-Remove the initial publication exception after confirming the first release.
+Before merging the first Release PR, check the package in the npm maintainer
+account. A public registry 404 alone cannot confirm publisher access.
+
+1. **No package settings yet.** Follow npm's [first-package instructions](https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/).
+   With publish access to the scope, review the contents of the `0.0.0` React
+   workspace and run `npm stage publish --access public` from `packages/react`
+   before the version bump. This creates the settings page and a public
+   `0.0.0-stage` placeholder. Keep the bootstrap upload out of public releases.
+2. **Settings exist but no stable release.** Skip creation. Verify the
+   [Trusted Publisher](#trusted-publishing-setup) in npm, including `ci.yml`,
+   direct publication and the empty environment. Review the [staged queue](https://docs.npmjs.com/staged-publishing/)
+   and reject the bootstrap upload. If someone already staged `0.1.0`, coordinate
+   with them to remove that submission before CI publishes the same version.
+3. **Let CI publish `0.1.0` once.** Only the initial React transition from
+   `0.0.0` accepts a missing record or a sole `0.0.0-stage` placeholder at
+   `latest`. If a release fails, check Core and DOM first. They may already be
+   public. Fix publisher access and rerun the same release commit. CI skips
+   existing versions only when tarball integrity matches. Stop on a mismatch.
+
+Verify all five public archives before site deployment. Remove the initial
+publication exceptions after confirming the first release.
 
 ### Trusted Publishing setup
 
