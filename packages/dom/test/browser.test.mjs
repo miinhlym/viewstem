@@ -255,6 +255,66 @@ globalThis.fallbackTransitions = async updateInPlace => {
   return { initial, keptWhenUnrelated, error, pendingAgain, ready, mounts, disposals, empty: left.childNodes.length === 0 };
 };
 
+globalThis.latePlacement = async () => {
+  const runtime = createRuntime();
+  const hooks = [];
+  let parent, bSignal, siblingUpdates = 0;
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'placement', version: '1', components: [
+    component('Parent', { ports: { value: text }, slots: { body: {} } }, ctx => {
+      parent = ctx;
+      return {
+        update(node, signal) { if (node.inputs.value === 'B') bSignal ??= signal; },
+        afterChildren() { hooks.push(left.textContent); }, setPending() {}, dispose() {},
+      };
+    }),
+    component('Leaf', {}, ctx => {
+      const el = document.createElement('span');
+      el.textContent = 'leaf';
+      ctx.parent.insertBefore(el, ctx.anchor);
+      return { update() {}, setPending() {}, dispose() { el.remove(); } };
+    }),
+    component('Sibling', {}, () => ({ update() { siblingUpdates++; }, setPending() {}, dispose() {} })),
+    component('Root', { slots: { body: {} } }, ctx => {
+      ctx.provideSlot('body', ctx.parent, ctx.anchor);
+      return { update() {}, setPending() {}, dispose() {} };
+    }),
+  ] }));
+  const renderer = createRenderer({ runtime });
+  const screen = renderer.mount({ target: left, inputs: { value: 'A' }, source: {
+    ports: { value: text }, render: { id: 'root', componentRef: 'Root', slots: { body: [
+      { id: 'parent', componentRef: 'Parent', inputs: { value: path('/ports/value') },
+        slots: { body: [{ id: 'leaf', componentRef: 'Leaf' }] } },
+      { id: 'sibling', componentRef: 'Sibling' },
+    ] } },
+  } });
+  const view = await screen.ready;
+  await screen.whenRendered();
+  await view.setInputs({ value: 'B' });
+  await screen.whenRendered();
+  hooks.length = siblingUpdates = 0;
+  const trace = [];
+  let release;
+  for (const action of ['provide', 'replace', 'withdraw']) {
+    const end = parent.beginRender();
+    if (action === 'withdraw') release();
+    else {
+      const host = document.createElement('section');
+      left.insertBefore(host, parent.anchor);
+      release = parent.provideSlot('body', host);
+    }
+    end();
+    await screen.whenRendered();
+    trace.push([left.textContent, bSignal.aborted, siblingUpdates]);
+  }
+  const placements = hooks.slice();
+  await view.setInputs({ value: 'C' });
+  await screen.whenRendered();
+  if (!bSignal.aborted) left.textContent = 'stale B';
+  const result = { trace, placements, aborted: bSignal.aborted, text: left.textContent };
+  await screen.unmount(); await renderer.dispose(); await runtime.dispose();
+  return result;
+};
+
 globalThis.closeDuringRender = async phase => {
   const runtime = createRuntime();
   const trace = [];
@@ -584,6 +644,14 @@ test('a disposable fallback displays each node status with or without an update 
       mounts, disposals: mounts, empty: true,
     });
   });
+});
+
+test('slot collection preserves the update signal until the next projection', async t => {
+  const page = await browserPage(t);
+  const result = await page.evaluate(() => globalThis.latePlacement());
+  assert.deepEqual(result.trace, [['leaf', false, 0], ['leaf', false, 0], ['', false, 0]]);
+  assert.equal(result.aborted, true);
+  assert.equal(result.text, '');
 });
 
 test('closing a display during rendering stops later callbacks and releases its target', async t => {

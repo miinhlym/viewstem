@@ -81,7 +81,7 @@ async function latestProjectionDuringPreparation() {
   }
 }
 
-async function replaceInputsAfterHandleCall(operation) {
+async function replaceInputsAfterHandleCall(operation, turns = 0) {
   const target = document.querySelector('main');
   const root = createRoot(target, { onCaughtError() {} });
   const ref = createRef(), runtime = createRuntime();
@@ -123,8 +123,9 @@ async function replaceInputsAfterHandleCall(operation) {
       view.getState('n').write(2);
       await started.promise;
     }
-    // No microtask between the handle call and replacement. The chart does not read v.
+    // Replace before registration or after selection. The chart does not read v.
     const previous = outcome(handle[operation]());
+    for (let i = 0; i < turns; i++) await Promise.resolve();
     await view.setInputs({ v: 'b' });
     const oldResult = await previous;
     const current = await outcome(handle.whenRendered());
@@ -192,7 +193,7 @@ export async function sessions() {
   await supersedeDuringPreparation();
   await latestProjectionDuringPreparation();
   await replaceInputsAfterHandleCall('whenRendered');
-  await replaceInputsAfterHandleCall('retryFailed');
+  for (const turns of [0, 1, 2, 3, 4]) await replaceInputsAfterHandleCall('retryFailed', turns);
   await ownedClosureAndSlots();
   await observerFailures();
   for (const borrowed of [true, false]) {

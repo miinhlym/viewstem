@@ -15,6 +15,7 @@ function Commit({ entry }: { entry: PortalEntry }) {
   return null;
 }
 function Content({ entry }: { entry: PortalEntry }) {
+  if (entry.instance.context.signal.aborted) return null;
   const Chart = entry.instance.implementation.component;
   return <><Chart inputs={entry.node.inputs} pending={entry.pending} emit={entry.instance.emit} /><Commit entry={entry} /></>;
 }

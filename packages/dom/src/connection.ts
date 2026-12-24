@@ -105,7 +105,6 @@ class BrowserConnection {
   #openTokens = 0;
   #resumeCollection: (() => void) | undefined;
   readonly #retired = new WeakMap<Branch, Promise<void>>();
-  readonly #retryNodes = new Map<MountedNode, Retry>();
   #retry: Retry | undefined;
 
   constructor(view: View, target: HTMLElement, readonly connectors: ReadonlyMap<string, ComponentConnector>,
@@ -121,17 +120,37 @@ class BrowserConnection {
     }
   }
 
-  #schedule(projection: RenderProjection, mode: 'projection' | 'collect' | 'retry' = 'projection', targets: readonly MountedNode[] = []) {
+  #schedule(projection: RenderProjection, mode: 'projection' | 'collect' | 'retry' = 'projection', retry?: Retry) {
     if (!this.#root.isOpen()) return;
     const previous = this.#work;
-    const controller = new AbortController();
+    // Slot collection and retry are work within the same projection. The next
+    // projection must still abort signals handed to earlier connector updates.
+    const controller = mode === 'projection' ? new AbortController() : previous!.controller;
     const failures: Work['failures'] = [];
     const work: Work = { projection, controller, failures, phase: 'render', done: Promise.resolve().then(async () => {
       await previous?.done;
       if (!this.#current(work)) return;
       try {
         if (mode === 'projection') await this.#reconcile(this.#root, projection.snapshot.roots, work);
-        else if (mode === 'retry') await Promise.all(targets.map(node => this.#renderNode(node, work)));
+        else if (retry && retry.generation === projection.generation) {
+          // Consume only this work's requests, after it has become current.
+          // A superseding projection never inherits permission to retry.
+          const targets = [...retry.targets];
+          retry.targets.clear();
+          await Promise.all(targets.map(([node, failure]) => {
+            if (node.failure !== failure || !this.#live(node) || node.snapshot.status !== 'ready'
+              || !this.#ancestorsReady(node)) return;
+            // A connector can have queued a portal without committing it yet.
+            // Revoke that attempt synchronously when its application is replaced.
+            const revoke = () => {
+              if (this.#work?.projection.generation === retry.generation || !this.#live(node)) return;
+              this.#pendingFailures.set(node, failure);
+              this.#cancelNode(node);
+            };
+            controller.signal.addEventListener('abort', revoke, { once: true });
+            return this.#renderNode(node, work, failure).finally(() => controller.signal.removeEventListener('abort', revoke));
+          }));
+        }
         work.phase = 'collect';
         await this.#collect(work);
       }
@@ -257,7 +276,7 @@ class BrowserConnection {
     // Coalesce the same occurrence, but allow an explicit request for a new
     // failure while a sibling connector in this display is still rendering.
     for (const node of targets) {
-      if (!this.#retryNodes.has(node)) retry.targets.set(node, node.failure!);
+      retry.targets.set(node, node.failure!);
     }
     if (active) return active;
     const request = retry.done.then(() => {});
@@ -282,20 +301,13 @@ class BrowserConnection {
         // the wait resumes. Never replace that work with a targeted retry.
         if (this.#work !== observed) continue;
         if (!retry.targets.size) break;
-        // Retry only the failures observed by callers, even if intervening work replaced a node.
-        const targets = [...retry.targets].filter(([node, failure]) => node.failure === failure
-          && this.#live(node) && node.snapshot.status === 'ready' && this.#ancestorsReady(node)).map(([node]) => node);
-        retry.targets.clear();
-        if (!targets.length) continue;
-        for (const node of targets) this.#retryNodes.set(node, retry);
-        this.#schedule(this.#work.projection, 'retry', targets);
+        this.#schedule(observed.projection, 'retry', retry);
         // The next wait also collects requests that join while this attempt is rendering.
       }
       // Empty requests return before a batch starts. A newer projection may
       // have retried every target itself, but its display failure still counts.
       if (failure) throw failure.cause;
     } finally {
-      for (const [node, owner] of this.#retryNodes) if (owner === retry) this.#retryNodes.delete(node);
       if (this.#retry === retry) this.#retry = undefined;
     }
   }
@@ -528,7 +540,7 @@ class BrowserConnection {
     catch (cause) { this.#fail(work, cause, snapshot.id); }
   }
 
-  async #renderNode(node: MountedNode, work: Work) {
+  async #renderNode(node: MountedNode, work: Work, retryFailure?: Failure) {
     if (!this.#current(work) || !this.#owns(node)) return;
     const { snapshot, binding } = node;
     const signal = AbortSignal.any([work.controller.signal, node.lifetime.signal]);
@@ -551,11 +563,10 @@ class BrowserConnection {
       if (node.lifetime.signal.aborted) return;
       if (node.failure) {
         const same = binding && equalComponentInputs(binding.contract, node.failure.inputs, snapshot.inputs);
-        if (snapshot.status !== 'ready' || (node.failure.retained && same && !this.#retryNodes.has(node))) {
+        if (snapshot.status !== 'ready' || (node.failure.retained && same && retryFailure !== node.failure)) {
           await this.#fallback(node, node.failure.error, work);
           return;
         }
-        this.#retryNodes.delete(node);
         this.#failed.delete(node);
         node.failure = undefined;
       }
@@ -660,7 +671,6 @@ class BrowserConnection {
     this.#pendingFailures.delete(node);
     this.#failed.delete(node);
     this.#dirtySlots.delete(node);
-    this.#retryNodes.delete(node);
     const cleanup = [node.children, ...[...node.slots.values()].map(slot => slot.branch), ...node.retiredSlots];
     const results = await Promise.allSettled(cleanup.map(child => this.#retired.get(child) ?? this.#clear(child, reportDisposal)));
     try { await (node.handle ? node.handle.dispose() : node.fallback?.handle?.dispose()); }
