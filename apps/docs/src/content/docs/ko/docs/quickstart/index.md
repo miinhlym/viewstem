@@ -51,3 +51,5 @@ npm run dev
 [View와 Component](../concepts/view-and-component/)에서 정의 구조를 살펴보거나, [클릭해서 State 바꾸기](../../examples/set-state/)에서 버튼을 Action에 연결해 보세요.
 
 직접 만든 Svelte 컴포넌트를 쓰려면 [Svelte 연결 가이드](../svelte/guides/mount-in-svelte/)에서 시작하세요.
+
+JSX로 View를 표시하고 앱의 차트를 등록하려면 [React 예제](../react/guides/write-a-component/)를 따라 하세요.

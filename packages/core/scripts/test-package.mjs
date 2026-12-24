@@ -16,6 +16,10 @@ try {
  await writeFile(join(directory,'package.json'),JSON.stringify({private:true,type:'module'}));
  execute('npm',['install',join(directory,packed.filename),'--ignore-scripts','--no-audit','--no-fund']);
  const installed=join(directory,'node_modules/@viewstem/core');
+ for(const [file,locale] of [['README.md',''],['README.ko.md','ko/']]){
+  const readme=await readFile(join(installed,file),'utf8');
+  assert.ok(readme.includes(`](https://viewstem.miinhlym.workers.dev/${locale}docs/react/)`),file);
+ }
  assert.equal(JSON.parse(await readFile(join(installed,'package.json'),'utf8')).license,'MIT');
  assert.equal(await readFile(join(installed,'LICENSE'),'utf8'),await readFile(join(root,'LICENSE'),'utf8'));
  assert.ok((await readFile(join(installed,'dist/THIRD-PARTY-NOTICES.txt'),'utf8')).includes(await readFile(join(pkg,'vendor/cel-js/LICENSE'),'utf8')));
@@ -42,8 +46,9 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  await writeFile(join(directory,'public-api.test.mjs'),await readFile(join(pkg,'test/public-api.test.mjs')));
  await writeFile(join(directory,'owned-lifetime.test.mjs'),await readFile(join(pkg,'test/owned-lifetime.test.mjs')));
  await writeFile(join(directory,'renderer-diagnostics.test.mjs'),await readFile(join(pkg,'test/renderer-diagnostics.test.mjs')));
+ await writeFile(join(directory,'renderer-lifecycle.test.mjs'),await readFile(join(pkg,'test/renderer-lifecycle.test.mjs')));
  await writeFile(join(directory,'runtime-http.test.mjs'),await readFile(join(pkg,'test/runtime-http.test.mjs')));
- const boundaryTests = execute(process.execPath,['--test','--test-reporter=tap','public-api.test.mjs','owned-lifetime.test.mjs','renderer-diagnostics.test.mjs','runtime-http.test.mjs']);
+ const boundaryTests = execute(process.execPath,['--test','--test-reporter=tap','public-api.test.mjs','owned-lifetime.test.mjs','renderer-diagnostics.test.mjs','renderer-lifecycle.test.mjs','runtime-http.test.mjs']);
  const publicBoundaryTests = Number(/^# tests (\d+)$/m.exec(boundaryTests)?.[1]);
  assert.ok(publicBoundaryTests > 0);
  await writeFile(join(directory,'public-api.ts'),await readFile(join(pkg,'test/types/public-api.ts')));

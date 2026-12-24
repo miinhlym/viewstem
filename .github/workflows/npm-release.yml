@@ -85,7 +85,7 @@ jobs:
         run: |
           plan="$RUNNER_TEMP/npm-release-plan.json"
           npx --no-install changeset status --output "$plan"
-          if jq -e 'any(.releases[]; .type != "none" and (.name | IN("@viewstem/core", "@viewstem/dom", "@viewstem/svelte", "@viewstem/ui")))' "$plan" > /dev/null; then
+          if jq -e 'any(.releases[]; .type != "none" and (.name | IN("@viewstem/core", "@viewstem/dom", "@viewstem/svelte", "@viewstem/ui", "@viewstem/react")))' "$plan" > /dev/null; then
             echo 'exists=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Get a Viewstem-only release App token
@@ -135,7 +135,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm install --global npm@11.21.2 --ignore-scripts --no-audit --no-fund
       - run: npm ci --ignore-scripts
-      - run: npm run build:svelte && npm run build -w @viewstem/ui
+      - run: npm run build:svelte && npm run build -w @viewstem/ui && npm run build -w @viewstem/react
       - env:
           BEFORE_SHA: ${{ github.event.before }}
           RELEASE_TARGETS: ${{ needs.plan.outputs.targets }}

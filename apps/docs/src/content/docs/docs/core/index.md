@@ -24,7 +24,7 @@ Core is an ESM package and requires Node.js 22 or later when used in Node. See [
 2. [Share State and synchronize a URL](./guides/state-and-url/): create host-owned cells and connect an explicit URL adapter.
 3. [Connect HTTP and code Actions](./guides/http-and-actions/): supply a request executor and invoke a host function through an Action contract.
 
-For an application using Svelte, start with the [Svelte renderer](../svelte/). It creates or accepts the underlying Core runtime.
+For an application using Svelte, start with the [Svelte renderer](../svelte/). It creates or accepts the underlying Core runtime. In a React app, see [how to attach an existing View](../react/guides/manage-view-lifecycle/).
 
 ## Find an API
 

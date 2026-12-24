@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import changelog from '../../.changeset/changelog.mjs';
-import { isReleasePullRequest, releaseNotes, releaseTargets, shouldPublish, verifyPublishPrerequisites } from './npm-release.mjs';
+import { readRegistry, isReleasePullRequest, releaseNotes, releaseTargets, shouldPublish, verifyPublishPrerequisites } from './npm-release.mjs';
 
 const repository = 'miinhlym/viewstem';
 const sha = 'tested-merge-commit';
@@ -71,15 +71,15 @@ test('only the merged Changesets PR on this commit can publish', () => {
 });
 
 test('selects only bumped packages in dependency order', () => {
-  const before = { core: '0.1.0', dom: '0.1.0', svelte: '0.2.0', ui: '0.3.0' };
+  const before = { core: '0.1.0', dom: '0.1.0', svelte: '0.2.0', ui: '0.3.0', react: '0.0.0' };
   const uiOnly = { ...before, 'ui': '0.3.1' };
-  const all = { core: '0.1.1', dom: '0.1.1', svelte: '0.2.1', ui: '0.3.1' };
+  const all = { core: '0.1.1', dom: '0.1.1', svelte: '0.2.1', ui: '0.3.1', react: '0.1.0' };
   const targets = after => releaseTargets((directory, previous) => ({
     name: `@viewstem/${directory}`, version: (previous ? before : after)[directory],
   }));
   assert.deepEqual(targets(uiOnly), [{ directory: 'ui', name: '@viewstem/ui', version: '0.3.1' }]);
   assert.deepEqual(targets(all).map(({ name, version }) => `${name}@${version}`),
-    ['@viewstem/core@0.1.1', '@viewstem/dom@0.1.1', '@viewstem/svelte@0.2.1', '@viewstem/ui@0.3.1']);
+    ['@viewstem/core@0.1.1', '@viewstem/dom@0.1.1', '@viewstem/svelte@0.2.1', '@viewstem/ui@0.3.1', '@viewstem/react@0.1.0']);
   assert.deepEqual(targets(before), []);
   assert.throws(() => targets({ ...before, core: '0.0.9' }), /Invalid version bump/);
 });
@@ -134,7 +134,7 @@ test('a retry skips matching tarballs and rejects collisions or stale publicatio
   assert.throws(() => shouldPublish(target, registry('0.1.2'), integrity), /Refusing to move.*back/);
 });
 
-const directories = ['core', 'dom', 'svelte', 'ui'];
+const directories = ['core', 'dom', 'svelte', 'ui', 'react'];
 const manifests = version => Object.fromEntries(directories.map(directory => [directory, {
   name: `@viewstem/${directory}`, version,
   dependencies: directory === 'core' ? {} : {
@@ -258,4 +258,37 @@ test('release PR creation uses the App and production docs depend on publishing'
   assert.match(publish, /group: npm-publish\n\s+queue: max/);
   assert.match(publish, /fetch-depth: 0/);
   assert.match(publish, /BEFORE_SHA: \$\{\{ github\.event\.before \}\}/);
+});
+
+test('only initial React publication accepts an absent npm record and reuses the lookup', async () => {
+  const previous = manifests('0.1.0');
+  previous.react.version = '0.0.0';
+  const current = manifests('0.1.0');
+  const { targets, readManifest } = fixtures(previous, current, {});
+  let reads = 0;
+  const verify = status => verifyPublishPrerequisites(targets, readManifest, name =>
+    name !== '@viewstem/react' ? registryVersions(['0.1.0']) : readRegistry(name, async () => {
+      reads++;
+      return new Response(null, { status });
+    }));
+  const metadata = await verify(404);
+  assert.equal(reads, 1);
+  assert.ok(shouldPublish(targets[0], metadata.get('@viewstem/react'), 'new'));
+  await assert.rejects(verify(500), /HTTP 500/);
+  await assert.rejects(verify(403), /HTTP 403/);
+  await assert.rejects(verifyPublishPrerequisites(targets, readManifest, name =>
+    readRegistry(name, async () => new Response(null, { status: 404 }))), /core is missing/);
+  const published = await verifyPublishPrerequisites(targets, readManifest, () => registryVersions(['0.1.0']));
+  assert.equal(shouldPublish(targets[0], published.get('@viewstem/react'), 'matching'), false);
+});
+
+test('only the first React release can advance from the sole npm staging placeholder', () => {
+  const target = { name: '@viewstem/react', version: '0.1.0' };
+  const staged = registryVersions(['0.0.0-stage']);
+  assert.equal(shouldPublish(target, staged, 'new'), true);
+  assert.throws(() => shouldPublish({ ...target, name: '@viewstem/core' }, staged, 'new'));
+  assert.throws(() => shouldPublish({ ...target, version: '0.1.1' }, staged, 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.2.0', '0.0.0-stage']), 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.0.0-beta']), 'new'));
+  assert.throws(() => shouldPublish(target, registryVersions(['0.1.0', '0.0.0-stage']), 'new'), /different tarball/);
 });

@@ -80,6 +80,18 @@ export const isQueryHandle = value => queries.has(value);
 export const isWrappedStateHandle = value => stateWrappers.has(value);
 export const hasStateGuard = value => stateWrappers.get(value)?.guarded === true;
 
+// Ordinary port connections can create a fresh wrapper for the same State.
+// Stop at a bounded capability: its guard is part of the connection identity.
+export function samePortTarget(kind, left, right) {
+  if (kind === 'Query') return left === right;
+  const target = handle => {
+    for (let link; (link = stateWrappers.get(handle)) && !link.guard;) handle = link.base;
+    return handle;
+  };
+  const a = target(left), b = target(right);
+  return a === b && left?.generation === right?.generation;
+}
+
 export function boundedState(baseHandle, guard) {
   if (!record(baseHandle) || typeof guard !== 'function'
     || ['read', "getSnapshot", 'write', 'reset'].some(method => typeof baseHandle[method] !== 'function')) fail('TYPE_CONTRACT_MISMATCH');

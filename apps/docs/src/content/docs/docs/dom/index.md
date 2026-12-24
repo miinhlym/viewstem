@@ -76,6 +76,14 @@ A mounted component implements `update(node, signal)`, `setPending(pending)` and
 
 For asynchronous DOM updates, implement `whenRendered(signal)`. The renderer waits for the connector and the children in the slots it supplies. Follow the [shared runtime and rendering contract](../guides/runtime-and-rendering/) for ownership, readiness and failures. For ready-made components, see [@viewstem/ui](../ui/).
 
+## Later updates in asynchronous connectors
+
+If slots can move after the initial render, call `const end = context.beginRender?.()` before the change. Call `end?.()` on success, failure and cancellation. Within one projection, a slot change updates only the affected children. Report a render failure discovered by the connector through `context.reportFailure?.(error)`.
+
+- Set `retainFailure: true` to preserve failures for unchanged inputs. The display option `registerRetry` receives a function. Pass it the connector ID to retry failed nodes with ready inputs.
+- `context.projection?.()` returns the current generation and sequence. Use `updatePending(signal)` to read updated State or Query snapshots through the last ready handles while another input is pending.
+- Pass `onViewClosed(view)` to `createRenderer` to observe connections ending because the View closed. Provide `onDisposal(diagnostic)` to receive individual cleanup failures once per resource through this callback.
+
 ## Scope CSS to your component set
 
 Use the same package-specific ID on both sides. To mark owned elements, import `createStyleScope` from `@viewstem/dom/styles` and use its `createElement`, `createElementNS` or `mark` methods. Keep borrowed slot and host elements in their original scopes.

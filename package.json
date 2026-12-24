@@ -38,7 +38,10 @@
     "typecheck:docs": "npm run typecheck -w @viewstem/docs",
     "release:version": "changeset version && npm install --package-lock-only --ignore-scripts --no-audit --no-fund",
     "build:ui": "npm run build:dom && npm run build -w @viewstem/ui",
-    "check:ui": "npm run build:ui && npm run test -w @viewstem/ui"
+    "check:ui": "npm run build:ui && npm run test -w @viewstem/ui",
+    "build:react": "npm run build:dom && npm run build -w @viewstem/react",
+    "check:react": "npm run build:react && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm test -w @viewstem/react",
+    "example:react": "npm run build:react && npm run build -w @viewstem/ui && node packages/react/example/server.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "1.0.1",
@@ -48,10 +51,14 @@
     "@sveltejs/package": "2.5.8",
     "@tailwindcss/oxide": "4.3.3",
     "@types/d3-scale": "4.0.9",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "esbuild": "0.25.12",
     "playwright": "1.62.1",
     "postcss": "8.5.33",
     "postcss-selector-parser": "7.2.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "svelte": "5.57.3",
     "svelte-check": "4.7.8",
     "tailwindcss": "4.3.3",

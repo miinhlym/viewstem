@@ -12,6 +12,7 @@ queries, actions, and views in JSON, then connect them to your application's ren
 | [@viewstem/core](packages/core/README.md) | Validation, values, state, Query/Action execution, and view lifecycles without DOM or framework dependencies |
 | [@viewstem/dom](packages/dom/README.md) | Browser renderer and DOM component connector |
 | [@viewstem/svelte](packages/svelte/README.md) | Svelte 5 client renderer; start with `createRenderer()` and register your components explicitly |
+| [@viewstem/react](packages/react/README.md) | Display Views in React 19 and register React components with slots and events. |
 | [@viewstem/ui](packages/ui/README.md) | Default browser component catalog and styles |
 
 The packages have been built and tested locally. A package version or local

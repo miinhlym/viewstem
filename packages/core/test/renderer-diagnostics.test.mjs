@@ -228,6 +228,32 @@ test('declared inputs wait and report value errors on their own node after prepa
   assert.equal(children()[0].inputs.text, 'ready');
 });
 
+test('render waits preserve a Core input error without diagnosing the same cause as a render error', async t => {
+  const runtime = createRuntime({ componentContracts: [component] });
+  const diagnostics = [];
+  const renderer = host(runtime, {
+    onError: diagnostic => diagnostics.push(diagnostic),
+    connect(view) {
+      return { dispose() {}, whenRendered() {
+        const node = view.getSnapshot().roots[0];
+        if (node.error) throw node.error;
+      } };
+    },
+  });
+  t.after(async () => { await renderer.dispose(); await runtime.dispose(); });
+  const screen = renderer.mount({ target: {}, source: {
+    states: { label: { kind: 'State', schema: true, initial: 'ok' } },
+    render: { ...render, inputs: { text: { '@path': '/states/label' } } },
+  } });
+  const view = await screen.ready;
+  await screen.whenRendered();
+  view.getState('label').write(5);
+  for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(screen.whenRendered(), { code: 'TYPE_MISMATCH' });
+  view.getState('label').write(6);
+  await assert.rejects(screen.whenRendered(), { code: 'TYPE_MISMATCH' });
+  assert.deepEqual(diagnostics.map(diagnostic => [diagnostic.phase, diagnostic.error.code]), [['node', 'TYPE_MISMATCH']]);
+});
+
 test('missing resolver dependencies point to the fetched declaration that uses them', async t => {
   let inner = { id: 'inner', componentRef: 'Missing' };
   const runtime = createRuntime({

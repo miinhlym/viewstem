@@ -11,19 +11,35 @@ for(const [name,expected] of Object.entries(manifest.files))assert.equal(hash(aw
 assert.equal(hash(await readFile(join(root,'src/lib/utils.ts'))),manifest.utilsSha256);
 const sourceFiles=await walk(join(root,'src'));
 assert.equal(sourceFiles.filter(name=>/\.[jt]sx$/.test(name)).length,0,'No JSX sources remain');
-const reactImport=/(?:from\s*|import\s*\(|import\s*)["'](?:react(?:-dom)?(?:\/[^"']*)?|@astrojs\/react|radix-ui|lucide-react|react-resizable-panels)["']/;
+const reactImport=/(?:from\s*|import\s*\(|import\s*)["'](?:@viewstem\/react|react(?:-dom)?(?:\/[^"']*)?|@astrojs\/react|radix-ui|lucide-react|react-resizable-panels)["']/;
 for(const name of sourceFiles.filter(name=>/\.(?:[cm]?[jt]s|svelte|astro)$/.test(name)))assert.ok(!reactImport.test(await readFile(name,'utf8')),name);
 const lock=JSON.parse(await readFile(join(root,'../../package-lock.json')));
 const reactPackage=/(?:^|\/)node_modules\/(?:react|react-dom|@astrojs\/react|@types\/react(?:-dom)?|@radix-ui\/react-[^/]+|radix-ui|lucide-react|react-resizable-panels|shadcn)$/;
 const sitePackage=JSON.parse(await readFile(join(root,'package.json')));
-const siteDependencies=[...Object.keys(sitePackage.dependencies),...Object.keys(sitePackage.devDependencies)];
+const siteDependencies=Object.keys({...sitePackage.dependencies,...sitePackage.devDependencies,
+  ...sitePackage.optionalDependencies,...sitePackage.peerDependencies});
+assert.ok(!siteDependencies.includes('@viewstem/react'),'The docs site must not import the React adapter');
 const siteReactDependencies=siteDependencies.filter(name=>reactPackage.test(`node_modules/${name}`));
 assert.deepEqual(siteReactDependencies,[],'The site has no React dependencies');
-const uiTestDependencies=new Set(['node_modules/react','node_modules/react-dom']);
-const unexpectedReactPackages=Object.entries(lock.packages).filter(([name,entry])=>
-  reactPackage.test(name) && !(uiTestDependencies.has(name) && entry.dev === true)
-).map(([name])=>name);
-assert.deepEqual(unexpectedReactPackages,[],'Only the UI consumer fixtures may bring in React test dependencies');
+// npm hoists the React adapter's peers into the same lockfile as the site.
+const runtimePeers=new Set(['react','react-dom']);
+const tooling=new Set([...runtimePeers,'@types/react','@types/react-dom']);
+const allowedPaths=new Set([...tooling].map(name=>'node_modules/'+name));
+const unexpectedReactPackages=Object.keys(lock.packages).filter(name=>reactPackage.test(name) && !allowedPaths.has(name));
+assert.deepEqual(unexpectedReactPackages,[],'Unexpected React package in the workspace');
+for(const [owner,entry] of Object.entries(lock.packages)){
+  for(const field of ['dependencies','devDependencies','optionalDependencies','peerDependencies']){
+    for(const name of Object.keys(entry[field] ?? {})){
+      if(!tooling.has(name) && name!=='@viewstem/react')continue;
+      const isTool=field==='devDependencies' && (owner==='' && tooling.has(name)
+        || owner==='packages/ui' && runtimePeers.has(name));
+      const isPeer=field==='peerDependencies' && (owner==='packages/react' && runtimePeers.has(name)
+        || owner==='node_modules/react-dom' && name==='react'
+        || owner==='node_modules/@types/react-dom' && name==='@types/react');
+      assert.ok(isTool || isPeer,`Unexpected React dependency: ${owner} ${field} ${name}`);
+    }
+  }
+}
 let islands=0;
 for(const name of (await walk(join(root,'dist'))).filter(name=>name.endsWith('.html'))){
   const html=await readFile(name,'utf8');const renderers=[...html.matchAll(/renderer-url="([^"]+)"/g)];

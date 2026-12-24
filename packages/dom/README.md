@@ -8,6 +8,8 @@ Register component contracts and implementations through `defineResourceSet` in 
 
 A `fallback({ parent, anchor, node, error })` can insert static DOM before `anchor` in `parent`. Return a handle with `dispose()` to clean up resources such as timers. Without `update(context)`, a returned handle is disposed and the fallback is recreated when the node's status or error changes. Implement `update(context)` to use the latest snapshot in place. Optional `whenRendered()` signals completion.
 
+The renderer passes the registered contract snapshot as `context.contract` to connector mounts. Use it for slot and port checks even if the caller later edits the original object.
+
 A connector places its DOM before `context.anchor` in `context.parent`, then returns a `MountedComponent`. Register each named content host with `provideSlot`. Its cleanup callback withdraws that registration. The browser renderer places Viewstem children in registered hosts and handles movement and disposal. An implementation should stop its work when the supplied instance or update signal is aborted.
 
 A synchronous DOM component returns `update()`, `setPending()`, and `dispose()`.
@@ -30,6 +32,15 @@ export const label: DomComponent = {
 ```
 
 If the connector applies its DOM asynchronously, provide `whenRendered(signal)` to report when its own DOM and slots are ready. The renderer waits for that result, then renders children into the slots provided so far and runs `afterChildren` if supplied. The display's `whenRendered()` covers both the connector and those children.
+
+## Later updates in asynchronous connectors
+
+If slots can move after the initial render, call `const end = context.beginRender?.()` before the change. Call `end?.()` on success, failure and cancellation. Within one projection, a slot change updates only the affected children. Report a render failure discovered by the connector through `context.reportFailure?.(error)`.
+
+- Set `retainFailure: true` to preserve failures for unchanged inputs. The display option `registerRetry` receives a function. Pass it the connector ID to retry failed nodes with ready inputs. With no candidates the call resolves without waiting for unrelated work. Concurrent requests for the same connector coalesce. Requests for different connectors each run.
+- Removing a slot or moving it to a different host cancels the previous child’s `whenRendered(signal)` wait. Stop the associated work when the signal aborts.
+- `context.projection?.()` returns the current generation and sequence. Use `updatePending(signal)` to read updated State or Query snapshots through the last ready handles while another input is pending.
+- Pass `onViewClosed(view)` to `createRenderer` to observe connections ending because the View closed. Provide `onDisposal(diagnostic)` to receive individual cleanup failures once per resource through this callback.
 
 ## Styles for a component set
 

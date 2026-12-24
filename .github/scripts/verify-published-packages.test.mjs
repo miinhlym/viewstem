@@ -133,3 +133,8 @@ test('the release batch and installed docs pins agree with the checked out manif
   assert.throws(() => deploymentPackages([npm], manifests, { [name]: '0.1.1' }), /must pin/);
   assert.throws(() => deploymentPackages([{ ...npm, name: 'other' }], manifests, dependencies), /Unknown Viewstem npm package/);
 });
+
+test('an unpublished React candidate cannot replace the deployed guides', () => {
+  const candidate = { name: '@viewstem/react', version: '0.0.0' };
+  assert.throws(() => deploymentPackages([npm], [npm, candidate], { [npm.name]: npm.version }), /candidate/);
+});

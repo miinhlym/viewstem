@@ -18,7 +18,7 @@ PR applies version bumps and generates changelogs from pending changesets.
 
 1. Run `npx changeset` from the repository root. Select the affected packages
    and choose a SemVer bump for each. Changesets tracks `core`, `dom`, `svelte`,
-   and `ui` independently. Use a patch for compatible fixes and performance
+   `ui`, and `react` independently. Use a patch for compatible fixes and performance
    improvements.
 2. Write every changeset summary as **exactly one paragraph**. Aim for one
    short sentence naming the feature and what changes for package users.
@@ -78,6 +78,30 @@ tarball integrity matches. If an out-of-band publication already advanced
 `latest`, resolve the missing versions at the registry before retrying an older
 batch. If publishing succeeded and the site failed, rerun the docs job in the
 original workflow. Retry tag or GitHub Release failures in the record job.
+
+### First React release
+
+Before merging the first Release PR, check the package in the npm maintainer
+account. A public registry 404 alone cannot confirm publisher access.
+
+1. **No package settings yet.** Follow npm's [first-package instructions](https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/).
+   With publish access to the scope, review the contents of the `0.0.0` React
+   workspace and run `npm stage publish --access public` from `packages/react`
+   before the version bump. This creates the settings page and a public
+   `0.0.0-stage` placeholder. Keep the bootstrap upload out of public releases.
+2. **Settings exist but no stable release.** Skip creation. Verify the
+   [Trusted Publisher](#trusted-publishing-setup) in npm, including `ci.yml`,
+   direct publication and the empty environment. Review the [staged queue](https://docs.npmjs.com/staged-publishing/)
+   and reject the bootstrap upload. If someone already staged `0.1.0`, coordinate
+   with them to remove that submission before CI publishes the same version.
+3. **Let CI publish `0.1.0` once.** Only the initial React transition from
+   `0.0.0` accepts a missing record or a sole `0.0.0-stage` placeholder at
+   `latest`. If a release fails, check Core and DOM first. They may already be
+   public. Fix publisher access and rerun the same release commit. CI skips
+   existing versions only when tarball integrity matches. Stop on a mismatch.
+
+Verify all five public archives before site deployment. Remove the initial
+publication exceptions after confirming the first release.
 
 ### Trusted Publishing setup
 

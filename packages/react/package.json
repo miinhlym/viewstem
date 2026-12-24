@@ -1,0 +1,39 @@
+{
+  "name": "@viewstem/react",
+  "version": "0.0.0",
+  "description": "React components, portals and slots for Viewstem browser views",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/miinhlym/viewstem.git",
+    "directory": "packages/react"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/consumer.test.mjs"
+  },
+  "dependencies": {
+    "@viewstem/core": "0.1.2",
+    "@viewstem/dom": "0.1.2"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

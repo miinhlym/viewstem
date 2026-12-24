@@ -58,3 +58,11 @@ npm install @viewstem/core @viewstem/svelte
 ```
 
 Continue with the [Svelte mounting guide](../svelte/guides/mount-in-svelte/).
+
+## React 19
+
+```sh
+npm install @viewstem/react @viewstem/core @viewstem/ui react@19 react-dom@19
+```
+
+[Display a dashboard in React](../react/)

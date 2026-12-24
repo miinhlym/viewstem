@@ -58,3 +58,11 @@ npm install @viewstem/core @viewstem/svelte
 ```
 
 [Svelte 연결 가이드](../svelte/guides/mount-in-svelte/)로 이어가세요.
+
+## React 19
+
+```sh
+npm install @viewstem/react @viewstem/core @viewstem/ui react@19 react-dom@19
+```
+
+[React에서 대시보드 표시하기](../react/)

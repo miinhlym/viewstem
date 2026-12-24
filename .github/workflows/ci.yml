@@ -50,7 +50,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/npm-release.mjs verify-plan
       - name: Build all packages once
-        run: npm run build:dom && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte
+        run: npm run build:dom && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm run build -w @viewstem/react
       - name: Core tests, types and acceptance coverage
         run: |
           npm run test:report
@@ -69,6 +69,7 @@ jobs:
           npm run test:package
           npm run test:svelte:package
           npm run test:dom:package
+          npm test -w @viewstem/react
 
   ui:
     name: Browser and UI consumer tests
@@ -87,6 +88,14 @@ jobs:
       - run: npm run test -w @viewstem/dom
       - run: npm run test:browser
       - run: npm run test -w @viewstem/svelte
+      - name: Verify English and Korean examples and Playground
+        run: |
+          npm run build:docs
+          node_modules/.bin/vite preview --outDir apps/docs/dist --host 127.0.0.1 --port 4323 --strictPort &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 10 --retry-connrefused --fail --silent http://127.0.0.1:4323/ > /dev/null
+          DOCS_ORIGIN=http://127.0.0.1:4323 node apps/docs/scripts/verify-site-previews.mjs
 
   complete:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Manual CI complete' || 'CI complete' }}

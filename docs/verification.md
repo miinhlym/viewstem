@@ -9,8 +9,8 @@ use a pull request or manual dispatch to check them.
 
 ## Checks and environments
 
-- Node 22 and 24 build Core, DOM, Svelte, and UI. The compatibility jobs check Core, DOM, and Svelte types and installed-package consumers, including the independent DOM and mixed-rendering fixtures.
-- Chromium runs the Core, DOM, and Svelte browser tests and the UI tarball consumer tests. The UI suite covers plain JS, React, Vue and Svelte hosts, the original JSON for all 66 families, and date and table State and events.
+- Node 22 and 24 build Core, DOM, Svelte, React, and UI. The compatibility jobs check Core, DOM, React, and Svelte types and installed-package consumers, including the independent DOM and mixed-rendering fixtures.
+- Chromium runs the Core, DOM, React, and Svelte browser tests and the UI tarball consumer tests. The UI suite covers plain JS, React, Vue and Svelte hosts, the original JSON for all 66 families, and date and table State and events.
 - Node 24 also runs the release and deployment automation tests.
 - **CI complete** requires both compatibility and browser jobs to pass.
 
@@ -51,12 +51,13 @@ full suite even when no website files changed.
 |---|---|
 | Core behavior or contracts | `npm run check`; add `npm run test:browser` for browser behavior |
 | Core package contents, declarations, or package README | `npm run build` then `npm run test:package` |
-| DOM renderer, connectors, or CSS scoping | `npm run check:dom`. For package exports or independent consumers, build all four packages and run `npm run test:dom:package`. |
+| DOM renderer, connectors, or CSS scoping | `npm run check:dom`. For package exports or independent consumers, build Core, DOM, Svelte, and UI and run `npm run test:dom:package`. |
+| React adapter or its example | `npm run check:react` builds the five packages and tests TypeScript, server output and a mixed Chromium consumer with React 19.0 and the pinned current 19.x pair. Run `npm run example:react` for the interactive dashboard. |
 | Svelte renderer or its example | `npm run check:svelte` |
 | Browser UI catalog, generated contracts, styles, or fixtures | `npm run check:ui` |
 | Website UI, content, navigation, or examples | Follow the [website maintenance guide](../apps/docs/README.md#choose-checks-by-the-changed-boundary) for source owners and targeted checks |
 | CI configuration | `npm run test:ci`; validate workflow syntax and run the affected browser checks described above |
-| Package metadata or license files only | Build the affected package and run its installed-package check. Use `npm run test:package` for Core, `npm run test:dom:package` for DOM (after building all four packages), or `npm run test:svelte:package` for Svelte. For UI, run `npm run check:ui` and inspect `npm pack --dry-run -w @viewstem/ui`. |
+| Package metadata or license files only | Build the affected package and run its installed-package check. Use `npm run test:package` for Core, `npm run test:dom:package` for DOM (after building Core, DOM, Svelte, and UI), or `npm run test:svelte:package` for Svelte. For UI, run `npm run check:ui` and inspect `npm pack --dry-run -w @viewstem/ui`. |
 | Community documentation or templates only | Check links, examples, JSON/YAML syntax where applicable, and `git diff --check` |
 
 Tests that render Svelte or UI components consume built package exports. Rebuild

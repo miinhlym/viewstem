@@ -7,7 +7,7 @@ Viewstem is a framework-independent declarative UI runtime. Describe screens, st
 
 ## Run your first view
 
-Try the [first View](../examples/first-view/) directly in your browser, or follow [Quick Start](./quickstart/) to run it in your app. For a Svelte app, follow the [Svelte mounting guide](./svelte/guides/mount-in-svelte/).
+Try the [first View](../examples/first-view/) directly in your browser, or follow [Quick Start](./quickstart/) to run it in your app. For a Svelte app, follow the [Svelte mounting guide](./svelte/guides/mount-in-svelte/). For React, [combine a React chart with built-in UI](./react/).
 
 <a id="core-concepts"></a>
 
@@ -23,4 +23,4 @@ The [form validation](./guides/form-validation/) and [query dashboard](./guides/
 
 ## Package guides and APIs
 
-Use [Core](./core/) for runtime, State, and data APIs, [Viewstem UI](./ui/) to render the shared UI catalog in a browser DOM container, and [Svelte](./svelte/) to work with native Svelte components. Look up exact JSON fields in the [DSL reference](./dsl/).
+Use [Core](./core/) for runtime, State, and data APIs, [Viewstem UI](./ui/) to render the shared UI catalog in a browser DOM container, and [Svelte](./svelte/) to work with native Svelte components. Look up exact JSON fields in the [DSL reference](./dsl/). See the [React API](./react/types/) for JSX props and display handles.

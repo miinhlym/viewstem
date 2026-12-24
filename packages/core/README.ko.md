@@ -57,6 +57,8 @@ import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 
 ## 호스트 연결
 
+React 19에서 기존 View를 연결하거나 JSX로 새 View를 만들려면 [React 어댑터](https://viewstem.miinhlym.workers.dev/ko/docs/react/)를 사용하세요. 연결자 작성자는 `@viewstem/core/renderer`의 `equalComponentInputs(contract, a, b)`로 준비된 입력을 비교할 수 있습니다. Value는 Core의 값 동등성으로, State와 Query는 연결 대상으로 비교합니다.
+
 렌더러는 `view.getSnapshot()` 또는 `subscribe()`의 `roots`를 그립니다. 각 노드는 `instanceId`, `generation`, `status`, `inputs`, `children`, 이름별 `slots`를 포함합니다. 이벤트는 선언된 payload만 `view.emit(node, event, payload)`로 전달합니다. DOM 이벤트 객체를 전달하지 않습니다. `when:false`/실제 제거는 수명을 끝내지만 일시적인 입력 대기는 기존 상태·실행 연결을 유지합니다.
 
 기존 화면은 주입 시점의 리소스 정의를 유지합니다. `registry.updateResource`는 공용 정의를 변경하고 `view.replace`나 새 createView에서 이를 주입합니다. `view.updateDefinition`는 현재 화면 구성만 바꿉니다. 유지하는 셀의 State↔Derived 변경은 쓰기 계약 불일치로 거절합니다. State·현재 화면·공용 정의의 변경/추출은 DB 저장과 별개입니다.

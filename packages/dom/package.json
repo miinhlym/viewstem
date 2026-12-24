@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "node --test test/browser.test.mjs test/styles.test.mjs"
+    "test": "node --test test/browser.test.mjs test/styles.test.mjs test/async-failure.test.mjs"
   },
   "dependencies": {
     "@csstools/css-parser-algorithms": "4.0.3",

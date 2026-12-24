@@ -51,3 +51,5 @@ Open the URL printed in the terminal. You should see a **Hello, Viewstem** butto
 Read [View and Component](../concepts/view-and-component/) to see how the definition works, or [change State on click](../../examples/set-state/) to connect the next button to an Action.
 
 To use your own Svelte components, start with the [Svelte integration guide](../svelte/guides/mount-in-svelte/).
+
+To display a View in JSX and register your own chart, follow the [React example](../react/guides/write-a-component/).

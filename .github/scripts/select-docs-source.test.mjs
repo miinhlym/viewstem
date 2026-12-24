@@ -11,7 +11,7 @@ const planRelease = fileURLToPath(new URL('./npm-release.mjs', import.meta.url))
 const verifyRegistry = fileURLToPath(new URL('./docs-deploy/verify-published-packages.mjs', import.meta.url));
 const guide = 'apps/docs/src/content/docs/docs/installation/index.md';
 const packageSource = 'packages/core/src/index.mjs';
-const packages = ['core', 'dom', 'svelte', 'ui'];
+const packages = ['core', 'dom', 'svelte', 'ui', 'react'];
 
 function repository(t) {
   const dir = mkdtempSync(join(tmpdir(), 'viewstem-docs-test-'));
