@@ -317,6 +317,37 @@ globalThis.unrelatedFailure = async () => {
   return result;
 };
 
+globalThis.retryAncestor = async action => {
+  const runtime = createRuntime();
+  let retry, withdraw, fail, attempts = 0;
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'ancestors', version: '1', components: [
+    root(),
+    binding('Owner', { slots: { body: {} } }, ctx => {
+      withdraw = ctx.provideSlot('body', ctx.parent, ctx.anchor);
+      fail = () => ctx.reportFailure({ code: 'INTERNAL_ERROR', message: 'owner' });
+      return { update() {}, setPending() {}, dispose() {} };
+    }),
+    binding('Leaf', {}, () => {
+      if (++attempts === 1) throw Error('leaf');
+      return { update() {}, setPending() {}, dispose() {} };
+    }),
+  ] }));
+  let render = { id: 'leaf', componentRef: 'Leaf' };
+  for (let i = 0; i < 12; i++) render = { id: 'nested' + i, componentRef: 'Root', slots: { default: [render] } };
+  const renderer = createRenderer({ runtime, connectors: [connector] });
+  const mounted = renderer.mount({ target, registerRetry: fn => { retry = fn; },
+    source: { render: { id: 'owner', componentRef: 'Owner', slots: { body: [render] } } } });
+  await mounted.ready;
+  const first = await code(mounted.whenRendered());
+  const result = code(retry('async'));
+  if (action === 'withdraw') withdraw();
+  if (action === 'fail') fail();
+  await result;
+  const final = await code(mounted.whenRendered());
+  await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
+  return { first, final, attempts };
+};
+
 globalThis.pendingAncestor = async () => {
   const runtime = createRuntime();
   let swap, parentPending, childMounts = 0, disposals = 0;
@@ -699,6 +730,15 @@ test('retry keeps other connectors unresolved without revisiting them and no tar
     chartMounts: 2, ordinaryMounts: 1, recoveredChart: 'REFERENCE_NOT_FOUND', noTargets: 'success', errors: ['chart', 'ordinary'],
   });
 });
+
+for (const action of ['ready', 'withdraw', 'fail']) {
+  test('retry revalidates a deep slot ancestry before mounting: ' + action, { timeout: 10_000 }, async t => {
+    const page = await browserPage(t);
+    assert.deepEqual(await page.evaluate(mode => globalThis.retryAncestor(mode), action), {
+      first: 'INTERNAL_ERROR', final: action === 'fail' ? 'INTERNAL_ERROR' : 'success', attempts: action === 'ready' ? 2 : 1,
+    });
+  });
+}
 
 test('nested slot retirement closes outstanding tokens while a parent waits for inputs', { timeout: 10_000 }, async t => {
   const page = await browserPage(t);

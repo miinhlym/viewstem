@@ -86,7 +86,8 @@ async function replaceInputsAfterHandleCall(operation, turns = 0) {
   const root = createRoot(target, { onCaughtError() {} });
   const ref = createRef(), runtime = createRuntime();
   const started = Promise.withResolvers();
-  let hold = false, broken = true, renders = 0;
+  let hold = false, broken = true, view;
+  const renders = [];
   const connector = {
     id: 'slow', accepts: () => true,
     mount: () => ({
@@ -104,12 +105,12 @@ async function replaceInputsAfterHandleCall(operation, turns = 0) {
   const retry = operation === 'retryFailed';
   const component = retry ? reactComponent(contract, () => {
     if (broken) throw Error('chart failed');
-    renders++;
+    renders.push(view.getSnapshot().generation);
     return <span>chart</span>;
   }) : { contract, connectorId: 'slow', implementation: 'slow' };
   runtime.registry.registerResourceSet(defineResourceSet({ id: 'replace', version: '1', components: [component] }));
   try {
-    const view = await runtime.createView({
+    view = await runtime.createView({
       ports: { v: { kind: 'Value', schema: { type: 'string' } } },
       states: { n: { kind: 'State', schema, initial: 1 } },
       render: { id: 'chart', componentRef: 'Chart', inputs: { n: { '@path': '/states/n' } } },
@@ -124,6 +125,7 @@ async function replaceInputsAfterHandleCall(operation, turns = 0) {
       await started.promise;
     }
     // Replace before registration or after selection. The chart does not read v.
+    const original = view.getSnapshot().generation;
     const previous = outcome(handle[operation]());
     for (let i = 0; i < turns; i++) await Promise.resolve();
     await view.setInputs({ v: 'b' });
@@ -132,7 +134,7 @@ async function replaceInputsAfterHandleCall(operation, turns = 0) {
     check(oldResult === 'CANCELLED', operation + ' crossed into the next application: ' + oldResult);
     check(current === (retry ? 'INTERNAL_ERROR' : 'ok'), 'replacement display result for ' + operation);
     if (retry) {
-      check(renders === 0 && !target.querySelector('span'), 'old retry must not render the replacement');
+      check(renders.every(generation => generation === original) && !target.querySelector('span'), 'old retry must not render the replacement');
       await handle.retryFailed();
       check(target.textContent === 'chart', 'new application can retry explicitly');
     }
@@ -257,7 +259,7 @@ export async function sessions() {
   await supersedeDuringPreparation();
   await latestProjectionDuringPreparation();
   await replaceInputsAfterHandleCall('whenRendered');
-  for (const turns of [0, 1, 2, 3, 4]) await replaceInputsAfterHandleCall('retryFailed', turns);
+  for (const turns of [0, 1, 2, 3, 4, 5, 6, 7, 8]) await replaceInputsAfterHandleCall('retryFailed', turns);
   await ownedClosureAndSlots();
   await observerFailures();
   await cleanupIsolation(false);

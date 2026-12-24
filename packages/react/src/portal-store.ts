@@ -11,6 +11,8 @@ let nextKey = 0;
 export class PortalStore {
   constructor(readonly onDisposal?: (cause: unknown, nodeId: string) => void) {}
   private entries: readonly PortalEntry[] = empty;
+  private readonly active = new Map<PortalInstance, PortalEntry>();
+  private scheduled = false;
   private listeners = new Set<() => void>();
   private removals = new Map<PortalInstance, ReturnType<typeof deferred<void>>>();
   closed = false;
@@ -24,51 +26,55 @@ export class PortalStore {
   snapshot = () => this.entries;
   serverSnapshot = () => empty;
   private notify() { for (const listener of this.listeners) listener(); }
+  private scheduleSnapshot() {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.entries = Array.from(this.active.values());
+      this.notify();
+    });
+  }
   publish(instance: PortalInstance) {
     if (this.closed || !instance.alive) return;
-    const entry = { instance, version: instance.version, node: instance.node, pending: instance.pending };
-    const index = this.entries.findIndex(item => item.instance === instance);
-    this.entries = index < 0 ? [...this.entries, entry] : this.entries.map((item, at) => at === index ? entry : item);
-    this.notify();
+    this.active.set(instance, { instance, version: instance.version, node: instance.node, pending: instance.pending });
+    this.scheduleSnapshot();
   }
   remove(instance: PortalInstance): Promise<void> {
     const pending = this.removals.get(instance);
     if (pending) return pending.promise;
-    if (!this.listeners.size || !this.entries.some(entry => entry.instance === instance)) {
+    const entry = this.active.get(instance);
+    if (!this.listeners.size || !entry) {
       instance.host.remove();
-      this.entries = this.entries.filter(entry => entry.instance !== instance);
+      if (this.active.delete(instance)) this.scheduleSnapshot();
       return Promise.resolve();
     }
     // Commit an empty boundary before dropping the portal itself. React can
     // still deliver cleanup errors to that boundary during this commit.
     const done = deferred<void>();
     this.removals.set(instance, done);
-    this.entries = this.entries.map(entry => entry.instance === instance ? { ...entry, retiring: true } : entry);
-    this.notify();
+    this.active.set(instance, { ...entry, retiring: true });
+    this.scheduleSnapshot();
     return done.promise;
   }
   committed(entries: readonly PortalEntry[]) {
     if (this.removals.size) this.finishRemovals(entries);
   }
   private finishRemovals(entries?: readonly PortalEntry[]) {
-    const finished = new Set<PortalInstance>();
-    for (const { instance, retiring } of entries ?? this.entries) {
+    for (const { instance, retiring } of entries ?? this.active.values()) {
       if (entries && !retiring) continue;
       const done = this.removals.get(instance);
       if (!done) continue;
       this.removals.delete(instance);
       instance.host.remove();
-      finished.add(instance);
+      this.active.delete(instance);
+      this.scheduleSnapshot();
       done.resolve();
-    }
-    if (finished.size) {
-      this.entries = this.entries.filter(entry => !finished.has(entry.instance));
-      this.notify();
     }
   }
   async close() {
     this.closed = true;
-    await Promise.all(this.entries.map(entry => entry.instance.dispose()));
+    await Promise.all(Array.from(this.active.keys(), instance => instance.dispose()));
   }
 }
 

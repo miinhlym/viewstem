@@ -5,7 +5,7 @@ import type { BrowserDisplayOptions, MountedDisplayFallback } from './renderer.j
 
 type OnError = (cause: unknown, nodeId?: string) => void;
 type Host = { readonly isOpen: () => boolean; readonly emit: RenderEmission; readonly reportDisposal: OnError; readonly collectDisposals?: boolean };
-type Branch = { parent: HTMLElement; before: Node | null; nodes: Map<string, MountedNode>; isOpen: () => boolean };
+type Branch = { owner?: MountedNode; parent: HTMLElement; before: Node | null; nodes: Map<string, MountedNode>; isOpen: () => boolean };
 type Slot = { branch: Branch };
 type Fallback = { start: Comment; handle: MountedDisplayFallback | undefined; status: NodeSnapshot['status']; errorKey: string };
 type Failure = { error: PublicError; inputs: NodeSnapshot['inputs']; observedInputs: NodeSnapshot['inputs']; status: NodeSnapshot['status']; retained: boolean };
@@ -317,20 +317,13 @@ class BrowserConnection {
   }
 
   #ancestorsReady(node: MountedNode) {
-    const visit = (owner: Branch, ready: boolean): boolean | undefined => {
-      for (const current of owner.nodes.values()) {
-        if (current === node) return ready;
-        const next = ready && current.snapshot.status === 'ready' && !current.failure;
-        const result = visit(current.children, next);
-        if (result !== undefined) return result;
-        for (const slot of current.slots.values()) {
-          const found = visit(slot.branch, next);
-          if (found !== undefined) return found;
-        }
-      }
-      return undefined;
-    };
-    return visit(this.#root, true) === true;
+    // The caller checks branch liveness. Re-read parent state at selection
+    // and execution because a connector may fail between those two points.
+    for (let parent = node.branch.owner; parent; parent = parent.branch.owner) {
+      if (parent.snapshot.status !== 'ready' || parent.failure || this.#pendingFailures.has(parent)
+          || parent.lifetime.signal.aborted) return false;
+    }
+    return true;
   }
 
   #current(work: Work) {
@@ -378,10 +371,12 @@ class BrowserConnection {
       parent.insertBefore(end, owner.before);
     }
     const lifetime = new AbortController();
-    return { key, snapshot: item, start, end, lifetime, binding, handle: undefined, branch: owner, fallback: undefined,
+    const node: MountedNode = { key, snapshot: item, start, end, lifetime, binding, handle: undefined, branch: owner, fallback: undefined,
       children: branch(parent, end, () => owner.isOpen() && !lifetime.signal.aborted), slots: new Map(),
       acceptingSlots: false, retiredSlots: new Set(), pending: false, hasRenderedReady: false,
       failure: undefined, lastReadyInputs: undefined, pendingProjection: undefined, tokens: new Set() };
+    node.children.owner = node;
+    return node;
   }
 
   async #reconcile(owner: Branch, snapshots: readonly NodeSnapshot[], work: Work) {
@@ -430,6 +425,7 @@ class BrowserConnection {
     const content: Branch = sameHost ? previous.branch
       : branch(host, anchor, () => node.slots.get(name)?.branch === content && node.children.isOpen());
     const changed = !sameHost || content.before !== anchor;
+    content.owner = node;
     content.before = anchor;
     if (previous && !sameHost) { node.retiredSlots.add(previous.branch); this.#cancelBranch(previous.branch); }
     const slot: Slot = { branch: content };

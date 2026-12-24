@@ -80,3 +80,43 @@ for (const [version, types, domTypes] of versions) {
     assert.deepEqual(errors, []);
   });
 }
+
+test('portal batches keep snapshot order, last updates and committed removals', async () => {
+  const { PortalStore } = await import('../dist/portal-store.js');
+  const store = new PortalStore();
+  let notifications = 0, removed = 0;
+  const unsubscribe = store.subscribe(() => notifications++);
+  const charts = Array.from({ length: 100 }, (_, id) => ({
+    alive: true, version: 1, node: { id }, pending: false, host: { remove() { removed++; } },
+  }));
+  for (const chart of charts) store.publish(chart);
+  const first = charts[0];
+  first.version++;
+  store.publish(first);
+  assert.equal(store.snapshot().length, 0);
+  await Promise.resolve();
+  const batch = store.snapshot();
+  assert.equal(notifications, 1);
+  assert.deepEqual(batch.map(entry => entry.instance), charts);
+  assert.equal(batch[0].version, 2);
+  first.version++;
+  store.publish(first);
+  assert.equal(store.snapshot(), batch);
+  await Promise.resolve();
+  assert.equal(notifications, 2);
+  assert.equal(batch[0].version, 2);
+  assert.equal(store.snapshot()[0].version, 3);
+  assert.equal(store.snapshot()[1], batch[1]);
+  const done = Promise.all(charts.map(chart => store.remove(chart)));
+  await Promise.resolve();
+  assert.equal(notifications, 3);
+  store.committed(batch);
+  assert.equal(removed, 0);
+  assert.ok(store.snapshot().every(entry => entry.retiring));
+  store.committed(store.snapshot());
+  await done;
+  assert.equal(removed, charts.length);
+  assert.equal(store.snapshot().length, 0);
+  assert.equal(notifications, 4);
+  unsubscribe();
+});
