@@ -331,10 +331,10 @@ globalThis.disposalDiagnostics = async () => {
     empty: target.childNodes.length === 0 };
 };
 
-globalThis.retireWaitingSlot = async (mode, replace) => {
+globalThis.retireWaitingSlot = async (mode, action) => {
   const runtime = createRuntime();
   let changeSlot, started, hold = mode === 'mount', mounts = 0, disposals = 0, aborted = 0;
-  let siblingUpdates = 0, siblingWaits = 0, receivedSignal;
+  let siblingUpdates = 0, siblingWaits = 0, siblingSignal, receivedSignal;
   const waiting = new Promise(resolve => { started = resolve; });
   runtime.registry.registerResourceSet(defineResourceSet({ id: 'retirement', version: '1', components: [root(),
     binding('Parent', { slots: { main: {} } }, ctx => {
@@ -342,8 +342,9 @@ globalThis.retireWaitingSlot = async (mode, replace) => {
       let withdraw = ctx.provideSlot('main', section);
       changeSlot = () => {
         const end = ctx.beginRender();
-        withdraw();
-        if (replace) { const next = document.createElement('div'); section.append(next); withdraw = ctx.provideSlot('main', next); }
+        if (action === 'failure') ctx.reportFailure({ code: 'INTERNAL_ERROR', message: 'parent' });
+        else withdraw();
+        if (action === 'replacement') { const next = document.createElement('div'); section.append(next); withdraw = ctx.provideSlot('main', next); }
         end();
       };
       return { update() {}, setPending() {}, dispose() { withdraw(); section.remove(); } };
@@ -362,8 +363,10 @@ globalThis.retireWaitingSlot = async (mode, replace) => {
         dispose() { disposals++; span.remove(); },
       };
     }),
-    binding('Sibling', {}, () => ({ update() { siblingUpdates++; }, setPending() {},
-      whenRendered() { siblingWaits++; }, dispose() {} })),
+    binding('Sibling', {}, ctx => {
+      siblingSignal ??= ctx.signal;
+      return { update() { siblingUpdates++; }, setPending() {}, whenRendered() { siblingWaits++; }, dispose() {} };
+    }),
   ] }));
   const errors = [];
   const renderer = createRenderer({ runtime, connectors: [connector] });
@@ -376,17 +379,19 @@ globalThis.retireWaitingSlot = async (mode, replace) => {
     ] } },
   } });
   const view = await mounted.ready;
+  let application = view.initial;
   if (mode !== 'mount') {
     await mounted.whenRendered();
     hold = true;
-    await view.setInputs(mode === 'pending' ? {} : { value: 'B' });
+    application = await view.setInputs(mode === 'pending' ? {} : { value: 'B' });
   }
   await waiting;
   const before = [siblingUpdates, siblingWaits];
   hold = false;
   changeSlot();
-  await mounted.whenRendered();
-  const result = { mounts, disposals, aborted, signalAborted: mode === 'mount' || receivedSignal.aborted,
+  const waits = await Promise.all([code(mounted.whenRendered()), code(mounted.whenSettled(application))]);
+  const result = { waits, mounts, disposals, aborted, signalAborted: mode === 'mount' || receivedSignal.aborted,
+    siblingAborted: siblingSignal.aborted,
     text: target.textContent, siblingUpdates: siblingUpdates - before[0], siblingWaits: siblingWaits - before[1], errors };
   await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
   return result;
@@ -636,12 +641,16 @@ test('external view close notifies once and reports every failing DOM disposal',
 });
 
 for (const mode of ['mount', 'update', 'pending']) {
-  for (const replace of [false, true]) {
-    test('slot ' + (replace ? 'replacement' : 'withdrawal') + ' aborts an in-flight ' + mode, { timeout: 10_000 }, async t => {
+  for (const action of ['withdrawal', 'replacement', 'failure']) {
+    test((action === 'failure' ? 'parent failure' : 'slot ' + action) + ' aborts an in-flight ' + mode, { timeout: 10_000 }, async t => {
       const page = await browserPage(t);
-      assert.deepEqual(await page.evaluate(({ mode, replace }) => globalThis.retireWaitingSlot(mode, replace), { mode, replace }), {
+      const replace = action === 'replacement';
+      const failure = action === 'failure';
+      assert.deepEqual(await page.evaluate(({ mode, action }) => globalThis.retireWaitingSlot(mode, action), { mode, action }), {
+        waits: failure ? ['INTERNAL_ERROR', 'INTERNAL_ERROR'] : ['success', 'success'],
         mounts: replace && mode !== 'pending' ? 2 : 1, disposals: 1, aborted: 1, signalAborted: true,
-        text: replace && mode !== 'pending' ? 'leaf' : '', siblingUpdates: 0, siblingWaits: 0, errors: [],
+        text: replace && mode !== 'pending' ? 'leaf' : '', siblingUpdates: 0, siblingWaits: 0, siblingAborted: false,
+        errors: failure ? ['INTERNAL_ERROR'] : [],
       });
     });
   }

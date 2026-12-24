@@ -158,8 +158,12 @@ class BrowserConnection {
     if (mode === 'projection') previous?.controller.abort();
   }
 
+  #owns(node: MountedNode) {
+    return node.branch.isOpen() && node.branch.nodes.get(node.key) === node;
+  }
+
   #live(node: MountedNode) {
-    return node.branch.isOpen() && !node.lifetime.signal.aborted && node.branch.nodes.get(node.key) === node;
+    return this.#owns(node) && !node.lifetime.signal.aborted;
   }
 
   #requestCollect() {
@@ -185,6 +189,9 @@ class BrowserConnection {
     const connector = node.binding && this.connectors.get(node.binding.connectorId);
     this.#pendingFailures.set(node, { error: createDiagnostic('render', cause).error,
       inputs: node.lastReadyInputs ?? node.snapshot.inputs, diagnosed: false, retained: !!connector?.retainFailure });
+    // Reconciliation may still be waiting for this connector or one of its slots.
+    // Keep the failed range for fallback, but stop its work before collection.
+    this.#cancelNode(node);
     this.#resumeCollection?.();
     this.#requestCollect();
   }
@@ -194,12 +201,12 @@ class BrowserConnection {
       // Retire detached subtrees before waiting: their connector tokens cannot commit again.
       for (const node of this.#dirtySlots.keys()) await this.#clearRetiredSlots(node);
       if (!this.#current(work)) return;
-      for (const [node, failure] of this.#pendingFailures) {
-        this.#pendingFailures.delete(node);
-        if (!this.#live(node)) continue;
-        if (node.snapshot.status === 'ready' && node.binding && failure.retained
-          && !equalComponentInputs(node.binding.contract, failure.inputs, node.snapshot.inputs)) continue;
-        await this.#replaceWithFallback(node, failure.error, work, failure);
+      for (const node of this.#pendingFailures.keys()) {
+        if (!this.#owns(node)) {
+          this.#pendingFailures.delete(node);
+          continue;
+        }
+        await this.#renderNode(node, work);
         if (!this.#current(work)) return;
       }
       // A failed parent may own the only way to cancel a child's open token.
@@ -311,7 +318,7 @@ class BrowserConnection {
   }
 
   #canRender(node: MountedNode, work: Work) {
-    return this.#current(work) && node.branch.isOpen();
+    return this.#current(work) && this.#live(node);
   }
 
   #fail(work: Work, cause: unknown, nodeId?: string) {
@@ -404,7 +411,7 @@ class BrowserConnection {
       : branch(host, anchor, () => node.slots.get(name)?.branch === content && node.children.isOpen());
     const changed = !sameHost || content.before !== anchor;
     content.before = anchor;
-    if (previous && !sameHost) { node.retiredSlots.add(previous.branch); this.#closeTokens(previous.branch); }
+    if (previous && !sameHost) { node.retiredSlots.add(previous.branch); this.#cancelBranch(previous.branch); }
     const slot: Slot = { branch: content };
     node.slots.set(name, slot);
     if (changed) invalidate();
@@ -412,7 +419,7 @@ class BrowserConnection {
       if (node.slots.get(name) !== slot) return;
       node.slots.delete(name);
       node.retiredSlots.add(slot.branch);
-      this.#closeTokens(slot.branch);
+      this.#cancelBranch(slot.branch);
       invalidate();
     };
   }
@@ -428,14 +435,16 @@ class BrowserConnection {
     }
   }
 
-  #closeTokens(owner: Branch) {
-    for (const node of owner.nodes.values()) {
-      node.lifetime.abort();
-      for (const end of node.tokens) end();
-      this.#closeTokens(node.children);
-      for (const slot of node.slots.values()) this.#closeTokens(slot.branch);
-      for (const old of node.retiredSlots) this.#closeTokens(old);
-    }
+  #cancelBranch(owner: Branch) {
+    for (const node of owner.nodes.values()) this.#cancelNode(node);
+  }
+
+  #cancelNode(node: MountedNode) {
+    node.lifetime.abort();
+    for (const end of node.tokens) end();
+    this.#cancelBranch(node.children);
+    for (const slot of node.slots.values()) this.#cancelBranch(slot.branch);
+    for (const old of node.retiredSlots) this.#cancelBranch(old);
   }
 
   #clearRetired(owner: Branch) {
@@ -516,7 +525,7 @@ class BrowserConnection {
   }
 
   async #renderNode(node: MountedNode, work: Work) {
-    if (!this.#canRender(node, work)) return;
+    if (!this.#current(work) || !this.#owns(node)) return;
     const { snapshot, binding } = node;
     const signal = AbortSignal.any([work.controller.signal, node.lifetime.signal]);
     const connector = binding && this.connectors.get(binding.connectorId);
@@ -535,6 +544,7 @@ class BrowserConnection {
         if (this.#canRender(replacement, work)) await this.#renderNode(replacement, work);
         return;
       }
+      if (node.lifetime.signal.aborted) return;
       if (node.failure) {
         const same = binding && equalComponentInputs(binding.contract, node.failure.inputs, snapshot.inputs);
         if (snapshot.status !== 'ready' || (node.failure.retained && same && !this.#retryNodes.has(node))) {
