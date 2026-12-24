@@ -22,6 +22,42 @@ const root = () => binding('Root', { slots: { default: {} } }, ctx => {
   return { update() {}, setPending() {}, dispose() {} };
 });
 
+globalThis.parentFailure = async delayed => {
+  const runtime = createRuntime(), errors = [];
+  let parent, child, sibling, disposed = 0;
+  const handle = () => ({ update() {}, setPending() {}, dispose() {} });
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'failure', version: '1', components: [
+    root(),
+    binding('Parent', { slots: { main: {} } }, ctx => {
+      parent = ctx;
+      ctx.provideSlot('main', ctx.parent, ctx.anchor);
+      return handle();
+    }),
+    binding('Child', {}, ctx => {
+      child = ctx;
+      return { ...handle(), dispose() { disposed++; } };
+    }),
+    binding('Sibling', {}, ctx => { sibling = ctx; return handle(); }),
+  ] }));
+  const renderer = createRenderer({ runtime, connectors: [connector] });
+  const mounted = renderer.mount({ target, onError: e => errors.push(e.nodeId),
+    source: { render: { id: 'root', componentRef: 'Root', slots: { default: [
+      { id: 'parent', componentRef: 'Parent', slots: { main: [{ id: 'child', componentRef: 'Child' }] } },
+      { id: 'sibling', componentRef: 'Sibling' },
+    ] } } } });
+  await mounted.ready;
+  await mounted.whenRendered();
+  child.signal.addEventListener('abort', child.beginRender(), { once: true });
+  if (delayed) await new Promise(resolve => setTimeout(resolve, 0));
+  const end = parent.beginRender();
+  parent.reportFailure({ code: 'INTERNAL_ERROR', message: 'parent' });
+  end();
+  const result = await code(mounted.whenRendered());
+  const state = { result, disposed, errors, aborted: child.signal.aborted, sibling: sibling.signal.aborted };
+  await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
+  return state;
+};
+
 globalThis.slotOnly = async () => {
   const runtime = createRuntime();
   let changeSlot, fail, savedEmit, releaseCleanup;
@@ -463,6 +499,15 @@ async function browserPage(t, observeSubscriptions = false) {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   return page;
+}
+
+for (const delayed of [false, true]) {
+  test('parent failure cancels child work ' + (delayed ? 'during collection' : 'in the same turn'), { timeout: 10_000 }, async t => {
+    const page = await browserPage(t);
+    assert.deepEqual(await page.evaluate(value => globalThis.parentFailure(value), delayed), {
+      result: 'INTERNAL_ERROR', disposed: 1, errors: ['parent'], aborted: true, sibling: false,
+    });
+  });
 }
 
 test('later slot commits touch only that slot and await retired children', { timeout: 10_000 }, async t => {

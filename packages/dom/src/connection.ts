@@ -102,7 +102,8 @@ class BrowserConnection {
   readonly #dirtySlots = new Map<MountedNode, Set<string>>();
   readonly #failed = new Set<MountedNode>();
   readonly #pendingFailures = new Map<MountedNode, Failure>();
-  readonly #tokens = new Set<Promise<void>>();
+  #openTokens = 0;
+  #resumeCollection: (() => void) | undefined;
   readonly #retired = new WeakMap<Branch, Promise<void>>();
   readonly #retryNodes = new Map<MountedNode, Retry>();
   #retry: Retry | undefined;
@@ -151,7 +152,7 @@ class BrowserConnection {
         }
       }
       work.phase = 'done';
-      if (this.#current(work) && (this.#tokens.size || this.#dirtySlots.size || this.#pendingFailures.size)) this.#schedule(projection, 'collect');
+      if (this.#current(work) && (this.#openTokens || this.#dirtySlots.size || this.#pendingFailures.size)) this.#schedule(projection, 'collect');
     }) };
     this.#work = work;
     if (mode === 'projection') previous?.controller.abort();
@@ -169,18 +170,12 @@ class BrowserConnection {
 
   #beginRender(node: MountedNode) {
     if (!this.#live(node)) return () => {};
-    let finish!: () => void;
-    const token = new Promise<void>(resolve => { finish = resolve; });
-    let ended = false;
     const end = () => {
-      if (ended) return;
-      ended = true;
-      node.tokens.delete(end);
-      this.#tokens.delete(token);
-      finish();
+      if (!node.tokens.delete(end)) return;
+      if (--this.#openTokens === 0) this.#resumeCollection?.();
     };
     node.tokens.add(end);
-    this.#tokens.add(token);
+    this.#openTokens++;
     this.#requestCollect();
     return end;
   }
@@ -191,6 +186,7 @@ class BrowserConnection {
     const connector = node.binding && this.connectors.get(node.binding.connectorId);
     this.#pendingFailures.set(node, { error: createDiagnostic('render', cause).error,
       inputs: node.lastReadyInputs ?? node.snapshot.inputs, diagnosed: false, retained: !!connector?.retainFailure });
+    this.#resumeCollection?.();
     this.#requestCollect();
   }
 
@@ -199,14 +195,28 @@ class BrowserConnection {
       // Retire detached subtrees before waiting: their connector tokens cannot commit again.
       for (const node of this.#dirtySlots.keys()) await this.#clearRetiredSlots(node);
       if (!this.#current(work)) return;
-      if (this.#tokens.size) await untilAborted(Promise.all([...this.#tokens]).then(() => {}), work.controller.signal);
-      if (!this.#current(work)) return;
       for (const [node, failure] of this.#pendingFailures) {
         this.#pendingFailures.delete(node);
         if (!this.#live(node)) continue;
         if (node.snapshot.status === 'ready' && node.binding && failure.retained
           && !equalComponentInputs(node.binding.contract, failure.inputs, node.snapshot.inputs)) continue;
         await this.#replaceWithFallback(node, failure.error, work, failure);
+        if (!this.#current(work)) return;
+      }
+      // A failed parent may own the only way to cancel a child's open token.
+      // Wake on failure as well as completion, then drain failures before waiting again.
+      if (this.#openTokens) {
+        const { signal } = work.controller;
+        await new Promise<void>(resolve => {
+          const resume = () => {
+            signal.removeEventListener('abort', resume);
+            resolve();
+          };
+          this.#resumeCollection = resume;
+          signal.addEventListener('abort', resume, { once: true });
+        });
+        this.#resumeCollection = undefined;
+        continue;
       }
       const dirty = [...this.#dirtySlots];
       this.#dirtySlots.clear();
@@ -219,7 +229,7 @@ class BrowserConnection {
           return slot && this.#reconcile(slot.branch, node.snapshot.slots[name] ?? [], work);
         }));
       }
-      if (!this.#tokens.size && !this.#dirtySlots.size && !this.#pendingFailures.size) return;
+      if (!this.#openTokens && !this.#dirtySlots.size && !this.#pendingFailures.size) return;
     }
   }
 
