@@ -1,4 +1,4 @@
-import { createRef } from 'react';
+import { createRef, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { createRuntime, defineResourceSet } from '@viewstem/core';
@@ -187,6 +187,70 @@ async function observerFailures() {
   } finally { root.unmount(); }
 }
 
+async function cleanupIsolation(replace) {
+  const target = document.querySelector('main');
+  const uncaught = [], diagnostics = [], runtime = createRuntime(), ref = createRef();
+  const root = createRoot(target, { onCaughtError() {}, onUncaughtError: error => uncaught.push(error) });
+  let hide, cleanupCalls = 0;
+  const parent = reactComponent({ kind: 'Component', id: 'Parent', spec: { slots: { body: {} } } }, () => {
+    const [shown, setShown] = useState(true);
+    hide = () => setShown(false);
+    return <section>{shown && <ViewstemSlot name="body" />}</section>;
+  });
+  const child = reactComponent({ kind: 'Component', id: 'Child', spec: {} }, () => {
+    useLayoutEffect(() => () => { cleanupCalls++; throw Error('legend cleanup'); }, []);
+    return <span>old child</span>;
+  });
+  const stable = reactComponent({ kind: 'Component', id: 'Stable', spec: {} }, () => <p>stable</p>);
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'cleanup', version: '1', components: [parent, child, stable] }));
+  const view = await runtime.createView({
+    render: { id: 'parent', componentRef: 'Parent', slots: { body: [{ id: 'child', componentRef: 'Child' }] } },
+  });
+  const replacement = await runtime.createView({ render: { id: 'stable', componentRef: 'Stable' } });
+  const show = (view, listener) => flushSync(() => root.render(<>
+    <aside>app sibling</aside>
+    <ViewstemView ref={ref} view={view} onError={diagnostic => diagnostics.push([listener, diagnostic.phase, diagnostic.nodeId])} />
+  </>));
+  try {
+    show(view, 'initial');
+    await ref.current.whenRendered();
+    show(view, 'retiring');
+    if (replace) show(replacement, 'replacement');
+    else flushSync(hide);
+    await ref.current.whenRendered();
+    check(!!ref.current && target.querySelector('aside')?.textContent === 'app sibling', 'cleanup keeps the app sibling and display');
+    check(cleanupCalls === 1 && !uncaught.length, 'cleanup runs once and remains isolated');
+    check(JSON.stringify(diagnostics) === JSON.stringify([['retiring', 'dispose', 'child']]), 'cleanup reaches only the retiring listener once: ' + JSON.stringify(diagnostics));
+    check(replace ? target.textContent === 'app siblingstable' : target.textContent === 'app sibling',
+      'slot removal and replacement finish their display');
+  } finally {
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
+async function malformedSettings() {
+  const target = document.querySelector('main'), runtime = createRuntime(), ref = createRef();
+  const uncaught = [], diagnostics = [];
+  const root = createRoot(target, { onUncaughtError: error => uncaught.push(error) });
+  runtime.registry.registerResourceSet(ui);
+  const view = await runtime.createView({ render: { id: 'badge', componentRef: 'shadcn.Badge', inputs: { text: 'OK' } } });
+  try {
+    for (const name of ['inputs', 'url', 'resourceSets', 'connectors']) {
+      diagnostics.length = 0;
+      const extra = { [name]: NaN };
+      flushSync(() => root.render(<><aside>app sibling</aside><ViewstemView ref={ref} view={view}
+        {...extra} onError={diagnostic => diagnostics.push([diagnostic.phase, diagnostic.error.code])} /></>));
+      check(await outcome(ref.current.whenRendered()) === 'INVALID_DEFINITION', 'NaN ' + name + ' reports invalid preparation');
+      check(JSON.stringify(diagnostics) === JSON.stringify([['prepare', 'INVALID_DEFINITION']]), 'one preparation diagnostic for NaN ' + name);
+      check(!uncaught.length && target.textContent === 'app sibling', 'NaN settings preserve the app');
+    }
+  } finally {
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
 export async function sessions() {
   // Start outside the runner button event so React does not flush at discrete event priority.
   await new Promise(resolve => requestAnimationFrame(resolve));
@@ -196,6 +260,9 @@ export async function sessions() {
   for (const turns of [0, 1, 2, 3, 4]) await replaceInputsAfterHandleCall('retryFailed', turns);
   await ownedClosureAndSlots();
   await observerFailures();
+  await cleanupIsolation(false);
+  await cleanupIsolation(true);
+  await malformedSettings();
   for (const borrowed of [true, false]) {
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
     const ready = [], errors = [], disposed = [];

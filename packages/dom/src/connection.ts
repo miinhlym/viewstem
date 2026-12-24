@@ -248,12 +248,15 @@ class BrowserConnection {
       this.#dirtySlots.clear();
       for (const [node, names] of dirty) {
         await this.#clearRetiredSlots(node);
-        if (!this.#canRender(node, work) || !this.#live(node) || node.snapshot.status !== 'ready' || node.failure
+        if (!this.#canRender(node, work) || node.snapshot.status !== 'ready' || node.failure
           || !this.#ancestorsReady(node)) continue;
         await Promise.all([...names].map(name => {
           const slot = node.slots.get(name);
           return slot && this.#reconcile(slot.branch, node.snapshot.slots[name] ?? [], work);
         }));
+        if (!this.#canRender(node, work) || this.#dirtySlots.has(node)) continue;
+        try { node.handle?.afterChildren?.(node.snapshot); }
+        catch (cause) { this.#reportFailure(node, cause); }
       }
       if (!this.#openTokens && !this.#dirtySlots.size && !this.#pendingFailures.size) return;
     }

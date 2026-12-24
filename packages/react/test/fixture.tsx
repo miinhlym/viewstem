@@ -242,6 +242,54 @@ async function runRetryDuringStateWrite(failAgain, turns) {
   }
 }
 
+async function withdrawnEvents() {
+  const root = createRoot(target), ref = createRef();
+  const runtime = createRuntime();
+  let change, oldChild, sibling;
+  const action = { events: { select: { schema: true } } };
+  const schema = { type: 'integer' };
+  const on = value => ({ select: {
+    action: { ports: { target: { kind: 'State', schema, required: true } },
+      steps: [{ kind: 'SetState', target: { '@path': '/ports/target' }, value }] },
+    inputs: { target: { '@path': '/states/selected' } },
+  } });
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'events', version: '1', components: [
+    reactComponent({ kind: 'Component', id: 'Panel', spec: { slots: { body: {}, fixed: {} } } }, () => {
+      const [key, setKey] = useState(1);
+      change = setKey;
+      return <section>{key > 0 && <ViewstemSlot key={key} name="body" />}<ViewstemSlot name="fixed" /></section>;
+    }),
+    reactComponent({ kind: 'Component', id: 'Child', spec: action }, ({ emit }) => {
+      oldChild = emit;
+      return <span>child</span>;
+    }),
+    reactComponent({ kind: 'Component', id: 'Sibling', spec: action }, ({ emit }) => {
+      sibling = emit;
+      return <aside>fixed</aside>;
+    }),
+  ] }));
+  const view = await runtime.createView({ states: { selected: { kind: 'State', schema, initial: 0 } },
+    render: { id: 'panel', componentRef: 'Panel', slots: {
+      body: [{ id: 'child', componentRef: 'Child', on: on(1) }],
+      fixed: [{ id: 'fixed', componentRef: 'Sibling', on: on(2) }],
+    } } });
+  try {
+    flushSync(() => root.render(<ViewstemView view={view} ref={ref} />));
+    await ref.current.whenRendered();
+    const emitSibling = sibling;
+    for (const key of [2, 0]) {
+      const saved = oldChild;
+      flushSync(() => change(key));
+      const stale = result(saved('select', null));
+      check(await stale === 'CANCELLED' && view.getState('selected').read() === 0, 'withdrawn event must not start an Action');
+      await ref.current.whenRendered();
+      check(!!target.querySelector('span') === !!key, 'slot placement after withdrawal');
+    }
+    await emitSibling('select', null);
+    check(view.getState('selected').read() === 2, 'unaffected sibling remains active');
+  } finally { root.unmount(); await runtime.dispose(); }
+}
+
 async function lateSlot() {
   let ready = false, resume, siblingRenders = 0;
   const gate = new Promise(resolve => { resume = resolve; });
@@ -357,7 +405,7 @@ async function independentDisplays() {
 }
 
 window.runChecks = async () => {
-  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
+  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, withdrawnEvents, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
     try { await scenario(); await tick(); }
     catch (cause) { throw Error(scenario.name + ': ' + (cause.stack || JSON.stringify(cause))); }
   }

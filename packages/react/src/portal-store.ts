@@ -5,15 +5,22 @@ import type { ReactComponent } from './types.js';
 import { cancelled, deferred, validateParent } from './errors.js';
 
 export interface ReactImplementation { readonly component: ReactComponent; readonly contract: ComponentContract }
-export interface PortalEntry { readonly instance: PortalInstance; readonly version: number; readonly node: NodeSnapshot; readonly pending: boolean }
+export interface PortalEntry { readonly retiring?: boolean; readonly instance: PortalInstance; readonly version: number; readonly node: NodeSnapshot; readonly pending: boolean }
 const empty: readonly PortalEntry[] = Object.freeze([]);
 let nextKey = 0;
 export class PortalStore {
+  constructor(readonly onDisposal?: (cause: unknown, nodeId: string) => void) {}
   private entries: readonly PortalEntry[] = empty;
   private listeners = new Set<() => void>();
-  private removals = new Map<PortalInstance, () => void>();
+  private removals = new Map<PortalInstance, ReturnType<typeof deferred<void>>>();
   closed = false;
-  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+      if (!this.listeners.size) this.finishRemovals();
+    };
+  };
   snapshot = () => this.entries;
   serverSnapshot = () => empty;
   private notify() { for (const listener of this.listeners) listener(); }
@@ -25,26 +32,43 @@ export class PortalStore {
     this.notify();
   }
   remove(instance: PortalInstance): Promise<void> {
-    this.entries = this.entries.filter(item => item.instance !== instance);
-    if (this.closed) { instance.host.remove(); return Promise.resolve(); }
+    const pending = this.removals.get(instance);
+    if (pending) return pending.promise;
+    if (!this.listeners.size || !this.entries.some(entry => entry.instance === instance)) {
+      instance.host.remove();
+      this.entries = this.entries.filter(entry => entry.instance !== instance);
+      return Promise.resolve();
+    }
+    // Commit an empty boundary before dropping the portal itself. React can
+    // still deliver cleanup errors to that boundary during this commit.
     const done = deferred<void>();
-    this.removals.set(instance, () => { instance.host.remove(); done.resolve(); });
+    this.removals.set(instance, done);
+    this.entries = this.entries.map(entry => entry.instance === instance ? { ...entry, retiring: true } : entry);
     this.notify();
     return done.promise;
   }
   committed(entries: readonly PortalEntry[]) {
-    for (const [instance, finish] of this.removals) {
-      if (!entries.some(entry => entry.instance === instance)) { this.removals.delete(instance); finish(); }
+    if (this.removals.size) this.finishRemovals(entries);
+  }
+  private finishRemovals(entries?: readonly PortalEntry[]) {
+    const finished = new Set<PortalInstance>();
+    for (const { instance, retiring } of entries ?? this.entries) {
+      if (entries && !retiring) continue;
+      const done = this.removals.get(instance);
+      if (!done) continue;
+      this.removals.delete(instance);
+      instance.host.remove();
+      finished.add(instance);
+      done.resolve();
+    }
+    if (finished.size) {
+      this.entries = this.entries.filter(entry => !finished.has(entry.instance));
+      this.notify();
     }
   }
-  close() {
-    if (this.closed) return;
+  async close() {
     this.closed = true;
-    for (const entry of this.entries) { entry.instance.stop(); entry.instance.host.remove(); }
-    this.entries = empty;
-    for (const finish of this.removals.values()) finish();
-    this.removals.clear();
-    this.notify();
+    await Promise.all(this.entries.map(entry => entry.instance.dispose()));
   }
 }
 
@@ -114,6 +138,13 @@ export class PortalInstance {
     return () => {
       if (!this.slots.delete(token) || !this.alive) return;
       this.startRender();
+      // Revoke the old branch during layout cleanup, before a saved event
+      // handler can run. Resolve replacement and duplicate slots at commit.
+      const previous = this.provided.get(name);
+      if (previous?.host === host) {
+        this.provided.delete(name);
+        previous.release();
+      }
       this.schedule();
     };
   }
@@ -172,6 +203,9 @@ export class PortalInstance {
       signal.addEventListener('abort', abort, { once: true });
       void pending.then(() => { cleanup(); resolve(); }, cause => { cleanup(); reject(cause); });
     });
+  }
+  reportDisposal(cause: unknown) {
+    this.store.onDisposal?.(cause, this.node.id);
   }
   stop() {
     if (!this.alive) return;

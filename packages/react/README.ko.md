@@ -129,6 +129,8 @@ export function Report({ view }: { view: View }) {
 
 슬롯의 이름은 계약에 선언해야 합니다. 같은 포털에서 같은 이름의 슬롯이 두 곳에 남으면 그 차트만 실패합니다. 슬롯을 제거하면 해당 자식을 정리합니다. 포털 밖에서 사용하면 앱의 React 오류 경계가 처리합니다.
 
+슬롯 제거 또는 표시 설정 교체 중 차트 정리 코드가 예외를 던지면 이전 표시의 `onError`로 `dispose` 진단을 전달합니다. `ViewstemView` 전체를 언마운트할 때 발생하는 정리 예외는 상위에 유지되는 React 오류 경계에서 처리하세요.
+
 표시 대상·차트·슬롯을 직접 감쌀 수 있는 HTML 요소는 `div`, `section`, `article`, `main`, `aside`, `header`, `footer`, `nav`, `figure`, `form`, `fieldset`, `li`, `td`, `th`입니다.
 
 ## ViewstemHandle

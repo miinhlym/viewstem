@@ -650,6 +650,7 @@ test('slot collection preserves the update signal until the next projection', as
   const page = await browserPage(t);
   const result = await page.evaluate(() => globalThis.latePlacement());
   assert.deepEqual(result.trace, [['leaf', false, 0], ['leaf', false, 0], ['', false, 0]]);
+  assert.deepEqual(result.placements, ['leaf', 'leaf', '']);
   assert.equal(result.aborted, true);
   assert.equal(result.text, '');
 });

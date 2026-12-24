@@ -129,6 +129,8 @@ Portals receive Context from above ViewstemView. Providers inside a chart do not
 
 Declare each slot name in the contract. Two active locations for the same name in one portal fail that chart. Removing a slot disposes its children. Outside a portal, the app's React error boundary handles slot errors.
 
+If a chart throws during cleanup when a slot is removed or display settings change, the retiring display reports a `dispose` diagnostic to its own `onError`. Keep an error boundary above `ViewstemView` to handle cleanup exceptions when the entire display unmounts.
+
 Supported direct HTML parents for targets, chart hosts and slots include only `div`, `section`, `article`, `main`, `aside`, `header`, `footer`, `nav`, `figure`, `form`, `fieldset`, `li`, `td`, `th`.
 
 ## ViewstemHandle
