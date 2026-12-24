@@ -1,0 +1,305 @@
+import { createRef, StrictMode, useContext, useLayoutEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { createRuntime, defineResourceSet } from '@viewstem/core';
+import { createRenderer as domRenderer } from '@viewstem/dom';
+import { createRenderer as svelteRenderer, svelteComponent, svelteConnector } from '@viewstem/svelte';
+import { ViewstemView, reactComponent, ViewstemSlot } from '@viewstem/react';
+import { ui } from '@viewstem/ui';
+import { Accent, contract, dashboard, charts, Dashboard } from './dashboard.js';
+import Layout from './Layout.svelte';
+import SharedChart from './SharedChart.svelte';
+import { sessions } from './sessions.js';
+
+const target = document.querySelector('main');
+const check = (ok, step) => { if (!ok) throw Error(step + ' — ' + target.innerHTML.slice(-800)); };
+async function until(predicate, step) {
+  for (let i = 0; i < 150; i++) {
+    if (predicate()) return;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+  check(false, step);
+}
+const button = text => [...target.querySelectorAll('button')].find(b => b.textContent === text);
+const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
+const result = promise => promise.then(() => 'ok', error => error.code);
+
+async function shared() {
+  // Only the chart binding changes: every host receives the original dashboard.
+  const sourceBefore = JSON.stringify(dashboard);
+  const domChart = { contract, connectorId: 'dom', implementation: {
+    mount({ parent, anchor, node, emit, provideSlot }) {
+      const figure = document.createElement('figure');
+      const bar = document.createElement('button');
+      const caption = document.createElement('figcaption');
+      const legend = document.createElement('div');
+      figure.append(bar, caption, legend);
+      parent.insertBefore(figure, anchor);
+      const release = provideSlot('legend', legend);
+      const select = () => { void emit('select', null); };
+      bar.addEventListener('click', select);
+      const update = next => {
+        bar.textContent = String(next.inputs.total);
+        caption.textContent = next.inputs.selected ? 'Selected' : 'Select the bar';
+      };
+      update(node);
+      return { update, setPending: pending => { bar.disabled = pending; }, dispose() {
+        bar.removeEventListener('click', select);
+        release();
+        figure.remove();
+      } };
+    },
+  } };
+  for (const [name, create, binding] of [
+    ['DOM', domRenderer, domChart],
+    ['Svelte', svelteRenderer, svelteComponent(contract, SharedChart)],
+    ['React', null, charts.components[0]],
+  ]) {
+    let actions = 0;
+    const runtime = createRuntime({ authorize({ operation }) { if (operation === 'invoke') actions++; return true; } });
+    runtime.registry.registerResourceSet(ui).registerResourceSet(defineResourceSet({
+      id: 'shared-charts', version: '1', components: [binding],
+    }));
+    const view = await runtime.createView(dashboard);
+    const renderer = create?.({ runtime });
+    const root = !create && createRoot(target);
+    const ref = createRef();
+    if (root) flushSync(() => root.render(<ViewstemView ref={ref} view={view} />));
+    const display = renderer ? renderer.attach(view, target) : ref.current;
+    await display.whenRendered();
+    check(button('12') && target.querySelector('figure')?.textContent.includes('Units sold'), name + ' initial chart and legend');
+    check(target.querySelector('figcaption')?.textContent === 'Select the bar', name + ' initial selection');
+    button('Last 7 days').click();
+    await until(() => view.getState('period').read() === 7 && view.getState('total').read() === 84 && button('84'), name + ' week filter and derived chart');
+    button('Today').click();
+    await until(() => view.getState('period').read() === 1 && view.getState('total').read() === 12 && button('12'), name + ' today filter and derived chart');
+    button('Last 7 days').click();
+    await until(() => button('84'), name + ' repeat filter');
+    const beforeSelect = actions;
+    button('84').click();
+    await until(() => view.getState('selected').read() === 1 && target.querySelector('figcaption')?.textContent === 'Selected', name + ' selection Action');
+    await display.whenRendered();
+    check(actions === beforeSelect + 1, name + ' exactly one selection Action');
+    check(target.querySelectorAll('figure').length === 1 && target.querySelector('figure')?.textContent.includes('Units sold'), name + ' legend after updates');
+    if (renderer) { await display.detach(); await renderer.dispose(); }
+    else root.unmount();
+    await until(() => !target.querySelector('button, figure') && !target.textContent.trim(), name + ' detach clears display');
+    check(view.getState('total').read() === 84 && view.getState('selected').read() === 1, name + ' borrowed state survives');
+    view.getState('period').write(2);
+    await until(() => view.getState('total').read() === 24, name + ' borrowed View remains active');
+    check(!target.querySelector('button, figure'), name + ' detached display stays empty');
+    await view.dispose();
+    await runtime.dispose();
+  }
+  check(JSON.stringify(dashboard) === sourceBefore, 'shared definition is unchanged');
+}
+
+async function example() {
+  const root = createRoot(target);
+  root.render(<StrictMode><Dashboard /></StrictMode>);
+  await until(() => button('12') && target.textContent.includes('Units sold'), 'initial portal and legend');
+  button('Last 7 days').click();
+  await until(() => button('84'), 'Derived input');
+  button('84').click();
+  await until(() => target.textContent.includes('Selected'), 'chart Action');
+  button('Change theme').click();
+  await until(() => button('84')?.style.background === 'indigo', 'Context');
+  check(target.querySelectorAll('figure').length === 1, 'StrictMode');
+  root.unmount();
+  check(!target.childNodes.length, 'unmount');
+}
+
+async function mixed() {
+  const sets = defineResourceSet({ id: 'mixed', version: '1', dependencies: [ui, charts], components: [
+    svelteComponent({ kind: 'Component', id: 'Layout', spec: {
+      ports: { compact: { kind: 'Value', schema: { type: 'boolean' }, required: true } }, slots: { default: {} },
+    } }, Layout),
+  ] });
+  const source = { ...dashboard, render: { id: 'layout', componentRef: 'Layout', inputs: { compact: false },
+    slots: { default: [dashboard.render] } } };
+  let view, ready = 0;
+  const ref = createRef();
+  const root = createRoot(target);
+  flushSync(() => root.render(<StrictMode><ViewstemView ref={ref} source={source} resourceSets={[sets]}
+    connectors={[svelteConnector]} onReady={v => { view = v; ready++; }} /></StrictMode>));
+  await ref.current.whenRendered();
+  check(ready === 1 && target.querySelector('[data-layout] figure')?.textContent.includes('Units sold'), 'mixed commit');
+  await ref.current.whenSettled(view.initial);
+  button('Last 7 days').click();
+  await until(() => button('84'), 'mixed update');
+  const handle = ref.current;
+  root.unmount();
+  check(await result(handle.whenRendered()) === 'CANCELLED', 'stale handle');
+  await until(() => { try { view.getState('period').read(); return false; } catch { return true; } }, 'owned View disposal');
+}
+
+async function recovery() {
+  let move, oldEmit;
+  function Chart({ inputs, emit }) {
+    const [position, setPosition] = useState(0);
+    move = setPosition;
+    if (useContext(Accent) === 'broken') throw Error('theme rejected');
+    oldEmit = emit;
+    return <section>{inputs.total}
+      {position === 0 && <article><ViewstemSlot name="legend" /></article>}
+      {position === 1 && <aside><ViewstemSlot name="legend" /></aside>}
+    </section>;
+  }
+  const set = defineResourceSet({ id: 'custom', version: '1', components: [reactComponent(contract, Chart)] });
+  const diagnostics = [];
+  const root = createRoot(target, { onCaughtError() {} });
+  const ref = createRef();
+  let view;
+  const render = theme => flushSync(() => root.render(<Accent.Provider value={theme}>
+    <ViewstemView ref={ref} source={dashboard} resourceSets={[set, ui]} onReady={v => view = v}
+      onError={d => diagnostics.push(d.phase)} />
+  </Accent.Provider>));
+  render('ok');
+  await ref.current.whenRendered();
+  const initial = await ref.current.whenSettled(view.initial);
+  for (const position of [1, 2, 0]) {
+    flushSync(() => move(position));
+    await ref.current.whenRendered();
+    const legend = target.querySelector(position === 1 ? 'aside' : 'article');
+    check(position === 2 ? !target.textContent.includes('Units sold') : legend?.textContent.includes('Units sold'), 'slot ' + position);
+  }
+  const previous = oldEmit;
+  render('broken');
+  await until(() => diagnostics.includes('render'), 'failed portal');
+  check(await result(ref.current.whenRendered()) !== 'ok', 'preserved failure');
+  check(await ref.current.whenSettled(view.initial) === initial, 'cached initial report');
+  render('ok');
+  await Promise.all([ref.current.retryFailed(), ref.current.retryFailed()]);
+  check(target.textContent.includes('Units sold') && diagnostics.length === 1, 'explicit recovery');
+  check(await result(previous('select', null)) === 'CANCELLED', 'stale event');
+  // A different ready input can arrive before the failed portal's commit is collected.
+  render('broken');
+  render('ok');
+  view.getState('period').write(7);
+  await until(() => target.querySelector('section')?.textContent.includes('84'), 'superseded failure');
+  await ref.current.whenRendered();
+  await view.dispose();
+  await until(() => !target.querySelector('button'), 'external close');
+  root.unmount();
+}
+
+async function lateSlot() {
+  let ready = false, resume, siblingRenders = 0;
+  const gate = new Promise(resolve => { resume = resolve; });
+  function Delayed() {
+    if (!ready) throw gate;
+    return <article><ViewstemSlot name="legend" /></article>;
+  }
+  function Sibling() {
+    siblingRenders++;
+    return <span>Ready</span>;
+  }
+  const set = defineResourceSet({ id: 'delayed', version: '1', components: [
+    reactComponent(contract, Delayed),
+    reactComponent({ kind: 'Component', id: 'Sibling', spec: {} }, Sibling),
+  ] });
+  const source = structuredClone(dashboard);
+  source.render.slots.default.push({ id: 'sibling', componentRef: 'Sibling' });
+  const ref = createRef();
+  const root = createRoot(target);
+  flushSync(() => root.render(<ViewstemView ref={ref} source={source} resourceSets={[ui, set]} />));
+  await ref.current.whenRendered();
+  check(target.textContent.includes('Ready') && !target.querySelector('article'), 'Suspense fallback');
+  const before = siblingRenders;
+  ready = true;
+  resume();
+  await until(() => target.querySelector('article'), 'Suspense resolved');
+  await ref.current.whenRendered();
+  check(target.querySelector('article').textContent === 'Units sold', 'late slot complete');
+  check(before === siblingRenders, 'late slot did not render sibling');
+  root.unmount();
+}
+
+async function preparation() {
+  const ref = createRef();
+  const root = createRoot(target);
+  let ready = 0, errors = 0, firstWait;
+  const onReady = () => { ready++; };
+  function App() {
+    useLayoutEffect(() => { firstWait = result(ref.current.whenRendered()); }, []);
+    return <ViewstemView source={dashboard} resourceSets={[ui, charts]} ref={ref} onReady={onReady} />;
+  }
+  flushSync(() => root.render(<App />));
+  check(await firstWait === 'ok' && ready === 1, 'layout wait');
+  const old = ref.current;
+  const bad = { ...svelteConnector, id: 'react' };
+  const render = () => flushSync(() => root.render(<ViewstemView ref={ref} source={dashboard} connectors={[bad]}
+    onReady={onReady} onError={() => errors++} renderError={e => <p>{e.code}</p>} />));
+  render();
+  check(await result(old.whenRendered()) === 'CANCELLED', 'replaced handle');
+  check(await result(ref.current.whenRendered()) === 'INVALID_DEFINITION', 'duplicate connector');
+  await until(() => target.textContent === 'INVALID_DEFINITION', 'preparation error screen');
+  render();
+  await tick();
+  check(errors === 1 && ready === 1, 'prepare once');
+  root.unmount();
+
+  const early = createRoot(target);
+  flushSync(() => early.render(<ViewstemView source={dashboard} pending="Loading" ref={ref}
+    resourceSets={[ui, charts]} onReady={onReady} onError={() => errors++} />));
+  const pending = result(ref.current.whenRendered());
+  check(target.textContent === 'Loading', 'preparation pending');
+  early.unmount();
+  check(await pending === 'CANCELLED', 'early unmount');
+  await tick();
+  check(ready === 1 && errors === 1 && !target.childNodes.length, 'no stale callbacks');
+}
+
+async function readyCommit() {
+  const source = { render: { id: 'badge', componentRef: 'shadcn.Badge', inputs: { text: 'OK' } } };
+  const runtime = createRuntime();
+  runtime.registry.registerResourceSet(ui);
+  const view = await runtime.createView(source);
+  try {
+    for (const props of [{ source, resourceSets: [ui] }, { view }]) {
+      const root = createRoot(target), ref = createRef();
+      try {
+        let waits;
+        flushSync(() => root.render(<ViewstemView {...props} ref={ref} pending={<button>Cancel</button>}
+          onReady={v => {
+            const handle = ref.current;
+            waits = Promise.all([handle.whenRendered(), handle.whenSettled(v.initial)].map(async wait => {
+              await wait;
+              return target.textContent;
+            }));
+          }} />));
+        await until(() => waits, 'ready callback');
+        check((await waits).every(text => text === 'OK'), 'pending removed before both waits resolve');
+      } finally { root.unmount(); }
+    }
+  } finally { await runtime.dispose(); }
+}
+
+async function independentDisplays() {
+  const runtime = createRuntime();
+  runtime.registry.registerResourceSet(ui).registerResourceSet(charts);
+  const view = await runtime.createView(dashboard);
+  const root = createRoot(target);
+  const first = createRef(), second = createRef();
+  const show = both => flushSync(() => root.render(<>
+    {both && <Accent.Provider value="red"><ViewstemView ref={first} view={view} /></Accent.Provider>}
+    <Accent.Provider value="blue"><ViewstemView ref={second} view={view} /></Accent.Provider>
+  </>));
+  show(true);
+  await Promise.all([first.current.whenRendered(), second.current.whenRendered()]);
+  const colors = () => [...target.querySelectorAll('figure button')].map(b => b.style.background).join();
+  check(colors() === 'red,blue', 'per display context');
+  show(false);
+  button('Last 7 days').click();
+  await until(() => button('84') && colors() === 'blue', 'detach one display');
+  root.unmount();
+  await view.dispose();
+  await runtime.dispose();
+}
+
+window.runChecks = async () => {
+  for (const scenario of [shared, example, mixed, recovery, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
+    try { await scenario(); await tick(); }
+    catch (cause) { throw Error(scenario.name + ': ' + (cause.stack || JSON.stringify(cause))); }
+  }
+};

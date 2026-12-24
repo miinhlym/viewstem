@@ -1,0 +1,198 @@
+import { createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { createRuntime, defineResourceSet } from '@viewstem/core';
+import { ui } from '@viewstem/ui';
+import { ViewstemView, ViewstemSlot, reactComponent } from '@viewstem/react';
+
+const outcome = promise => promise.then(() => 'ok', error => error.code);
+const check = (value, message) => { if (!value) throw Error(message); };
+
+async function supersedeDuringPreparation() {
+  const target = document.querySelector('main');
+  const root = createRoot(target), ref = createRef(), ready = Promise.withResolvers();
+  const runtime = createRuntime();
+  runtime.registry.registerResourceSet(ui);
+  const view = await runtime.createView({
+    ports: { label: { kind: 'Value', schema: { type: 'string' } } },
+    render: { id: 'label', componentRef: 'shadcn.Badge', inputs: { text: { '@path': '/ports/label' } } },
+  }, { inputs: { label: 'A' } });
+  try {
+    flushSync(() => root.render(<ViewstemView view={view} ref={ref} pending="Preparing" onReady={ready.resolve} />));
+    await ready.promise;
+    const first = outcome(ref.current.whenSettled(view.initial));
+    const rendered = outcome(ref.current.whenRendered());
+    await view.whenSettled(view.initial);
+    // Allow the DOM connector to drain its promise chain without yielding to React's next task.
+    for (let i = 0; i < 80; i++) await Promise.resolve();
+    check(target.textContent === 'APreparing', 'first display is still preparing');
+    const latest = await view.setInputs({ label: 'B' });
+    check(await first === 'CANCELLED' && await rendered === 'CANCELLED', 'superseded before first commit');
+    check(await outcome(ref.current.whenSettled(view.initial)) === 'CANCELLED', 'no stale initial report');
+    await ref.current.whenSettled(latest);
+    check(target.textContent === 'B', 'latest display committed');
+  } finally {
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
+async function latestProjectionDuringPreparation() {
+  const target = document.querySelector('main');
+  const root = createRoot(target), ref = createRef(), ready = Promise.withResolvers();
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const runtime = createRuntime();
+  const connector = {
+    id: 'slow', accepts: () => true,
+    mount() {
+      let updated = false;
+      return {
+        update() { updated = true; }, setPending() {}, dispose() {},
+        whenRendered() { if (updated) { started.resolve(); return release.promise; } },
+      };
+    },
+  };
+  const schema = { type: 'integer' };
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'slow', version: '1', components: [{
+    contract: { kind: 'Component', id: 'Slow', spec: { ports: { n: { kind: 'Value', schema } } } },
+    implementation: 'Slow', connectorId: 'slow',
+  }] }));
+  const view = await runtime.createView({ states: { n: { kind: 'State', schema, initial: 1 } },
+    render: { id: 'chart', componentRef: 'Slow', inputs: { n: { '@path': '/states/n' } } } });
+  try {
+    flushSync(() => root.render(<ViewstemView view={view} connectors={[connector]} ref={ref} pending="Preparing" onReady={ready.resolve} />));
+    await ready.promise;
+    let done = false;
+    const wait = ref.current.whenRendered().then(() => { done = true; });
+    await view.whenSettled(view.initial);
+    for (let i = 0; i < 80; i++) await Promise.resolve();
+    check(target.textContent === 'Preparing', 'state update precedes the commit');
+    view.getState('n').write(2);
+    await started.promise;
+    for (let i = 0; i < 60 && target.textContent; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+    check(!target.textContent, 'pending content was removed');
+    check(!done, 'latest projection must complete before resolving');
+    release.resolve();
+    await wait;
+  } finally {
+    release.resolve();
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
+async function ownedClosureAndSlots() {
+  const target = document.querySelector('main'), root = createRoot(target), ref = createRef();
+  const ready = Promise.withResolvers();
+  let calls = 0;
+  const source = { render: { id: 'label', componentRef: 'shadcn.Badge', inputs: { text: 'OK' } } };
+  const render = () => flushSync(() => root.render(<ViewstemView source={source} resourceSets={[ui]} ref={ref}
+    onReady={view => { calls++; ready.resolve(view.dispose()); }} />));
+  try {
+    render();
+    await ready.promise;
+    render();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    check(calls === 1 && !target.textContent && await outcome(ref.current.whenRendered()) === 'CANCELLED', 'disposed session stays closed');
+    for (const names of [['body', 'body'], ['missing']]) {
+      const errors = [];
+      const set = defineResourceSet({ id: 'slots', version: '1', components: [
+        reactComponent({ kind: 'Component', id: 'Box', spec: { slots: { body: {} } } },
+          () => <section>{names.map((name, index) => <ViewstemSlot key={index} name={name} />)}</section>),
+      ] });
+      flushSync(() => root.render(<ViewstemView source={{ render: { id: 'box', componentRef: 'Box' } }}
+        resourceSets={[set]} ref={ref} onError={d => errors.push(d.phase)} />));
+      check(await outcome(ref.current.whenRendered()) === 'INTERNAL_ERROR' && errors.join() === 'render', 'invalid slot reported once');
+    }
+  } finally { root.unmount(); }
+}
+
+async function observerFailures() {
+  const target = document.querySelector('main'), root = createRoot(target), ref = createRef();
+  const source = { render: { id: 'label', componentRef: 'shadcn.Badge', inputs: { text: 'OK' } } };
+  let calls = 0;
+  const fail = () => { calls++; throw Error('observer'); };
+  try {
+    for (const observer of [fail, async () => fail()]) {
+      flushSync(() => root.render(<ViewstemView source={source} resourceSets={[ui]} ref={ref} onReady={observer} />));
+      await ref.current.whenRendered();
+      check(target.textContent === 'OK', 'observer failure cannot invalidate preparation');
+      flushSync(() => root.render(<ViewstemView source={source} ref={ref} onError={observer} />));
+      check(await outcome(ref.current.whenRendered()) === 'REFERENCE_NOT_FOUND', 'preserve original preparation error');
+    }
+    check(calls === 4, 'all observers called once');
+    // The consumer harness records page errors, including unhandled rejections.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  } finally { root.unmount(); }
+}
+
+export async function sessions() {
+  // Start outside the runner button event so React does not flush at discrete event priority.
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  await supersedeDuringPreparation();
+  await latestProjectionDuringPreparation();
+  await ownedClosureAndSlots();
+  await observerFailures();
+  for (const borrowed of [true, false]) {
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const ready = [], errors = [], disposed = [];
+    const connector = {
+      id: 'delayed', accepts: () => true,
+      mount(id) {
+        return {
+          update() {}, setPending() {},
+          dispose() { if (id === 'A') { entered.resolve(); return release.promise.then(() => { throw Error('cleanup'); }); } },
+        };
+      },
+    };
+    const set = defineResourceSet({ id: 'session', version: '1', components: ['A', 'B', 'C'].map(id => ({
+      contract: { kind: 'Component', id, spec: {} }, implementation: id, connectorId: connector.id,
+    })) });
+    const runtime = createRuntime();
+    runtime.registry.registerResourceSet(set);
+    const root = createRoot(document.querySelector('main')), ref = createRef();
+    const configs = {};
+    for (const id of ['A', 'B', 'C']) {
+      const source = { render: { id, componentRef: id } };
+      configs[id] = borrowed ? { view: await runtime.createView(source) } : { source, resourceSets: [set] };
+    }
+    const show = (id, extra = {}) => {
+      flushSync(() => root.render(<ViewstemView ref={ref} {...configs[id]} connectors={[connector]}
+        onReady={() => ready.push(id)} onError={d => errors.push(d.error.code)} {...extra} />));
+      return outcome(ref.current.whenRendered());
+    };
+    try {
+      check(await show('A') === 'ok', 'initial session');
+      await show('A', { onError: d => disposed.push(d.phase) });
+      const skipped = show('B');
+      await entered.promise;
+      const last = show('C');
+      check(await skipped === 'CANCELLED', 'unstarted session must cancel immediately');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      check(ready.join() === 'A' && !errors.length, 'no attach while target is locked');
+      release.resolve();
+      check(await last === 'ok' && ready.join() === 'A,C', 'last session starts once');
+      check(disposed.join() === 'dispose' && !errors.length, 'cleanup uses only the last A listener');
+      if (borrowed) {
+        for (const name of ['resourceSets', 'inputs', 'url']) {
+          const shown = Promise.withResolvers();
+          const mixed = await show('C', {
+            [name]: name === 'resourceSets' ? [] : undefined,
+            renderError: error => <p ref={node => { if (node) shown.resolve(node); }}>{error.code}</p>,
+          });
+          check(mixed === 'INVALID_DEFINITION', 'borrowed View rejects ' + name);
+          const message = await shown.promise;
+          check(message.isConnected && message.textContent === mixed, 'previous error committed');
+          let previousErrors = 0;
+          check(await show('C', { renderError: () => { previousErrors++; return null; } }) === 'ok', 'removing ' + name + ' restores the display');
+          check(previousErrors === 0, 'a new setting must not inherit the old preparation error');
+        }
+      }
+    } finally {
+      release.resolve();
+      root.unmount();
+      if (borrowed) await configs.A.view.whenSettled(configs.A.view.initial);
+      await runtime.dispose();
+    }
+  }
+}
