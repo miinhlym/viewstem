@@ -1,13 +1,14 @@
 import type { ComponentBinding, NodeSnapshot, PublicError, View } from '@viewstem/core';
-import { createDiagnostic, createRenderError, subscribeRenderProjection, type RenderEmission, type RenderProjection } from '@viewstem/core/renderer';
+import { createDiagnostic, createRenderError, equalComponentInputs, subscribeRenderProjection, type RenderEmission, type RenderProjection } from '@viewstem/core/renderer';
 import type { ComponentConnector, MountedComponent } from './connector.js';
 import type { BrowserDisplayOptions, MountedDisplayFallback } from './renderer.js';
 
 type OnError = (cause: unknown, nodeId?: string) => void;
-type Host = { readonly isOpen: () => boolean; readonly emit: RenderEmission; readonly reportDisposal: OnError };
+type Host = { readonly isOpen: () => boolean; readonly emit: RenderEmission; readonly reportDisposal: OnError; readonly collectDisposals?: boolean };
 type Branch = { parent: HTMLElement; before: Node | null; nodes: Map<string, MountedNode>; isOpen: () => boolean };
 type Slot = { branch: Branch };
 type Fallback = { start: Comment; handle: MountedDisplayFallback | undefined; status: NodeSnapshot['status']; errorKey: string };
+type Failure = { error: PublicError; inputs: NodeSnapshot['inputs']; diagnosed: boolean; retained: boolean };
 type MountedNode = {
   key: string;
   snapshot: NodeSnapshot;
@@ -24,17 +25,28 @@ type MountedNode = {
   pending: boolean;
   hasRenderedReady: boolean;
   fallback: Fallback | undefined;
+  failure: Failure | undefined;
+  lastReadyInputs: NodeSnapshot['inputs'] | undefined;
+  pendingProjection: RenderProjection | undefined;
+  tokens: Set<() => void>;
 };
 type Work = {
   projection: RenderProjection;
   controller: AbortController;
   failures: { cause: unknown; nodeId?: string }[];
   done: Promise<void>;
+  phase: 'render' | 'collect' | 'diagnose' | 'done';
 };
+type Retry = { generation: number; targets: Map<MountedNode, Failure>; requests: Map<string, Promise<void>>; done: Promise<void> };
 
 const cancelled = () => Object.freeze({ code: 'CANCELLED', message: 'CANCELLED' });
 const branch = (parent: HTMLElement, before: Node | null, isOpen: () => boolean): Branch =>
   ({ parent, before, nodes: new Map(), isOpen });
+
+// Keep the render failure for recovery, but surface any current input error first.
+function displayError(snapshot: NodeSnapshot, renderError: PublicError | null) {
+  return snapshot.status === 'error' ? snapshot.error : renderError;
+}
 
 function untilAborted(value: void | Promise<void>, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -87,30 +99,202 @@ class BrowserConnection {
   #work: Work | undefined;
   #closed = false;
   #cleanup: Promise<void> | undefined;
+  readonly #dirtySlots = new Map<MountedNode, Set<string>>();
+  readonly #failed = new Set<MountedNode>();
+  readonly #pendingFailures = new Map<MountedNode, Failure>();
+  readonly #tokens = new Set<Promise<void>>();
+  readonly #retired = new WeakMap<Branch, Promise<void>>();
+  readonly #retryNodes = new Map<MountedNode, Retry>();
+  #retry: Retry | undefined;
 
   constructor(view: View, target: HTMLElement, readonly connectors: ReadonlyMap<string, ComponentConnector>,
     readonly options: BrowserDisplayOptions, readonly host: Host, readonly onError: OnError) {
     this.#root = branch(target, null, () => !this.#closed && this.host.isOpen());
     this.#stop = subscribeRenderProjection(view, projection => this.#schedule(projection));
+    try { options.registerRetry?.(connectorId => this.#retryFailed(connectorId)); }
+    catch (cause) {
+      this.#closed = true;
+      this.#stop();
+      this.#work?.controller.abort();
+      throw cause;
+    }
   }
 
-  #schedule(projection: RenderProjection) {
+  #schedule(projection: RenderProjection, mode: 'projection' | 'collect' | 'retry' = 'projection', targets: readonly MountedNode[] = []) {
     if (!this.#root.isOpen()) return;
     const previous = this.#work;
     const controller = new AbortController();
     const failures: Work['failures'] = [];
-    const work: Work = { projection, controller, failures, done: Promise.resolve().then(async () => {
+    const work: Work = { projection, controller, failures, phase: 'render', done: Promise.resolve().then(async () => {
       await previous?.done;
       if (!this.#current(work)) return;
-      try { await this.#reconcile(this.#root, projection.snapshot.roots, work); }
+      try {
+        if (mode === 'projection') await this.#reconcile(this.#root, projection.snapshot.roots, work);
+        else if (mode === 'retry') await Promise.all(targets.map(node => this.#renderNode(node, work)));
+        work.phase = 'collect';
+        await this.#collect(work);
+      }
       catch (cause) { this.#fail(work, cause); }
+      work.phase = 'diagnose';
       for (const { cause, nodeId } of failures) {
         if (!this.#current(work)) break;
         this.onError(cause, nodeId);
       }
+      for (const node of this.#failed) {
+        if (!this.#current(work)) break;
+        const failure = node.failure;
+        if (!failure || !this.#live(node)) continue;
+        work.failures.push({ cause: displayError(node.snapshot, failure.error), nodeId: node.snapshot.id });
+        if (!failure.diagnosed) {
+          failure.diagnosed = true;
+          this.onError(failure.error, node.snapshot.id);
+        }
+      }
+      work.phase = 'done';
+      if (this.#current(work) && (this.#tokens.size || this.#dirtySlots.size || this.#pendingFailures.size)) this.#schedule(projection, 'collect');
     }) };
     this.#work = work;
-    previous?.controller.abort();
+    if (mode === 'projection') previous?.controller.abort();
+  }
+
+  #live(node: MountedNode) {
+    return node.branch.isOpen() && !node.lifetime.signal.aborted && node.branch.nodes.get(node.key) === node;
+  }
+
+  #requestCollect() {
+    const work = this.#work;
+    if (!work || !this.#root.isOpen()) return;
+    if (work.phase === 'done') this.#schedule(work.projection, 'collect');
+  }
+
+  #beginRender(node: MountedNode) {
+    if (!this.#live(node)) return () => {};
+    let finish!: () => void;
+    const token = new Promise<void>(resolve => { finish = resolve; });
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      node.tokens.delete(end);
+      this.#tokens.delete(token);
+      finish();
+    };
+    node.tokens.add(end);
+    this.#tokens.add(token);
+    this.#requestCollect();
+    return end;
+  }
+
+  #reportFailure(node: MountedNode, cause: unknown) {
+    if (!this.#live(node) || node.failure || this.#pendingFailures.has(node)) return;
+    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'CANCELLED') return;
+    const connector = node.binding && this.connectors.get(node.binding.connectorId);
+    this.#pendingFailures.set(node, { error: createDiagnostic('render', cause).error,
+      inputs: node.lastReadyInputs ?? node.snapshot.inputs, diagnosed: false, retained: !!connector?.retainFailure });
+    this.#requestCollect();
+  }
+
+  async #collect(work: Work) {
+    while (this.#current(work)) {
+      // Retire detached subtrees before waiting: their connector tokens cannot commit again.
+      for (const node of this.#dirtySlots.keys()) await this.#clearRetiredSlots(node);
+      if (!this.#current(work)) return;
+      if (this.#tokens.size) await untilAborted(Promise.all([...this.#tokens]).then(() => {}), work.controller.signal);
+      if (!this.#current(work)) return;
+      for (const [node, failure] of this.#pendingFailures) {
+        this.#pendingFailures.delete(node);
+        if (!this.#live(node)) continue;
+        if (node.snapshot.status === 'ready' && node.binding && failure.retained
+          && !equalComponentInputs(node.binding.contract, failure.inputs, node.snapshot.inputs)) continue;
+        await this.#replaceWithFallback(node, failure.error, work, failure);
+      }
+      const dirty = [...this.#dirtySlots];
+      this.#dirtySlots.clear();
+      for (const [node, names] of dirty) {
+        await this.#clearRetiredSlots(node);
+        if (!this.#canRender(node, work) || !this.#live(node) || node.snapshot.status !== 'ready' || node.failure
+          || !this.#ancestorsReady(node)) continue;
+        await Promise.all([...names].map(name => {
+          const slot = node.slots.get(name);
+          return slot && this.#reconcile(slot.branch, node.snapshot.slots[name] ?? [], work);
+        }));
+      }
+      if (!this.#tokens.size && !this.#dirtySlots.size && !this.#pendingFailures.size) return;
+    }
+  }
+
+  #retryFailed(connectorId: string): Promise<void> {
+    if (!this.#root.isOpen() || !this.#work) return Promise.reject(cancelled());
+    const generation = this.#work.projection.generation;
+    let retry = this.#retry?.generation === generation ? this.#retry : undefined;
+    const active = retry?.requests.get(connectorId);
+    const eligible = (node: MountedNode) => node.failure?.retained && node.binding?.connectorId === connectorId
+      && this.#live(node) && node.snapshot.status === 'ready' && this.#ancestorsReady(node);
+    const targets = [...this.#failed].filter(eligible);
+    if (!targets.length) return active ?? Promise.resolve();
+    if (!retry) {
+      retry = { generation, targets: new Map(), requests: new Map(), done: Promise.resolve() };
+      const batch = retry;
+      retry.done = Promise.resolve().then(() => this.#runRetry(batch));
+      this.#retry = retry;
+    }
+    // Coalesce the same occurrence, but allow an explicit request for a new
+    // failure while a sibling connector in this display is still rendering.
+    for (const node of targets) {
+      if (!this.#retryNodes.has(node)) retry.targets.set(node, node.failure!);
+    }
+    if (active) return active;
+    const request = retry.done.then(() => {});
+    retry.requests.set(connectorId, request);
+    return request;
+  }
+
+  async #runRetry(retry: Retry) {
+    const { generation } = retry;
+    let attempted = false;
+    let failure: { cause: unknown } | undefined;
+    try {
+      while (true) {
+        failure = undefined;
+        try { await this.whenRendered(generation, this.#work!.projection.sequence); }
+        catch (cause) {
+          if (!this.#root.isOpen() || this.#work?.projection.generation !== generation) throw cancelled();
+          failure = { cause };
+        }
+        if (!this.#root.isOpen() || this.#work?.projection.generation !== generation) throw cancelled();
+        if (!retry.targets.size) break;
+        // Retry only the failures observed by callers, even if intervening work replaced a node.
+        const targets = [...retry.targets].filter(([node, failure]) => node.failure === failure
+          && this.#live(node) && node.snapshot.status === 'ready' && this.#ancestorsReady(node)).map(([node]) => node);
+        retry.targets.clear();
+        if (!targets.length) continue;
+        for (const node of targets) this.#retryNodes.set(node, retry);
+        attempted = true;
+        this.#schedule(this.#work.projection, 'retry', targets);
+        // The next wait also collects requests that join while this attempt is rendering.
+      }
+      if (attempted && failure) throw failure.cause;
+    } finally {
+      for (const [node, owner] of this.#retryNodes) if (owner === retry) this.#retryNodes.delete(node);
+      if (this.#retry === retry) this.#retry = undefined;
+    }
+  }
+
+  #ancestorsReady(node: MountedNode) {
+    const visit = (owner: Branch, ready: boolean): boolean | undefined => {
+      for (const current of owner.nodes.values()) {
+        if (current === node) return ready;
+        const next = ready && current.snapshot.status === 'ready' && !current.failure;
+        const result = visit(current.children, next);
+        if (result !== undefined) return result;
+        for (const slot of current.slots.values()) {
+          const found = visit(slot.branch, next);
+          if (found !== undefined) return found;
+        }
+      }
+      return undefined;
+    };
+    return visit(this.#root, true) === true;
   }
 
   #current(work: Work) {
@@ -143,7 +327,8 @@ class BrowserConnection {
     this.#closed = true;
     this.#stop();
     this.#work?.controller.abort();
-    this.#cleanup = Promise.resolve(this.#work?.done).then(() => this.#clear(this.#root));
+    this.#cleanup = Promise.resolve(this.#work?.done).then(() => this.#clear(this.#root,
+      this.host.collectDisposals ? this.host.reportDisposal : undefined));
     return this.#cleanup;
   }
 
@@ -159,7 +344,8 @@ class BrowserConnection {
     const lifetime = new AbortController();
     return { key, snapshot: item, start, end, lifetime, binding, handle: undefined, branch: owner, fallback: undefined,
       children: branch(parent, end, () => owner.isOpen() && !lifetime.signal.aborted), slots: new Map(),
-      acceptingSlots: false, retiredSlots: new Set(), pending: false, hasRenderedReady: false };
+      acceptingSlots: false, retiredSlots: new Set(), pending: false, hasRenderedReady: false,
+      failure: undefined, lastReadyInputs: undefined, pendingProjection: undefined, tokens: new Set() };
   }
 
   async #reconcile(owner: Branch, snapshots: readonly NodeSnapshot[], work: Work) {
@@ -196,7 +382,12 @@ class BrowserConnection {
       || (before && before.parentNode !== host)) {
       throw new TypeError(`Invalid Viewstem slot: ${name}`);
     }
-    const invalidate = () => this.#invalidate(node);
+    const invalidate = () => {
+      let dirty = this.#dirtySlots.get(node);
+      if (!dirty) this.#dirtySlots.set(node, dirty = new Set());
+      dirty.add(name);
+      this.#requestCollect();
+    };
     const previous = node.slots.get(name);
     const anchor = host === node.branch.parent ? node.end : before ?? null;
     const sameHost = previous?.branch.parent === host;
@@ -204,7 +395,7 @@ class BrowserConnection {
       : branch(host, anchor, () => node.slots.get(name)?.branch === content && node.children.isOpen());
     const changed = !sameHost || content.before !== anchor;
     content.before = anchor;
-    if (previous && !sameHost) node.retiredSlots.add(previous.branch);
+    if (previous && !sameHost) { node.retiredSlots.add(previous.branch); this.#closeTokens(previous.branch); }
     const slot: Slot = { branch: content };
     node.slots.set(name, slot);
     if (changed) invalidate();
@@ -212,6 +403,7 @@ class BrowserConnection {
       if (node.slots.get(name) !== slot) return;
       node.slots.delete(name);
       node.retiredSlots.add(slot.branch);
+      this.#closeTokens(slot.branch);
       invalidate();
     };
   }
@@ -223,14 +415,34 @@ class BrowserConnection {
   async #clearRetiredSlots(node: MountedNode) {
     for (const old of node.retiredSlots) {
       node.retiredSlots.delete(old);
-      await this.#clear(old, this.host.reportDisposal);
+      await this.#clearRetired(old);
     }
+  }
+
+  #closeTokens(owner: Branch) {
+    for (const node of owner.nodes.values()) {
+      node.lifetime.abort();
+      for (const end of node.tokens) end();
+      this.#closeTokens(node.children);
+      for (const slot of node.slots.values()) this.#closeTokens(slot.branch);
+      for (const old of node.retiredSlots) this.#closeTokens(old);
+    }
+  }
+
+  #clearRetired(owner: Branch) {
+    let cleanup = this.#retired.get(owner);
+    if (!cleanup) {
+      cleanup = Promise.resolve().then(() => this.#clear(owner, this.host.reportDisposal));
+      this.#retired.set(owner, cleanup);
+    }
+    return cleanup;
   }
 
   async #fallback(node: MountedNode, error: PublicError | null, work: Work) {
     const render = this.options.fallback;
     if (!render) return;
     const parent = node.branch.parent;
+    error = displayError(node.snapshot, error);
     const context = { parent, anchor: node.end, node: node.snapshot, error };
     const { status } = node.snapshot;
     const errorKey = JSON.stringify(error);
@@ -255,7 +467,7 @@ class BrowserConnection {
       fallback.handle = render(context) ?? undefined;
     }
     if (!this.#canRender(node, work)) return;
-    const signal = work.controller.signal;
+    const signal = AbortSignal.any([work.controller.signal, node.lifetime.signal]);
     if (fallback.handle?.whenRendered) await untilAborted(fallback.handle.whenRendered(), signal);
   }
 
@@ -269,17 +481,26 @@ class BrowserConnection {
     }
   }
 
-  async #replaceWithFallback(node: MountedNode, error: PublicError | null, work: Work) {
+  async #replaceFailedNode(node: MountedNode, failure?: Failure) {
+    // Keep the range in place while disposing the previous connector and its slots.
     const { branch: owner, snapshot, key } = node;
-    if (!this.options.fallback) {
+    const replacement = this.#createNode(key, snapshot, owner, node.binding, node);
+    replacement.lastReadyInputs = node.lastReadyInputs;
+    replacement.failure = failure;
+    owner.nodes.set(key, replacement);
+    if (failure) this.#failed.add(replacement);
+    await this.#disposeContents(node, this.host.reportDisposal);
+    return replacement;
+  }
+
+  async #replaceWithFallback(node: MountedNode, error: PublicError | null, work: Work, failure?: Failure) {
+    const { branch: owner, snapshot, key } = node;
+    if (!this.options.fallback && !failure) {
       owner.nodes.delete(key);
       await this.#remove(node, this.host.reportDisposal);
       return;
     }
-    // Retain this range while other failed siblings clean up their contents.
-    const replacement = this.#createNode(key, snapshot, owner, node.binding, node);
-    owner.nodes.set(key, replacement);
-    await this.#disposeContents(node, this.host.reportDisposal);
+    const replacement = await this.#replaceFailedNode(node, failure);
     if (!this.#canRender(replacement, work)) return;
     try { await this.#fallback(replacement, error, work); }
     catch (cause) { this.#fail(work, cause, snapshot.id); }
@@ -288,15 +509,42 @@ class BrowserConnection {
   async #renderNode(node: MountedNode, work: Work) {
     if (!this.#canRender(node, work)) return;
     const { snapshot, binding } = node;
-    const signal = work.controller.signal;
+    const signal = AbortSignal.any([work.controller.signal, node.lifetime.signal]);
     const connector = binding && this.connectors.get(binding.connectorId);
     const waiting = snapshot.status === 'pending';
     try {
+      const queuedFailure = this.#pendingFailures.get(node);
+      if (queuedFailure) {
+        this.#pendingFailures.delete(node);
+        if (snapshot.status !== 'ready' || !binding || !queuedFailure.retained
+          || equalComponentInputs(binding.contract, queuedFailure.inputs, snapshot.inputs)) {
+          await this.#replaceWithFallback(node, queuedFailure.error, work, queuedFailure);
+          return;
+        }
+        // A new input overtook error collection. The old boundary cannot accept updates.
+        const replacement = await this.#replaceFailedNode(node);
+        if (this.#canRender(replacement, work)) await this.#renderNode(replacement, work);
+        return;
+      }
+      if (node.failure) {
+        const same = binding && equalComponentInputs(binding.contract, node.failure.inputs, snapshot.inputs);
+        if (snapshot.status !== 'ready' || (node.failure.retained && same && !this.#retryNodes.has(node))) {
+          await this.#fallback(node, node.failure.error, work);
+          return;
+        }
+        this.#retryNodes.delete(node);
+        this.#failed.delete(node);
+        node.failure = undefined;
+      }
       if (waiting && node.handle && node.hasRenderedReady) {
         node.acceptingSlots = true;
         try {
           if (!node.pending) node.handle.setPending(true);
           node.pending = true;
+          if (node.pendingProjection !== work.projection) {
+            node.pendingProjection = work.projection;
+            node.handle.updatePending?.(signal);
+          }
           if (!this.#canRender(node, work)) return;
           if (node.handle.whenRendered) await untilAborted(node.handle.whenRendered(signal), signal);
         } finally { node.acceptingSlots = false; }
@@ -335,14 +583,23 @@ class BrowserConnection {
           }
           if (!this.#canRender(node, work)) return;
           const current = () => node.handle !== undefined && node.children.isOpen()
+            && node.snapshot.status === 'ready' && !node.failure && !this.#pendingFailures.has(node)
             && this.#work?.projection.componentBinding(id) === binding;
+          if (snapshot.status === 'ready') node.lastReadyInputs = snapshot.inputs;
           node.handle = connector.mount(binding.implementation, {
             node: snapshot, parent: node.branch.parent, anchor: node.end, signal: node.lifetime.signal,
             hostContext: this.options.hostContext, invalidate: () => this.#invalidate(node),
-            emit: (event, payload) => this.host.emit(node.snapshot, event, payload, current),
+            emit: (event, payload, isAttemptCurrent) => this.host.emit(node.snapshot, event, payload,
+              () => current() && (isAttemptCurrent?.() ?? true)),
+            beginRender: () => this.#beginRender(node),
+            reportFailure: error => this.#reportFailure(node, error),
+            projection: () => ({ generation: this.#work!.projection.generation, sequence: this.#work!.projection.sequence }),
             provideSlot: (name, element, before) => this.#provideSlot(node, name, element, before),
           });
-        } else node.handle.update(snapshot, signal);
+        } else {
+          if (snapshot.status === 'ready') node.lastReadyInputs = snapshot.inputs;
+          node.handle.update(snapshot, signal);
+        }
         if (!this.#canRender(node, work)) return;
         if (node.pending !== waiting) {
           node.handle.setPending(waiting);
@@ -355,20 +612,29 @@ class BrowserConnection {
       if (!this.#canRender(node, work)) return;
       await this.#clearRetiredSlots(node);
       if (!this.#canRender(node, work)) return;
+      this.#dirtySlots.delete(node);
       await Promise.all([...node.slots].map(([name, slot]) => this.#reconcile(slot.branch, snapshot.slots[name] ?? [], work)));
       if (this.#canRender(node, work)) node.handle.afterChildren?.(snapshot);
     } catch (cause) {
       if (!this.#canRender(node, work)) return;
-      const error = createDiagnostic('render', cause).error;
-      this.#fail(work, error, snapshot.id);
-      await this.#replaceWithFallback(node, error, work);
+      this.#reportFailure(node, cause);
+      const failure = this.#pendingFailures.get(node);
+      if (failure) {
+        this.#pendingFailures.delete(node);
+        await this.#replaceWithFallback(node, failure.error, work, failure);
+      }
     }
   }
 
   async #disposeContents(node: MountedNode, reportDisposal?: OnError) {
     node.lifetime.abort();
+    for (const end of node.tokens) end();
+    this.#pendingFailures.delete(node);
+    this.#failed.delete(node);
+    this.#dirtySlots.delete(node);
+    this.#retryNodes.delete(node);
     const cleanup = [node.children, ...[...node.slots.values()].map(slot => slot.branch), ...node.retiredSlots];
-    const results = await Promise.allSettled(cleanup.map(child => this.#clear(child, reportDisposal)));
+    const results = await Promise.allSettled(cleanup.map(child => this.#retired.get(child) ?? this.#clear(child, reportDisposal)));
     try { await (node.handle ? node.handle.dispose() : node.fallback?.handle?.dispose()); }
     catch (cause) {
       if (!reportDisposal) throw cause;

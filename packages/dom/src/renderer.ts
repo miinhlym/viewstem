@@ -1,4 +1,4 @@
-import type { NodeSnapshot, PublicError, Runtime } from '@viewstem/core';
+import type { NodeSnapshot, PublicError, Runtime, View } from '@viewstem/core';
 import { createPreparationError, createRendererHost, type Renderer, type RendererErrorListener } from '@viewstem/core/renderer';
 import type { ComponentConnector } from './connector.js';
 import { connectBrowser } from './connection.js';
@@ -18,6 +18,7 @@ export interface MountedDisplayFallback {
 }
 export interface BrowserDisplayOptions {
   readonly hostContext?: unknown;
+  readonly registerRetry?: (retry: (connectorId: string) => Promise<void>) => void;
   /** Insert before the anchor. Return a handle to update in place or clean up resources outside the DOM range. */
   readonly fallback?: (context: DisplayFallbackContext) => void | MountedDisplayFallback;
 }
@@ -26,9 +27,11 @@ export interface RendererOptions {
   readonly runtime: Runtime;
   readonly connectors?: readonly ComponentConnector[];
   readonly onError?: RendererErrorListener;
+  readonly onDisposal?: RendererErrorListener;
+  readonly onViewClosed?: (view: View) => void;
 }
 
-export function createRenderer({ runtime, connectors = [], onError, ...unexpected }: RendererOptions): BrowserRenderer {
+export function createRenderer({ runtime, connectors = [], onError, onDisposal, onViewClosed, ...unexpected }: RendererOptions): BrowserRenderer {
   if (Object.keys(unexpected).length) throw { code: 'INVALID_DEFINITION', message: 'Pass Runtime options to createRuntime.' } satisfies PublicError;
   const implementations = new Map<string, ComponentConnector>();
   for (const connector of [domConnector, ...connectors]) {
@@ -41,6 +44,8 @@ export function createRenderer({ runtime, connectors = [], onError, ...unexpecte
   return createRendererHost<BrowserDisplayOptions, HTMLElement>(runtime, {
     ownsRuntime: false,
     ...(onError ? { onError } : {}),
+    ...(onDisposal ? { onDisposal } : {}),
+    ...(onViewClosed ? { onViewClosed } : {}),
     validateTarget(target: HTMLElement) {
       const type = target?.ownerDocument?.defaultView?.HTMLElement;
       if (!type || !(target instanceof type) || !target.isConnected) {

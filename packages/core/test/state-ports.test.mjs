@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { compilePorts, expression, stateValue, createQueryHandle as queryFixture, sameContract, boundedState, boundedQuery } from '../src/ports.mjs';
 import { StateStore } from '../src/state.mjs';
+import { equalComponentInputs } from '../src/renderer.mjs';
 import test from 'node:test';
 import { withUrlStartBudget } from './fixtures/state/url-adapter.mjs';
 
@@ -13,6 +14,36 @@ const code = (run, expected) => assert.throws(run, error => error.code === expec
 const fixture = () => { const store = new StateStore(); return { store, scope: store.createScope() }; };
 const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { resolve, reject, promise }; };
 const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
+
+test('renderer input comparison preserves capability guards and actual State and Query targets', () => {
+  const { store, scope } = fixture();
+  const cell = scope.registerState('value', { schema: integer, initial: 1 });
+  const contract = { kind: 'Component', id: 'Chart', spec: { ports: { input: state() } } };
+  const ports = compile({ input: state() }, { store });
+  const wrap = input => ports.prepare({ input }).ports.input;
+  const first = wrap(cell), second = wrap(cell);
+  assert.notEqual(first, second);
+  assert.equal(equalComponentInputs(contract, { input: first }, { input: second }), true);
+  assert.equal(equalComponentInputs(contract, { input: wrap(first) }, { input: second }), true);
+  let reads = 0;
+  const guarded = boundedState(cell, () => { reads++; });
+  const otherGuard = boundedState(cell, () => { reads++; });
+  assert.equal(equalComponentInputs(contract, { input: wrap(guarded) }, { input: wrap(guarded) }), true);
+  assert.equal(equalComponentInputs(contract, { input: wrap(guarded) }, { input: wrap(otherGuard) }), false);
+  assert.equal(equalComponentInputs(contract, { input: guarded }, { input: cell }), false);
+  assert.equal(reads, 0);
+  const replacement = scope.replaceState('value', { schema: integer, initial: 1 });
+  assert.equal(equalComponentInputs(contract, { input: first }, { input: wrap(replacement) }), false);
+  const queryContract = { ...contract, spec: { ports: { input: { kind: 'Query' } } } };
+  const query = queryFixture();
+  const delegate = queryFixture({}, query), bounded = boundedQuery(query, () => { reads++; });
+  assert.equal(equalComponentInputs(queryContract, { input: query }, { input: query }), true);
+  for (const input of [delegate, bounded]) {
+    assert.equal(equalComponentInputs(queryContract, { input: query }, { input }), false);
+  }
+  assert.equal(reads, 0);
+  store.dispose();
+});
 
 await test('C01/schema-typeRef-exactly-one-and-query-untyped', () => {
   for (const kind of ['Value', 'State']) {

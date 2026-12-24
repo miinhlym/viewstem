@@ -6,6 +6,22 @@ import { createHttpExecutor } from '@viewstem/core/http';
 import type { HttpExecutorOptions, RequestExecutor } from '@viewstem/core/http';
 import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 import type { CelOptions, CelFunction, CelValue } from '@viewstem/core/cel';
+import { createRendererHost, equalComponentInputs } from '@viewstem/core/renderer';
+import type { RendererDiagnostic } from '@viewstem/core/renderer';
+
+const lifecycleRenderer = createRendererHost(createRuntime(), {
+  ownsRuntime: true,
+  validateTarget: (_target: object) => true,
+  onViewClosed(view) { const closed: View = view; void closed; },
+  onDisposal(diagnostic) { const failure: RendererDiagnostic = diagnostic; void failure; },
+  connect(_view, _target, _options, _onError, connection) {
+    const collect: boolean | undefined = connection.collectDisposals;
+    void collect;
+    return { dispose() {}, whenRendered() {} };
+  },
+});
+const sameInputs: boolean = equalComponentInputs({ kind: 'Component', id: 'Empty', spec: {} }, {}, {});
+void lifecycleRenderer; void sameInputs;
 
 // @ts-expect-error Root constructors are type-only opaque interfaces.
 new core.Registry();

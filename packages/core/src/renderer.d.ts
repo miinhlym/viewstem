@@ -1,4 +1,7 @@
-import type { ComponentBinding, InitialReport, PublicError, Runtime, View, ViewApplication, ViewOptions, ViewSnapshot, ViewSource } from './index.js';
+import type { ComponentBinding, ComponentContract, InitialReport, NodeSnapshot, PublicError, Runtime, View, ViewApplication, ViewOptions, ViewSnapshot, ViewSource } from './index.js';
+
+/** Compare prepared input values and capability targets using Core equality. */
+export function equalComponentInputs(contract: ComponentContract, a: NodeSnapshot['inputs'], b: NodeSnapshot['inputs']): boolean;
 
 export interface RendererDiagnostic {
   readonly phase: 'prepare' | 'node' | 'query' | 'action' | 'url' | 'render' | 'dispose';
@@ -59,6 +62,10 @@ export interface Renderer<Options extends object = {}, Target extends object = o
 export interface RendererHostOptions<Options extends object, Target extends object = object> {
   readonly ownsRuntime: boolean;
   readonly onError?: RendererErrorListener;
+  /** Collect every resource cleanup failure, including failures during teardown. */
+  readonly onDisposal?: RendererErrorListener;
+  /** Notify once when the connected View closes before explicit teardown starts. */
+  readonly onViewClosed?: (view: View) => void;
   /** Return false for an unsupported target, or throw a public error with host-specific details. */
   readonly validateTarget: (target: Target) => boolean;
   /** Clean up framework-owned views after the host has stopped accepting new work. */
@@ -69,6 +76,7 @@ export interface RendererHostOptions<Options extends object, Target extends obje
       readonly isOpen: () => boolean;
       readonly emit: RenderEmission;
       readonly reportDisposal: (error: unknown, nodeId?: string) => void;
+      readonly collectDisposals?: boolean;
     }) => {
       dispose(): void | Promise<void>;
       whenRendered(generation: number, sequence: number): void | Promise<void>;

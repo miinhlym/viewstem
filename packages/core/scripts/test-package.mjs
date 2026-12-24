@@ -42,8 +42,9 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  await writeFile(join(directory,'public-api.test.mjs'),await readFile(join(pkg,'test/public-api.test.mjs')));
  await writeFile(join(directory,'owned-lifetime.test.mjs'),await readFile(join(pkg,'test/owned-lifetime.test.mjs')));
  await writeFile(join(directory,'renderer-diagnostics.test.mjs'),await readFile(join(pkg,'test/renderer-diagnostics.test.mjs')));
+ await writeFile(join(directory,'renderer-lifecycle.test.mjs'),await readFile(join(pkg,'test/renderer-lifecycle.test.mjs')));
  await writeFile(join(directory,'runtime-http.test.mjs'),await readFile(join(pkg,'test/runtime-http.test.mjs')));
- const boundaryTests = execute(process.execPath,['--test','--test-reporter=tap','public-api.test.mjs','owned-lifetime.test.mjs','renderer-diagnostics.test.mjs','runtime-http.test.mjs']);
+ const boundaryTests = execute(process.execPath,['--test','--test-reporter=tap','public-api.test.mjs','owned-lifetime.test.mjs','renderer-diagnostics.test.mjs','renderer-lifecycle.test.mjs','runtime-http.test.mjs']);
  const publicBoundaryTests = Number(/^# tests (\d+)$/m.exec(boundaryTests)?.[1]);
  assert.ok(publicBoundaryTests > 0);
  await writeFile(join(directory,'public-api.ts'),await readFile(join(pkg,'test/types/public-api.ts')));

@@ -31,6 +31,15 @@ export const label: DomComponent = {
 
 연결자가 DOM을 비동기로 반영하면 `whenRendered(signal)`로 자체 DOM과 슬롯의 준비 완료를 알립니다. 렌더러는 그 결과를 기다린 뒤 그 시점까지 제공된 슬롯에 자식을 배치하고, `afterChildren`이 있으면 호출합니다. 표시 연결의 `whenRendered()`는 연결자와 슬롯 자식의 반영을 모두 기다립니다.
 
+## 비동기 연결자의 후속 변경
+
+초기 렌더 뒤에도 슬롯 위치가 바뀌는 연결자는 변경을 시작할 때 `const end = context.beginRender?.()`로 대기를 등록하고 성공·실패·취소 모두에서 `end?.()`를 호출하세요. 같은 투영의 슬롯 변경은 해당 슬롯의 자식만 다시 배치합니다. 연결자가 직접 감지한 렌더 오류는 `context.reportFailure?.(error)`로 알립니다.
+
+- `retainFailure: true`를 설정하면 같은 입력의 실패가 유지됩니다. 표시 옵션 `registerRetry`로 받은 함수에 연결자 ID를 넘기면 입력이 준비된 실패 노드만 재시도합니다. 대상이 없으면 다른 작업을 기다리지 않고 완료합니다. 같은 연결자에 대한 동시 요청은 합치고 서로 다른 연결자의 요청은 각각 처리합니다.
+- 슬롯이 사라지거나 다른 호스트로 옮겨지면 이전 자식의 `whenRendered(signal)` 대기가 취소됩니다. 연결자는 신호를 받으면 해당 작업을 중단하세요.
+- `context.projection?.()`은 현재 적용 세대와 투영 번호를 반환합니다. `updatePending(signal)`은 다른 입력이 대기 중일 때도 마지막 State·Query 핸들에서 새 값을 읽을 수 있게 합니다.
+- `createRenderer`의 `onViewClosed(view)`는 View가 닫혀 연결이 종료될 때 호출됩니다. `onDisposal(diagnostic)`을 지정하면 정리 중 오류를 자원마다 한 번씩 이 콜백에서 받습니다.
+
 ## 컴포넌트 셋의 스타일
 
 CSS 빌드와 컴포넌트가 만드는 DOM에 같은 셋별 스타일 ID를 지정합니다. ID는 소문자로 시작하며 소문자·숫자·하이픈을 사용합니다.

@@ -2,10 +2,25 @@ import { disposeRendererRuntime, prepareOwnedView, rendererView } from './api.mj
 export { prepareOwnedView, runtimeOwnsView } from './api.mjs';
 import { error, fail, safeError } from './errors.mjs';
 import { createDiagnostic, notifyDiagnostic } from './diagnostics.mjs';
+import { equal } from './schema.mjs';
+import { samePortTarget } from './ports.mjs';
 export { createDiagnostic, createPreparationError, createRenderError, notifyDiagnostic } from './diagnostics.mjs';
 
 const targets = new WeakMap();
 const hostAttachments = new WeakMap();
+
+/** Compare prepared inputs without exposing or invoking their capabilities. */
+export function equalComponentInputs(contract, a, b) {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => {
+    if (!Object.hasOwn(b, key)) return false;
+    const kind = contract.spec.ports?.[key]?.kind;
+    if (kind === 'Value') return equal(a[key], b[key]);
+    if (kind === 'State' || kind === 'Query') return samePortTarget(kind, a[key], b[key]);
+    return false;
+  });
+}
 
 export function attachHostedView(renderer, view, target, options, owner) {
   const attach = hostAttachments.get(renderer);
@@ -103,7 +118,7 @@ export function createRenderWaiter(view, render, {
   };
 }
 
-export function createRendererHost(runtime, { ownsRuntime, onError, validateTarget, connect, disposeOwned }) {
+export function createRendererHost(runtime, { ownsRuntime, onError, onDisposal, onViewClosed, validateTarget, connect, disposeOwned }) {
   const entries = new Set();
   let disposed;
   let closing = false;
@@ -133,6 +148,11 @@ export function createRendererHost(runtime, { ownsRuntime, onError, validateTarg
     const diagnostics = (diagnostic, open = isOpen) => notifyDiagnostic(diagnostic,
       { listener: onError, isOpen: () => !closing && (owner?.isRendererOpen() ?? true) && open() },
       owner ? { getListener: owner.getErrorListener, isOpen: open } : { listener: options.onError, isOpen: open });
+    const collectDisposals = typeof onDisposal === 'function';
+    let disposalFinished = false, collectingNodeDisposals = false, nodeDisposalFailed = false, firstNodeDisposalFailure;
+    const disposalDiagnostic = diagnostic => {
+      if (!disposalFinished) notifyDiagnostic(diagnostic, { listener: onDisposal });
+    };
     // Key by the failure value that the adapter reports and later throws.
     const reportedRenderFailures = new WeakSet();
     const isObject = value => value !== null && (typeof value === 'object' || typeof value === 'function');
@@ -155,19 +175,38 @@ export function createRendererHost(runtime, { ownsRuntime, onError, validateTarg
         waiter = createRenderWaiter(view, (generation, sequence) => adapter.whenRendered(generation, sequence), {
           deliverDiagnostic: diagnostic => diagnostics(diagnostic),
           onRenderFailure(cause) {
-            if (!isObject(cause) || !reportedRenderFailures.has(cause)) renderError(cause);
+            // A refreshed node can carry a new error object while Core retains
+            // its existing equivalent diagnostic occurrence.
+            const projectedInputFailure = node => node.error === cause || node.children.some(projectedInputFailure);
+            const alreadyReported = isObject(cause) && (reportedRenderFailures.has(cause)
+              || [...engine.activeDiagnostics()].some(diagnostic =>
+                (diagnostic.phase === 'node' || diagnostic.phase === 'query') && diagnostic.error === cause)
+              || engine.renderProjection?.snapshot.roots.some(projectedInputFailure));
+            if (!alreadyReported) renderError(cause);
           },
           isOpen,
           onClose() {
             if (stopped || (!owner && closing)) return;
             const cleanup = stop();
-            if (!owner) void cleanup.catch(cause => diagnostics(createDiagnostic('dispose', cause), () => !closing && !explicitlyClosed));
+            try { void Promise.resolve(onViewClosed?.(view)).catch(() => {}); } catch {}
+            if (!owner) void cleanup.catch(cause => {
+              if (!collectDisposals) diagnostics(createDiagnostic('dispose', cause), () => !closing && !explicitlyClosed);
+            });
           },
         });
         check();
         adapter = connect(view, target, options, renderError, {
-          isOpen, emit: waiter.emit,
-          reportDisposal(cause, nodeId) { diagnostics(createDiagnostic('dispose', cause, { nodeId })); },
+          isOpen, emit: waiter.emit, collectDisposals,
+          reportDisposal(cause, nodeId) {
+            const diagnostic = createDiagnostic('dispose', cause, { nodeId });
+            if (!collectDisposals) { diagnostics(diagnostic); return; }
+            if (disposalFinished) return;
+            if (collectingNodeDisposals && !nodeDisposalFailed) {
+              nodeDisposalFailed = true;
+              firstNodeDisposalFailure = cause;
+            }
+            disposalDiagnostic(diagnostic);
+          },
         });
         check();
       } finally {
@@ -183,22 +222,40 @@ export function createRendererHost(runtime, { ownsRuntime, onError, validateTarg
       if (stopped) return stopped;
       const { promise, resolve, reject } = Promise.withResolvers();
       stopped = promise;
+      collectingNodeDisposals = collectDisposals;
       // A framework attachment's teardown is observed even after the component has been removed.
-      if (owner) void stopped.catch(cause => diagnostics(createDiagnostic('dispose', cause), () => true));
+      if (owner) void stopped.catch(cause => {
+        if (!collectDisposals) diagnostics(createDiagnostic('dispose', cause), () => true);
+      });
       waiter?.dispose();
-      const viewCleanup = closeView?.();
+      let viewCleanup;
+      try { viewCleanup = closeView?.(); }
+      catch (cause) { viewCleanup = Promise.reject(cause); }
       controller.abort();
       void (async () => {
         try {
           if (connecting) await connected;
           waiter?.dispose();
           const results = await Promise.allSettled([
-            viewCleanup, preparing?.catch(() => {}), Promise.resolve().then(() => adapter?.dispose()),
+            viewCleanup, preparing?.catch(() => {}), Promise.resolve().then(() => adapter?.dispose())
+              .finally(() => { collectingNodeDisposals = false; }),
           ]);
-          const failed = results.find(result => result.status === 'rejected');
-          if (failed) reject(safeError(failed.reason)); else resolve();
+          if (collectDisposals) {
+            const [viewResult, , adapterResult] = results;
+            for (const result of [viewResult, adapterResult]) {
+              if (result.status === 'rejected') disposalDiagnostic(createDiagnostic('dispose', result.reason));
+            }
+            if (viewResult.status === 'rejected') reject(safeError(viewResult.reason));
+            else if (nodeDisposalFailed) reject(safeError(firstNodeDisposalFailure));
+            else if (adapterResult.status === 'rejected') reject(safeError(adapterResult.reason));
+            else resolve();
+          } else {
+            const failed = results.find(result => result.status === 'rejected');
+            if (failed) reject(safeError(failed.reason)); else resolve();
+          }
         } catch (cause) { reject(safeError(cause)); }
         finally {
+          disposalFinished = true;
           entries.delete(close);
           if (targets.get(target) === token) targets.delete(target);
         }
