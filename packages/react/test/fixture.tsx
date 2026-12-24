@@ -183,6 +183,49 @@ async function recovery() {
   root.unmount();
 }
 
+async function retryDuringStateWrite() {
+  let broken = true;
+  const runtime = createRuntime();
+  const schema = { type: 'string' };
+  const item = id => reactComponent({
+    kind: 'Component', id, spec: { ports: { label: { kind: 'Value', required: true, schema } } },
+  }, ({ inputs }) => {
+    if (id === 'Chart' && broken) throw Error('chart failed');
+    return <span data-item={id}>{inputs.label}</span>;
+  });
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'retry', version: '1', components: [
+    reactComponent({ kind: 'Component', id: 'Pair', spec: { slots: { items: {} } } },
+      () => <ViewstemSlot name="items" />),
+    item('Chart'), item('Sibling'),
+  ] }));
+  const view = await runtime.createView({
+    states: { label: { kind: 'State', schema, initial: 'A' } },
+    render: { id: 'pair', componentRef: 'Pair', slots: { items: ['Chart', 'Sibling'].map(id => ({
+      id, componentRef: id, inputs: { label: { '@path': '/states/label' } },
+    })) } },
+  });
+  const ref = createRef();
+  const root = createRoot(target, { onCaughtError() {} });
+  try {
+    flushSync(() => root.render(<ViewstemView view={view} ref={ref} />));
+    check(await result(ref.current.whenRendered()) !== 'ok', 'chart fails initially');
+    broken = false;
+    const retry = ref.current.retryFailed();
+    // Write between completion of the previous display wait and retry target selection.
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    view.getState('label').write('B');
+    await retry;
+    await ref.current.whenRendered();
+    const items = view.getSnapshot().roots[0].slots.items;
+    check(items.length === 2 && items.every(node => node.inputs.label === 'B' &&
+      target.querySelector('[data-item="' + node.id + '"]')?.textContent === node.inputs.label),
+    'retry and healthy sibling match the latest snapshot');
+  } finally {
+    root.unmount();
+    await runtime.dispose();
+  }
+}
+
 async function lateSlot() {
   let ready = false, resume, siblingRenders = 0;
   const gate = new Promise(resolve => { resume = resolve; });
@@ -298,7 +341,7 @@ async function independentDisplays() {
 }
 
 window.runChecks = async () => {
-  for (const scenario of [shared, example, mixed, recovery, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
+  for (const scenario of [shared, example, mixed, recovery, retryDuringStateWrite, lateSlot, preparation, readyCommit, independentDisplays, sessions]) {
     try { await scenario(); await tick(); }
     catch (cause) { throw Error(scenario.name + ': ' + (cause.stack || JSON.stringify(cause))); }
   }

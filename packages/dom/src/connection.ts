@@ -272,12 +272,16 @@ class BrowserConnection {
     try {
       while (true) {
         failure = undefined;
-        try { await this.whenRendered(generation, this.#work!.projection.sequence); }
+        const observed = this.#work!;
+        try { await this.whenRendered(generation, observed.projection.sequence); }
         catch (cause) {
           if (!this.#root.isOpen() || this.#work?.projection.generation !== generation) throw cancelled();
           failure = { cause };
         }
         if (!this.#root.isOpen() || this.#work?.projection.generation !== generation) throw cancelled();
+        // A State write can queue a full projection in the same generation while
+        // the wait resumes. Never replace that work with a targeted retry.
+        if (this.#work !== observed) continue;
         if (!retry.targets.size) break;
         // Retry only the failures observed by callers, even if intervening work replaced a node.
         const targets = [...retry.targets].filter(([node, failure]) => node.failure === failure
