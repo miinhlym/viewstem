@@ -86,6 +86,39 @@ globalThis.rotatePending = async count => {
   globalThis.mounted = mounted;
 };
 
+globalThis.cancelledMount = async supersede => {
+  const runtime = createRuntime(), errors = [];
+  const cancellation = { code: 'CANCELLED', message: 'mount interrupted' };
+  let rejectOld, started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  runtime.registry.registerResourceSet(defineResourceSet({ id: 'cancel', version: '1', components: [
+    binding('Child', { ports: { value: text } }, () => {
+      if (!supersede) throw cancellation;
+      let first = true;
+      return { update() {}, setPending() {}, dispose() {}, whenRendered() {
+        if (!first) return;
+        first = false;
+        started();
+        return new Promise((_, reject) => { rejectOld = reject; });
+      } };
+    }),
+  ] }));
+  const renderer = createRenderer({ runtime, connectors: [connector] });
+  const mounted = renderer.mount({ target, inputs: { value: 'first' }, onError: e => errors.push(e.error.code),
+    source: { ports: { value: { kind: 'Value', schema: true } },
+      render: { id: 'child', componentRef: 'Child', inputs: { value: path('/ports/value') } } } });
+  const view = await mounted.ready;
+  let application = view.initial;
+  if (supersede) {
+    await waiting;
+    application = await view.setInputs({ value: 'second' });
+    rejectOld(cancellation);
+  }
+  const result = [await code(mounted.whenRendered()), await code(mounted.whenSettled(application)), errors, target.textContent];
+  await mounted.unmount(); await renderer.dispose(); await runtime.dispose();
+  return result;
+};
+
 globalThis.slotOnly = async () => {
   const runtime = createRuntime();
   let changeSlot, fail, savedEmit, releaseCleanup;
@@ -552,6 +585,13 @@ test('recovered nodes release historical projections while mounted', { timeout: 
   assert.ok(counts[0] > 16);
   assert.equal(counts[1], 1);
   await page.evaluate(() => globalThis.mounted.unmount());
+});
+
+test('active mount cancellation rejects both waits but obsolete work is ignored', { timeout: 10_000 }, async t => {
+  const page = await browserPage(t);
+  assert.deepEqual(await page.evaluate(() => globalThis.cancelledMount(false)),
+    ['CANCELLED', 'CANCELLED', [], '']);
+  assert.deepEqual(await page.evaluate(() => globalThis.cancelledMount(true)), ['success', 'success', [], '']);
 });
 
 test('later slot commits touch only that slot and await retired children', { timeout: 10_000 }, async t => {

@@ -182,7 +182,6 @@ class BrowserConnection {
 
   #reportFailure(node: MountedNode, cause: unknown) {
     if (!this.#live(node) || node.failure || this.#pendingFailures.has(node)) return;
-    if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'CANCELLED') return;
     const connector = node.binding && this.connectors.get(node.binding.connectorId);
     this.#pendingFailures.set(node, { error: createDiagnostic('render', cause).error,
       inputs: node.lastReadyInputs ?? node.snapshot.inputs, diagnosed: false, retained: !!connector?.retainFailure });
