@@ -123,6 +123,7 @@ test('selected app, caller-relative project and app-relative input paths work wi
   const other = join(f.root, 'other app');
   write(join(other, 'package.json'), { name: 'other', type: 'module' });
   install(other, 'ui', { version: '7.8.9-synthetic', inventory: [{ ...rows()[1], id: 'other.Only' }] });
+  install(other, 'core', { version: '7.0.0-synthetic', source: coreSource('ambiguous') });
   install(f.skill, 'ui', { version: '0.0.0-decoy', inventory: [{ ...rows()[1], id: 'decoy.Only' }] });
   const a = f.run(['ui', '--project', '../selected app'], { cwd: other });
   assert.equal(a.result[0].id, 'fixture.Button');
@@ -133,6 +134,10 @@ test('selected app, caller-relative project and app-relative input paths work wi
   assert.equal(valid.status, 0);
   assert.deepEqual(valid.versions, { core: '1.2.3-synthetic', ui: '4.5.6-synthetic' });
   assert.deepEqual(valid.contracts, { ui: true, custom: 0 });
+  resource(other);
+  const contradictory = f.run(['validate', 'resource.json'], { cwd: other });
+  error(contradictory, 'REFERENCE_NOT_FOUND', 1);
+  assert.deepEqual(contradictory.versions, { core: '7.0.0-synthetic' });
   error(f.run(['ui', '--project', 'absent']), 'FILE_ERROR', 2);
   const child = join(f.app, 'without manifest');
   mkdirSync(child);
