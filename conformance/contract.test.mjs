@@ -26,6 +26,7 @@ test('v1 obligations and checkpoint coverage are independent of observed rows', 
     s => s.manifest.cases[0].id = 'missing',
     s => s.values.push(s.values[0]),
     s => s.runtime[0].expected.pop(),
+    s => s.runtime.find(c => c.id === 'derived.cycle').input.cycleBinding.value = 'bad',
     s => delete s.runtime[0].input.accepted,
     s => s.cel[0].expected.value = '9007199254740992',
     s => s.runtime.find(c => c.id === 'query.fail').expected[1].expected = { status: 'success' },
@@ -72,8 +73,18 @@ test('one input-only Dart batch preserves explicit null, op and schema', async (
 });
 
 test('process success cannot hide a probe error, invalid output or missing file', async () => {
+  const runner = 'dart-values-experiment';
+  const cases = resolve().cases.filter(c => c.kind === 'value').slice(0, 3);
   for (const row of [{ actual: { status: 'internal' } }, { unexpected: 'boom', actual: { status: 'ready', value: 0 } }, {}]) {
-    await assert.rejects(runDart([], (_, output) => writeFile(output, JSON.stringify({ rows: [row] }))));
+    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+      [runner]: jobs => runDart(jobs, (_, output) => writeFile(output, JSON.stringify({ rows: [
+        { id: cases[0].id, actual: { status: 'ready', value: null } },
+        { id: cases[1].id, ...row },
+      ] }))),
+    });
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.rows.map(r => r.status), ['pass', 'fail', 'not-run']);
+    assert(report.diagnostics.some(d => d.id === cases[1].id && d.step === 'snapshot'));
   }
   await assert.rejects(runDart([], () => {}), { code: 'ENOENT' });
   await assert.rejects(runDart([], () => { throw Error('probe timeout'); }), /probe timeout/);

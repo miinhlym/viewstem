@@ -78,14 +78,17 @@ Diagnostics include runner, case ID, step, field path, expected and actual.
 - State starts missing, accepts an integer, rejects a string and preserves
   the integer. A ready null has a value field. Missing has none.
 - A Derived uses an inline Variable and updates after a write. The cycle
-  control must produce 8 before changing one path. Only rejection during
-  View creation counts. `INVALID_DEFINITION` is a JS regression assertion.
+  `control` checkpoint must produce a ready snapshot of 8 before changing
+  one path. Only rejection during View creation counts at `apply`.
+  For `derived.cycle`, `INVALID_DEFINITION` is a JS regression assertion.
+  The portable guarantee is rejection of the cycle.
 - CEL compilation must succeed before observing evaluation or cost failure.
 - Query records the request before releasing a controlled reply, then checks
   the settled snapshot and total count. The clock is frozen and no live
   transport is used. Action records the invocation outcome and host call count.
-- A JS case has a five-second asynchronous watchdog. Dart gets 60 seconds for
-  the whole batch with an 8 MiB result limit. CI bounds the command at two minutes.
+- A JS case has a five-second asynchronous watchdog. A synchronous JS loop
+  blocks local timers. CI bounds the whole command at two minutes. Dart gets
+  60 seconds for the whole batch. Each runner has an 8 MiB result limit.
 
 The [value contract](../docs/spec/10-value-contracts.md) governs equality.
 Test-only `$fixture` inputs encode top-level Set and Map at declared schema

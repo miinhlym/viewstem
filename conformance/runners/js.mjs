@@ -3,11 +3,6 @@ import { compileCel } from '@viewstem/core/cel';
 import { bindTestComponents } from '../../packages/core/test/fixtures/components.mjs';
 
 const observation = (step, actual) => ({ step, actual });
-const deferred = () => {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-};
 const errorCode = error => {
   if (typeof error?.code !== 'string') throw error;
   return { code: error.code };
@@ -57,8 +52,8 @@ function state(input) {
     const rows = [observation('before', cell.getSnapshot())];
     cell.write(input.accepted);
     rows.push(observation('accepted', cell.getSnapshot()));
-    let rejected;
-    try { cell.write(input.rejected); rejected = cell.getSnapshot(); }
+    let rejected = { accepted: true };
+    try { cell.write(input.rejected); }
     catch (error) { rejected = errorCode(error); }
     rows.push(observation('rejected', rejected), observation('after', cell.getSnapshot()));
     return rows;
@@ -125,7 +120,7 @@ function cel(input, budget = false) {
 }
 
 async function query(input, signal) {
-  const started = deferred(), reply = deferred(), requests = [];
+  const started = Promise.withResolvers(), reply = Promise.withResolvers(), requests = [];
   // An abort may precede createView returning and reaching the request wait.
   started.promise.catch(() => {});
   const abort = () => {

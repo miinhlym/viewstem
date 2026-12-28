@@ -25,9 +25,10 @@ export async function runDart(cases, execute = probe) {
     const { rows } = JSON.parse(await readFile(output, 'utf8'));
     assert(Array.isArray(rows), 'missing Dart rows');
     return rows.map(({ id, actual, ...extra }) => {
-      assert.deepEqual(extra, {}, `${id}: unexpected Dart probe fields`);
-      assert(actual?.status === 'ready' && Object.hasOwn(actual, 'value'), `${id}: invalid Dart observation`);
-      return { id, observations: [{ step: 'snapshot', actual }] };
+      // Only ready snapshots are eligible for this probe. Keep the ID and
+      // siblings on failure, without forwarding an experimental stack trace.
+      const valid = !Object.keys(extra).length && actual?.status === 'ready' && Object.hasOwn(actual, 'value');
+      return { id, observations: [{ step: 'snapshot', actual: valid ? actual : { status: 'internal' } }] };
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

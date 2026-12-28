@@ -113,6 +113,14 @@ export function resolve({ manifest, values, cel, runtime } = loadSources()) {
     const { fields, steps } = procedures[kind];
     assert.deepEqual(Object.keys(data.input).sort(), [...fields].sort(), `${id}: input fields`);
     assert.deepEqual(data.expected.map(o => o.step), steps, `${id}: checkpoints`);
+    if (kind === 'cycle') {
+      // A malformed literal can produce the same JS code as a cycle.
+      const { controlView, outputState, cycleBinding } = data.input;
+      assert.equal(outputState, 'total');
+      assert.deepEqual(controlView.states.n.inputs.n, { '@path': '/states/base' });
+      assert.deepEqual(controlView.states.total.inputs.n, { '@path': '/states/n' });
+      assert.deepEqual(cycleBinding, { state: 'n', port: 'n', value: { '@path': '/states/total' } });
+    }
     return { ...data, kind, required };
   });
   for (const kind of Object.keys(procedures)) assert(cases.some(c => c.kind === kind), `missing kind ${kind}`);
