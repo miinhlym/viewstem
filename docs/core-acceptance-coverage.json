@@ -594,6 +594,12 @@
           "tests": [
             "C11-refresh-follows-latest-input-and-forces-fresh-children"
           ]
+        },
+        {
+          "file": "packages/core/test/runtime-http.test.mjs",
+          "tests": [
+            "automatic Query during Login handles an input burst"
+          ]
         }
       ],
       "remaining": ""
@@ -1288,6 +1294,12 @@
           "tests": [
             "A11 running notification reentry ignores same connection without starting a second native call"
           ]
+        },
+        {
+          "file": "packages/core/test/runtime-ui-review.test.mjs",
+          "tests": [
+            "U06 A11 A12 A21 running anonymous Actions follow repeat keys and retain their original inputs"
+          ]
         }
       ],
       "remaining": ""
@@ -1313,6 +1325,12 @@
           "file": "packages/core/test/runtime-query.test.mjs",
           "tests": [
             "Q11/K16 cancelled parent Action propagates to its child refresh waiter while the shared Query keeps running"
+          ]
+        },
+        {
+          "file": "packages/core/test/runtime-ui-review.test.mjs",
+          "tests": [
+            "U06 A11 A12 A21 running anonymous Actions follow repeat keys and retain their original inputs"
           ]
         }
       ],
@@ -1488,6 +1506,12 @@
           "file": "packages/core/test/runtime-ui-review.test.mjs",
           "tests": [
             "A21 same internal action id in separate instances is independent and anonymous running duplicates are ignored"
+          ]
+        },
+        {
+          "file": "packages/core/test/runtime-ui-review.test.mjs",
+          "tests": [
+            "U06 A11 A12 A21 running anonymous Actions follow repeat keys and retain their original inputs"
           ]
         }
       ],
@@ -1681,6 +1705,12 @@
           "file": "packages/core/test/runtime-ui-review.test.mjs",
           "tests": [
             "M01 failed dynamic update preserves State, old tree and an in-flight Action connection"
+          ]
+        },
+        {
+          "file": "packages/core/test/runtime-ui-review.test.mjs",
+          "tests": [
+            "U06 A11 A12 A21 running anonymous Actions follow repeat keys and retain their original inputs"
           ]
         }
       ],
@@ -4210,6 +4240,13 @@
             "Q22/K23 replacing a fully successful View resets owner caches even with identical query inputs",
             "Q22/K16 conditional Component removal disposes its Query cache and recreated owner fetches both children"
           ]
+        },
+        {
+          "file": "packages/core/test/runtime-http.test.mjs",
+          "tests": [
+            "automatic Query during Login handles an input burst",
+            "automatic Query during Login handles owner disposal"
+          ]
         }
       ],
       "remaining": ""
@@ -4257,6 +4294,12 @@
           "file": "packages/core/test/url-state.test.mjs",
           "tests": [
             "K30-K32 declared datetime URL normalization and same-instant notifications"
+          ]
+        },
+        {
+          "file": "packages/core/test/runtime-http.test.mjs",
+          "tests": [
+            "typed date, time and datetime round-trip through HTTP params and JSON body"
           ]
         }
       ],

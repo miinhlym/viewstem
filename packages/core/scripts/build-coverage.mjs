@@ -21,6 +21,10 @@ assert.deepEqual(charts.map(row => row.id), ['X01', 'X02', 'X03', 'X04', 'X05', 
 const evidence = new Map();
 function add(id, entries) {
   assert(ids.has(id), `Unknown Core acceptance ID: ${id}`);
+  for (const { file, tests } of entries) {
+    assert(Array.isArray(tests) && tests.length > 0 && tests.every(name => typeof name === 'string' && name.trim()),
+      `Invalid Core test names: ${id} (${file})`);
+  }
   evidence.set(id, [...(evidence.get(id) ?? []), ...entries]);
 }
 
