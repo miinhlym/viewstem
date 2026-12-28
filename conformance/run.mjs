@@ -63,7 +63,7 @@ export async function execute({ runners, cases, contractVersion }, launch = adap
   return { ...report, contractVersion, errors, ok: report.ok && errors.length === 0 };
 }
 
-export async function main(load = resolve, launch = adapters) {
+export async function main(load = resolve, launch = adapters, selfTest) {
   let report;
   try {
     report = await execute(load(), launch);
@@ -77,6 +77,14 @@ export async function main(load = resolve, launch = adapters) {
       Object.assign(report, { contractVersion, rows, metrics });
     } catch (manifestError) {
       report.manifestError = manifestError.message;
+    }
+  }
+  // A failing self-test must never hide a more specific product mismatch.
+  if (selfTest && report.ok) {
+    try { selfTest(); }
+    catch (error) {
+      report.ok = false;
+      report.errors.push({ message: error.message });
     }
   }
   if (!report.ok) process.exitCode = 1;
@@ -94,9 +102,8 @@ function verify() {
   const result = spawnSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit', timeout: 30_000 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw Error('Conformance self-tests failed. See test output.');
-  return resolve();
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main(process.argv.includes('--verify') ? verify : resolve);
+  await main(resolve, adapters, process.argv.includes('--verify') ? verify : undefined);
 }

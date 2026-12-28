@@ -77,7 +77,7 @@ test('one input-only Dart batch preserves explicit null, op and schema', async (
     assert(batch.every(c => !Object.hasOwn(c, 'expected')));
     const { expected, ...fixture } = loadSources().values.find(c => c.id === 'D01/null-explicit');
     assert.deepEqual(batch.find(c => c.id === fixture.id), fixture);
-    await writeFile(output, JSON.stringify({ rows: [{ id: fixture.id, actual: expected }] }));
+    await writeFile(output, JSON.stringify({ rows: [{ id: fixture.id, actual: { status: 'ready', value: fixture.input } }] }));
   });
   assert.equal(launches, 1);
   assert.equal(rows[0].observations[0].actual.value, null);
@@ -169,7 +169,7 @@ test('an independent changed expectation fails the CLI with an actionable diff',
     job.cases = job.cases.filter(c => c.id === 'state.write');
     job.runners = ['js-core'];
     job.cases[0].expected.at(-1).expected.value = 99;
-    await main(() => job);
+    await main(() => job, undefined, () => { throw Error('must not mask the mismatch'); });
   `], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, CONFORMANCE_REPORT: '' } });
   assert.equal(child.status, 1, child.stderr);
   const { diagnostics } = JSON.parse(child.stdout);

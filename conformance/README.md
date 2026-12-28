@@ -17,8 +17,9 @@ npm run build
 npm run test:conformance
 ```
 
-The command runs negative tests with simulated Dart responses, then invokes
-the actual Dart probe once. Set `CONFORMANCE_REPORT` to a fresh file path for
+The command checks inputs, invokes the actual Dart probe once and checks the
+observations. If those pass, it runs self-tests with simulated Dart responses.
+Set `CONFORMANCE_REPORT` to a fresh file path for
 a JSON report. No output is written to the experiment's historical results.
 CI runs this once after the existing Node 24 build. Inspect SDK installation,
 dependency resolution and execution times separately. Compare cold and warm
