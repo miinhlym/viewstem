@@ -233,6 +233,21 @@ test('manual deployment allows deletion of baseline reports without admitting la
   assert.ok(restored.stderr.includes(report));
 });
 
+test('manual docs deployment rejects conformance changes mixed with CI maintenance', t => {
+  const { base, commit, select } = repository(t);
+  const sha = commit({
+    [guide]: 'Document the conformance command\n',
+    '.github/workflows/ci.yml': 'name: CI\n',
+    '.github/scripts/npm-release.test.mjs': '// Workflow assertions\n',
+    'conformance/manifest.json': '{"contractVersion":1}\n',
+  });
+  const blocked = select(sha, { base, through: base });
+  assert.equal(blocked.status, 1);
+  assert.equal(blocked.output, '');
+  assert.match(blocked.stderr, /Cannot prove that this commit contains only safe documentation changes/);
+  assert.match(blocked.stderr, /conformance\/manifest\.json/);
+});
+
 test('manual deployment recognizes the moved maintainer docs without allowing arbitrary docs paths', t => {
   const { commit, select } = repository(t);
   const base = commit({

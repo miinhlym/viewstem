@@ -11,7 +11,7 @@ use a pull request or manual dispatch to check them.
 
 - Node 22 and 24 build Core, DOM, Svelte, React, and UI. The compatibility jobs check Core, DOM, React, and Svelte types and installed-package consumers, including the independent DOM and mixed-rendering fixtures.
 - Chromium runs the Core, DOM, React, and Svelte browser tests and the UI tarball consumer tests. The UI suite covers plain JS, React, Vue and Svelte hosts, the original JSON for all 66 families, and date and table State and events.
-- Node 24 also runs the release and deployment automation tests.
+- Node 24 also runs the release and deployment automation tests and [shared conformance cases](../conformance/README.md). The Dart VM probe checks selected values only. Dart Core remains a separate milestone.
 - **CI complete** requires both compatibility and browser jobs to pass.
 
 CI uses Playwright Chromium’s headless shell.
@@ -57,6 +57,7 @@ full suite even when no website files changed.
 | Browser UI catalog, generated contracts, styles, or fixtures | `npm run check:ui` |
 | Website UI, content, navigation, or examples | Follow the [website maintenance guide](../apps/docs/README.md#choose-checks-by-the-changed-boundary) for source owners and targeted checks |
 | CI configuration | `npm run test:ci`; validate workflow syntax and run the affected browser checks described above |
+| Shared cases, runners or comparator | Build Core, restore the locked [Dart probe dependencies](../conformance/README.md#replay), then run `npm run test:conformance`. Review changes to required coverage and expectations against the named specifications. |
 | Package metadata or license files only | Build the affected package and run its installed-package check. Use `npm run test:package` for Core, `npm run test:dom:package` for DOM (after building Core, DOM, Svelte, and UI), or `npm run test:svelte:package` for Svelte. For UI, run `npm run check:ui` and inspect `npm pack --dry-run -w @viewstem/ui`. |
 | Community documentation or templates only | Check links, examples, JSON/YAML syntax where applicable, and `git diff --check` |
 

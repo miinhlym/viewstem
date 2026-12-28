@@ -1,0 +1,176 @@
+[
+  {
+    "id": "state.write",
+    "input": {"name":"count","declaration":{"schema":{"type":"integer"}},"accepted":2,"rejected":"3"},
+    "expected": [
+      {"step":"before","expected":{"status":"missing"}},
+      {"step":"accepted","expected":{"status":"ready","value":2}},
+      {"step":"rejected","expected":{"code":"TYPE_MISMATCH"}},
+      {"step":"after","expected":{"status":"ready","value":2}}
+    ]
+  },
+  {
+    "id": "derived.total",
+    "input": {
+      "view": {
+        "states": {
+          "n": {"kind":"State","schema":{"type":"integer"},"initial":2},
+          "total": {
+            "kind": "Derived",
+            "schema": {"type":"integer"},
+            "variable": {
+              "ports": {"n":{"kind":"Value","schema":{"type":"integer"},"required":true}},
+              "expression": "n * 2"
+            },
+            "inputs": {"n":{"@path":"/states/n"}}
+          }
+        },
+        "render": {"id":"leaf","componentRef":"ConformanceLeaf"}
+      },
+      "outputState": "total",
+      "write": {"state":"n","value":3}
+    },
+    "expected": [
+      {"step":"initial","expected":{"status":"ready","value":4}},
+      {"step":"updated","expected":{"status":"ready","value":6}}
+    ]
+  },
+  {
+    "id": "derived.cycle",
+    "input": {
+      "controlView": {
+        "states": {
+          "base": {"kind":"State","schema":{"type":"integer"},"initial":2},
+          "n": {
+            "kind": "Derived",
+            "schema": {"type":"integer"},
+            "variable": {
+              "ports": {"n":{"kind":"Value","schema":{"type":"integer"},"required":true}},
+              "expression": "n * 2"
+            },
+            "inputs": {"n":{"@path":"/states/base"}}
+          },
+          "total": {
+            "kind": "Derived",
+            "schema": {"type":"integer"},
+            "variable": {
+              "ports": {"n":{"kind":"Value","schema":{"type":"integer"},"required":true}},
+              "expression": "n * 2"
+            },
+            "inputs": {"n":{"@path":"/states/n"}}
+          }
+        },
+        "render": {"id":"leaf","componentRef":"ConformanceLeaf"}
+      },
+      "outputState": "total",
+      "cycleBinding": {"state":"n","port":"n","value":{"@path":"/states/total"}}
+    },
+    "expected": [
+      {"step":"control","expected":{"status":"ready","value":8}},
+      {"step":"apply","expected":{"code":"INVALID_DEFINITION"}}
+    ]
+  },
+  {
+    "id": "cel.limit",
+    "input": {
+      "expression": "xs.all(x, x > 0) || true",
+      "options": {"inputs":{"xs":{"type":"array","items":{"type":"integer"}}},"output":{"type":"boolean"},"cost":30},
+      "bindings": {
+        "xs": [
+          1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+          1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+          1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+          1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+          1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+        ]
+      }
+    },
+    "expected": [{"step":"evaluate","expected":{"code":"LIMIT_EXCEEDED"}}]
+  },
+  {
+    "id": "query.ok",
+    "input": {
+      "resources": [
+        {
+          "kind": "Query",
+          "id": "q",
+          "spec": {
+            "sources": {
+              "main": {
+                "datasource": {"kind":"Http","baseUrl":"https://example.test"},
+                "request": {"method":"GET","path":"/q"}
+              }
+            },
+            "transform": {"input":{"@path":"/sources/main"}}
+          }
+        }
+      ],
+      "view": {"queries":{"result":{"queryRef":"q"}},"render":{"id":"leaf","componentRef":"ConformanceLeaf"}},
+      "query": "result",
+      "reply": {"response":{"status":200,"headers":{},"body":7}}
+    },
+    "expected": [
+      {"step":"request","expected":{"count":1,"method":"GET","path":"/q"}},
+      {"step":"settled","expected":{"count":1,"status":"success","data":7}}
+    ]
+  },
+  {
+    "id": "query.fail",
+    "input": {
+      "resources": [
+        {
+          "kind": "Query",
+          "id": "q",
+          "spec": {
+            "sources": {
+              "main": {
+                "datasource": {"kind":"Http","baseUrl":"https://example.test"},
+                "request": {"method":"GET","path":"/q"}
+              }
+            },
+            "transform": {"input":{"@path":"/sources/main"}}
+          }
+        }
+      ],
+      "view": {"queries":{"result":{"queryRef":"q"}},"render":{"id":"leaf","componentRef":"ConformanceLeaf"}},
+      "query": "result",
+      "reply": {"error":{"code":"HTTP_ERROR","message":"Controlled conformance failure"}}
+    },
+    "expected": [
+      {"step":"request","expected":{"count":1,"method":"GET","path":"/q"}},
+      {"step":"settled","expected":{"count":1,"status":"error","code":"HTTP_ERROR"}}
+    ]
+  },
+  {
+    "id": "action.default",
+    "input": {
+      "action": {
+        "kind": "Action",
+        "id": "echo",
+        "spec": {
+          "ports": {"label":{"kind":"Value","schema":{"type":"string"},"default":"fallback"}},
+          "output": {"schema":{"type":"string"}}
+        }
+      },
+      "view": {"render":{"id":"leaf","componentRef":"ConformanceLeaf"}},
+      "call": {"actionRef":"echo"}
+    },
+    "expected": [{"step":"invoke","expected":{"value":"fallback"}},{"step":"calls","expected":1}]
+  },
+  {
+    "id": "action.invalid",
+    "input": {
+      "action": {
+        "kind": "Action",
+        "id": "echo",
+        "spec": {
+          "ports": {"label":{"kind":"Value","schema":{"type":"string"},"default":"fallback"}},
+          "output": {"schema":{"type":"string"}}
+        }
+      },
+      "view": {"render":{"id":"leaf","componentRef":"ConformanceLeaf"}},
+      "call": {"actionRef":"echo","inputs":{"label":7}}
+    },
+    "expected": [{"step":"invoke","expected":{"code":"TYPE_MISMATCH"}},{"step":"calls","expected":0}]
+  }
+]

@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Ajv from 'ajv';
+
+const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const ajv = new Ajv({ strict: true, ownProperties: true });
+const schema = read('./schema/case.json');
+const manifestSchema = ajv.compile(schema);
+const caseSchema = ajv.compile(schema.definitions.resolved);
+const resultSchema = ajv.compile(read('./schema/result.json'));
+
+function validate(check, value, label) {
+  if (!check(value)) throw Error(`${label}: ${ajv.errorsText(check.errors)}`);
+}
+
+export function validateResult(result, runner) {
+  validate(resultSchema, result, runner);
+  assert.equal(result.runner, runner, 'wrong runner');
+}
+
+// Step order is part of the contract. The order in which cases finish is not.
+const procedures = {
+  value: { fields: ['op', 'schema', 'value'], steps: ['snapshot'] },
+  state: { fields: ['name', 'declaration', 'accepted', 'rejected'], steps: ['before', 'accepted', 'rejected', 'after'] },
+  derived: { fields: ['view', 'outputState', 'write'], steps: ['initial', 'updated'] },
+  cycle: { fields: ['controlView', 'cycleBinding', 'outputState'], steps: ['control', 'apply'] },
+  cel: { fields: ['expression', 'bindings'], steps: ['evaluate'] },
+  budget: { fields: ['expression', 'bindings', 'options'], steps: ['evaluate'] },
+  query: { fields: ['resources', 'view', 'query', 'reply'], steps: ['request', 'settled'] },
+  action: { fields: ['action', 'view', 'call'], steps: ['invoke', 'calls'] },
+};
+
+function unique(rows, label) {
+  const index = new Map();
+  for (const row of rows) {
+    assert(typeof row.id === 'string' && row.id && !index.has(row.id), `${label}: invalid or duplicate ID ${row.id}`);
+    index.set(row.id, row);
+  }
+  return index;
+}
+
+function primitive(value) {
+  return value === null || ['string', 'boolean'].includes(typeof value)
+    || (Number.isSafeInteger(value) && !Object.is(value, -0));
+}
+
+// The probe decodes recursively and constructs native collections. Reject
+// ambiguities before native constructors can discard duplicates or tags.
+function valueCase({ id, op, schema, input, expected }) {
+  assert.equal(op, 'accept');
+  assert(schema && typeof schema === 'object' && !Array.isArray(schema), id);
+  assert.equal(expected.status, 'ready');
+  assert(Object.hasOwn(expected, 'value'), id);
+  const type = schema['x-viewstem-type'];
+  if (type === 'set') {
+    assert.deepEqual(input, { $fixture: 'set', values: input.values });
+    const members = input.values;
+    assert(Array.isArray(members) && members.every(primitive) && new Set(members).size === members.length, id);
+  } else if (type === 'map') {
+    assert.deepEqual(input, { $fixture: 'map', entries: input.entries });
+    assert(Array.isArray(input.entries), id);
+    const seen = new Set();
+    for (const pair of input.entries) {
+      assert(Array.isArray(pair) && pair.length === 2 && primitive(pair[1]), id);
+      const key = pair[0];
+      assert(typeof key === 'string' || (typeof key === 'number' && (primitive(key) || key === 1.5)), id);
+      assert(!seen.has(key), `${id}: duplicate key`);
+      seen.add(key);
+    }
+  } else if (type === 'date') {
+    assert.match(input, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(new Date(input).toISOString().slice(0, 10), input);
+  } else {
+    assert(type === undefined && primitive(input), `${id}: unsupported shared value`);
+  }
+  return { id, input: { op, schema, value: input }, expected: [{ step: 'snapshot', expected }] };
+}
+
+function celCase({ id, expression, bindings, expected }) {
+  assert.deepEqual(bindings, {});
+  assert.equal(expected.type, 'int');
+  assert.equal(typeof expression, 'string');
+  const value = Number(expected.value);
+  assert(primitive(value) && String(value) === expected.value, `${id}: unsafe CEL integer`);
+  return { id, input: { expression, bindings }, expected: [{ step: 'evaluate', expected: { value } }] };
+}
+
+export function loadSources() {
+  const values = read('../experiments/t1-dart-values/fixtures.json');
+  assert.equal(values.format, 'private-host-fixture-v1-not-production-wire');
+  return {
+    manifest: read('./manifest.json'),
+    values: values.cases,
+    cel: read('../packages/core/test/cel-golden.json'),
+    runtime: read('./cases/runtime.json'),
+  };
+}
+
+export function resolve({ manifest, values, cel, runtime } = loadSources()) {
+  validate(manifestSchema, manifest, 'manifest');
+  const { runners, contractVersion } = manifest;
+  unique(manifest.cases, 'manifest');
+  const sources = { values: unique(values, 'values'), cel: unique(cel, 'cel'), runtime: unique(runtime, 'runtime') };
+  const cases = manifest.cases.map(({ id, kind, source, required }) => {
+    assert(Object.hasOwn(procedures, kind), `${id}: unknown kind`);
+    assert.equal(source, kind === 'value' ? 'values' : kind === 'cel' ? 'cel' : 'runtime', id);
+    assert(required.includes('js-core') && required.every(r => runners.includes(r)), id);
+    assert.equal(required.includes('dart-values-experiment'), kind === 'value', id);
+    const row = sources[source].get(id);
+    assert(row, `${id}: missing source`);
+    const data = source === 'values' ? valueCase(row) : source === 'cel' ? celCase(row) : row;
+    validate(caseSchema, data, id);
+    const { fields, steps } = procedures[kind];
+    assert.deepEqual(Object.keys(data.input).sort(), [...fields].sort(), `${id}: input fields`);
+    assert.deepEqual(data.expected.map(o => o.step), steps, `${id}: checkpoints`);
+    return { ...data, kind, required };
+  });
+  for (const kind of Object.keys(procedures)) assert(cases.some(c => c.kind === kind), `missing kind ${kind}`);
+  const selected = new Set(manifest.cases.filter(c => c.source === 'runtime').map(c => c.id));
+  for (const id of sources.runtime.keys()) assert(selected.has(id), `unselected runtime case ${id}`);
+  for (const kind of ['query', 'action']) {
+    const outcomes = cases.filter(c => c.kind === kind).map(c => {
+      const result = c.expected[kind === 'query' ? 1 : 0].expected;
+      return Object.hasOwn(result, 'code') ? 'failure' : 'success';
+    });
+    assert.equal(new Set(outcomes).size, 2, `${kind}: require success and failure`);
+  }
+  return { runners, contractVersion, cases };
+}

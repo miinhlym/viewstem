@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import test from 'node:test';
+import { loadSources, resolve, validateResult } from './contract.mjs';
+import { execute, observeJS } from './run.mjs';
+import { runDart } from './runners/dart-values.mjs';
+
+test('manifest references point to existing spec sections or decision IDs', async () => {
+  for (const { spec } of loadSources().manifest.cases) {
+    const [path, section] = spec.split('#');
+    const source = await readFile(new URL('../' + path, import.meta.url), 'utf8');
+    assert(source.includes(section), spec);
+  }
+});
+
+test('v1 obligations and checkpoint coverage are independent of observed rows', () => {
+  const { cases } = resolve();
+  assert.equal(cases.length, 19);
+  assert.equal(cases.filter(c => c.required.includes('dart-values-experiment')).length, 10);
+  for (const mutate of [
+    s => s.manifest.contractVersion++,
+    s => s.manifest.cases.push(s.manifest.cases[0]),
+    s => s.manifest.cases[0].required.pop(),
+    s => s.manifest.cases[0].source = 'runtime',
+    s => s.manifest.cases[0].id = 'missing',
+    s => s.values.push(s.values[0]),
+    s => s.runtime[0].expected.pop(),
+    s => delete s.runtime[0].input.accepted,
+    s => s.cel[0].expected.value = '9007199254740992',
+    s => s.runtime.find(c => c.id === 'query.fail').expected[1].expected = { status: 'success' },
+  ]) {
+    const sources = loadSources();
+    mutate(sources);
+    assert.throws(() => resolve(sources), mutate.toString());
+  }
+  assert.throws(() => validateResult({ contractVersion: 1, runner: 'other', rows: [] }, 'js-core'));
+  assert.throws(() => validateResult({ contractVersion: 1, runner: 'js-core', rows: [{}] }, 'js-core'));
+});
+
+test('reject ambiguous shared inputs before either native decoder can erase evidence', () => {
+  for (const [id, input] of [
+    ['D01/null-explicit', { $fixture: 'undefined' }],
+    ['D02/falsy-zero', -0],
+    ['D02/falsy-zero', 2 ** 53],
+    ['D12/Set-null', { $fixture: 'set', values: [null, null] }],
+    ['D12/Set-null', { $fixture: 'set', values: [{}] }],
+    ['D16/Map-null-value', { $fixture: 'map', entries: [[1, 0], [1, 1]] }],
+    ['D16/Map-null-value', { $fixture: 'map', entries: [['a', { $fixture: 'nan' }]] }],
+    ['D30/date-valid-49', '2026-02-30'],
+  ]) {
+    const sources = loadSources();
+    sources.values.find(c => c.id === id).input = input;
+    assert.throws(() => resolve(sources), `invalid input for ${id}`);
+  }
+});
+
+test('one input-only Dart batch preserves explicit null, op and schema', async () => {
+  const cases = resolve().cases.filter(c => c.kind === 'value');
+  let launches = 0;
+  const rows = await runDart(cases, async (input, output) => {
+    launches++;
+    const batch = JSON.parse(await readFile(input, 'utf8')).cases;
+    assert.equal(batch.length, cases.length);
+    assert(batch.every(c => !Object.hasOwn(c, 'expected')));
+    const { expected, ...fixture } = loadSources().values.find(c => c.id === 'D01/null-explicit');
+    assert.deepEqual(batch.find(c => c.id === fixture.id), fixture);
+    await writeFile(output, JSON.stringify({ rows: [{ id: fixture.id, actual: expected }] }));
+  });
+  assert.equal(launches, 1);
+  assert.equal(rows[0].observations[0].actual.value, null);
+});
+
+test('process success cannot hide a probe error, invalid output or missing file', async () => {
+  for (const row of [{ actual: { status: 'internal' } }, { unexpected: 'boom', actual: { status: 'ready', value: 0 } }, {}]) {
+    await assert.rejects(runDart([], (_, output) => writeFile(output, JSON.stringify({ rows: [row] }))));
+  }
+  await assert.rejects(runDart([], () => {}), { code: 'ENOENT' });
+  await assert.rejects(runDart([], () => { throw Error('probe timeout'); }), /probe timeout/);
+  await assert.rejects(observeJS({ id: 'stuck' }, () => new Promise(() => {}), 5), /stuck: JS case timed out/);
+});
+
+test('a required new runner cannot pass without producing results', async () => {
+  const job = resolve();
+  job.runners.push('new');
+  job.cases[0].required.push('new');
+  const report = await execute(job, Object.fromEntries(job.runners.map(id => [id, async () => []])));
+  assert.equal(report.ok, false);
+  assert.equal(report.metrics.new['not-run'], 1);
+});
+
+test('setup failures cannot stand in for expected public errors', async () => {
+  const { cases } = resolve();
+  const control = cases.find(c => c.kind === 'cycle');
+  control.input.controlView.render.componentRef = 'UnknownComponent';
+  await assert.rejects(observeJS(control));
+  const budget = cases.find(c => c.kind === 'budget');
+  budget.input.options.cost = 0;
+  await assert.rejects(observeJS(budget), { code: 'INVALID_LIMIT' });
+  const ok = cases.find(c => c.kind === 'state');
+  const report = await execute({ runners: ['js-core'], contractVersion: 1, cases: [control, ok, budget] });
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.errors.map(e => e.id), [control.id, budget.id]);
+  assert.equal(report.metrics['js-core'].pass, 1);
+});
+
+test('a Query that never reaches the executor cannot hang the suite', async () => {
+  const query = resolve().cases.find(c => c.kind === 'query');
+  delete query.input.view.queries;
+  await assert.rejects(observeJS(query, undefined, 100), /JS case timed out/);
+});
+
+test('an independent changed expectation fails the CLI with an actionable diff', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { resolve } from './contract.mjs';
+    import { main } from './run.mjs';
+    const job = resolve();
+    job.cases = job.cases.filter(c => c.id === 'state.write');
+    job.runners = ['js-core'];
+    job.cases[0].expected.at(-1).expected.value = 99;
+    await main(() => job);
+  `], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, CONFORMANCE_REPORT: '' } });
+  assert.equal(child.status, 1, child.stderr);
+  const { diagnostics } = JSON.parse(child.stdout);
+  assert(diagnostics.some(d => d.runner === 'js-core' && d.id === 'state.write' && d.step === 'after'
+    && d.path.includes('value') && d.expected === 99 && d.actual === 2), child.stdout);
+});

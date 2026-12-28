@@ -1,0 +1,75 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { resolve } from './contract.mjs';
+import { compare } from './compare.mjs';
+import { runJS } from './runners/js.mjs';
+import { runDart } from './runners/dart-values.mjs';
+
+export async function observeJS(job, run = runJS, milliseconds = 5000) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = Error(`${job.id}: JS case timed out`);
+      controller.abort(error);
+      reject(error);
+    }, milliseconds);
+  });
+  try {
+    return { id: job.id, observations: await Promise.race([run(job, controller.signal), deadline]) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const adapters = {
+  'js-core': async (jobs, onFailure) => {
+    const rows = [];
+    for (const job of jobs) {
+      try {
+        rows.push(await observeJS(job));
+      } catch (error) {
+        onFailure(job.id, error);
+      }
+    }
+    return rows;
+  },
+  'dart-values-experiment': jobs => runDart(jobs),
+};
+
+export async function execute({ runners, cases, contractVersion }, launch = adapters) {
+  const results = [], errors = [];
+  for (const runner of runners) {
+    try {
+      if (!Object.hasOwn(launch, runner)) throw Error('unknown runner');
+      const jobs = cases.filter(c => c.required.includes(runner))
+        .map(({ id, kind, input }) => ({ id, kind, input: structuredClone(input) }));
+      if (!jobs.length) throw Error('empty selection');
+      const onFailure = (id, error) => errors.push({ runner, id, message: error?.message ?? String(error) });
+      const result = { contractVersion, runner, rows: await launch[runner](jobs, onFailure) };
+      results.push(result);
+    } catch (error) {
+      errors.push({ runner, message: error?.message ?? String(error) });
+    }
+  }
+  const report = compare(cases, runners, results);
+  return { ...report, contractVersion, errors, ok: report.ok && errors.length === 0 };
+}
+
+export async function main(load = resolve, launch = adapters) {
+  let report;
+  try {
+    report = await execute(load(), launch);
+  } catch (error) {
+    report = { ok: false, errors: [{ message: error.message }] };
+  }
+  if (!report.ok) process.exitCode = 1;
+  console.log(JSON.stringify(report.ok ? report.metrics : report, null, 2));
+  if (process.env.CONFORMANCE_REPORT) {
+    await mkdir(dirname(process.env.CONFORMANCE_REPORT), { recursive: true });
+    await writeFile(process.env.CONFORMANCE_REPORT, JSON.stringify(report, null, 2) + '\n');
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

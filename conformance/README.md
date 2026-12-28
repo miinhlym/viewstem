@@ -1,0 +1,129 @@
+# Viewstem conformance v1
+
+These checks compare public JS Core behavior with reviewed expectations. The
+[Dart VM experiment](../experiments/t1-dart-values/README.md) runs the same
+ten value inputs. It has no product Runtime or CEL implementation. The other
+nine JS cases are unsupported by that probe. Existing unit and browser suites
+still run.
+
+## Replay
+
+Use Node 22 or 24 and Dart 3.13.5. From the repository root run
+
+```sh
+npm ci --ignore-scripts
+npm run build
+(cd experiments/t1-dart-values && dart pub get --enforce-lockfile)
+npm run test:conformance
+```
+
+The command runs negative tests with simulated Dart responses, then invokes
+the actual Dart probe once. Set `CONFORMANCE_REPORT` to a fresh file path for
+a JSON report. No output is written to the experiment's historical results.
+CI runs this once after the existing Node 24 build. Inspect SDK installation,
+dependency resolution and execution times separately. Compare cold and warm
+runs against the same revision without these steps. Keep the [five-minute
+CI target](../docs/verification.md#time-budget). Revisit placement if the
+compatibility job reaches nine of its ten minutes. Failed runs retain evidence
+for three days. A missing report requires checking the failed step's log.
+
+## Contract and selection
+
+[manifest.json](manifest.json) sets required runner IDs before dispatch.
+Its spec strings identify repository documents and headings or decision IDs.
+Review any reduced coverage or changed source expectation against those
+contracts. Record unresolved questions in the issue before adding a case.
+Never regenerate expectations from observed results.
+
+[Case schema](schema/case.json) and [result schema](schema/result.json)
+use JSON Schema draft 7. [contract.mjs](contract.mjs) resolves three aliases
+and checks the fields and checkpoint order for each procedure. An alias
+can serve many rows. Each file must have unique IDs and each selected ID
+must be globally unique. Additive data retains v1. Changes to meaning,
+required fields or checkpoint shape require a coordinated version bump in
+the manifest, schemas and adapters. Unknown versions fail.
+
+| Source | Input and expectation owner |
+| --- | --- |
+| values | [Host value fixtures](../experiments/t1-dart-values/fixtures.json). Each selected accept row supplies the schema, native input recipe and expected snapshot. |
+| cel | [Engine cases](../packages/core/test/cel-golden.json). C01 has empty bindings. Convert its reviewed decimal integer to a JS number only on an exact safe round trip. |
+| runtime | [Runtime scenarios](cases/runtime.json). Each row holds the original DSL data and ordered checkpoints for a fixed procedure. |
+
+Each runner receives only `{id, kind, input}` rows. For values, input is
+`{op, schema, value}`. The Dart launcher converts each to
+`{id, op, schema, input: value}` in the probe's cases array. It checks
+for internal errors even on exit zero. The coordinator adds the runner
+identity and version to fresh results. Example envelope
+
+```json
+{
+  "contractVersion": 1,
+  "runner": "js-core",
+  "rows": [{
+    "id": "D01/null-explicit",
+    "observations": [{"step": "snapshot", "actual": {"status": "ready", "value": null}}]
+  }]
+}
+```
+
+[compare.mjs](compare.mjs) joins cases by ID and checks every observation
+against its expected counterpart. Arrival order across cases is irrelevant.
+Missing required rows are `not-run`. Mismatches are `fail`. Both fail CI,
+as do infrastructure errors, malformed output, duplicates and unknown rows.
+Only full matches count as `pass`. Unassigned pairs are `unsupported`.
+Diagnostics include runner, case ID, step, field path, expected and actual.
+
+## Observation boundaries
+
+- State starts missing, accepts an integer, rejects a string and preserves
+  the integer. A ready null has a value field. Missing has none.
+- A Derived uses an inline Variable and updates after a write. The cycle
+  control must produce 8 before changing one path. Only rejection during
+  View creation counts. `INVALID_DEFINITION` is a JS regression assertion.
+- CEL compilation must succeed before observing evaluation or cost failure.
+- Query records the request before releasing a controlled reply, then checks
+  the settled snapshot and total count. The clock is frozen and no live
+  transport is used. Action records the invocation outcome and host call count.
+- A JS case has a five-second asynchronous watchdog. Dart gets 60 seconds for
+  the whole batch with an 8 MiB result limit. CI bounds the command at two minutes.
+
+The [value contract](../docs/spec/10-value-contracts.md) governs equality.
+Test-only `$fixture` inputs encode top-level Set and Map at declared schema
+positions. Reject duplicates before native conversion. Output uses `$set`
+and `$map`. Ignore collection insertion order, retain array order and
+distinguish number keys from string keys. The shared subset accepts primitive
+members, safe integers, the fractional Map key 1.5 and canonical calendar
+dates. Nested tagged objects and identity-sensitive Sets are excluded.
+Add membership observations in the native runner before adding object Sets.
+These encodings have no meaning in the product wire format.
+
+## Extending coverage
+
+To add a runtime case, follow `action.invalid`. Add one row with a unique ID,
+the Action and View definitions, a call with invalid input, and expected
+`invoke` and `calls` observations. Add its manifest entry with source
+`runtime`, kind `action`, the Action spec and required runner `js-core`.
+For imported cases select an existing ID without copying its payload.
+Update the reviewed coverage count in contract.test.mjs. Replay the command
+and deliberately change an expectation in a test to check the reported diff.
+
+To add a language, implement a fixed adapter in runners/, register its ID
+in run.mjs and the manifest, and assign the supported cases. Keep a future
+Dart Core ID separate from the experiment. Verify missing output fails
+and check all assigned cases. Extend the procedure table only for a new
+behavior. Do not put runner scripts in cases.
+
+## Historical Dart CEL discrepancies
+
+The following links point to expected and actual observations from the
+historical candidate. All seven remain unresolved for that candidate.
+They are excluded from current pass counts. Reconcile each against the
+specification when a Dart CEL implementation is selected.
+
+[C05](../experiments/t1-values/results/dart.json#L59),
+[C08](../experiments/t1-values/results/dart.json#L96),
+[C11](../experiments/t1-values/results/dart.json#L132),
+[C14](../experiments/t1-values/results/dart.json#L171),
+[C17](../experiments/t1-values/results/dart.json#L219),
+[C21](../experiments/t1-values/results/dart.json#L270),
+[C22](../experiments/t1-values/results/dart.json#L283).

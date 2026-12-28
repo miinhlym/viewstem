@@ -1,0 +1,25 @@
+{
+  "contractVersion": 1,
+  "runners": ["js-core", "dart-values-experiment"],
+  "cases": [
+    { "id": "D01/null-explicit", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U02", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D02/falsy-zero", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#값 검증의 공통 기본 규칙", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D02/falsy-false", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#값 검증의 공통 기본 규칙", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D02/falsy-empty", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#값 검증의 공통 기본 규칙", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D12/Set-null", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U05", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D16/Map-null-value", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U06", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D18/Map-string-number-fraction", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U08", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D20/safe-integer--9007199254740991", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#integer의 안전 정수 범위", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D20/safe-integer-9007199254740991", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#integer의 안전 정수 범위", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D30/date-valid-49", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U14", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "state.write", "kind": "state", "source": "runtime", "spec": "docs/spec/10-value-contracts.md#U07", "required": ["js-core"] },
+    { "id": "derived.total", "kind": "derived", "source": "runtime", "spec": "docs/spec/03-variable-type.md#10.3", "required": ["js-core"] },
+    { "id": "derived.cycle", "kind": "cycle", "source": "runtime", "spec": "docs/spec/09-state-store-and-url.md#Store 주소·관찰·reaction의 현행 매핑", "required": ["js-core"] },
+    { "id": "C01", "kind": "cel", "source": "cel", "spec": "docs/core-cel.md#값과 스키마", "required": ["js-core"] },
+    { "id": "cel.limit", "kind": "budget", "source": "runtime", "spec": "docs/core-cel.md#제한과 재현성", "required": ["js-core"] },
+    { "id": "query.ok", "kind": "query", "source": "runtime", "spec": "docs/spec/02-query.md#10.2", "required": ["js-core"] },
+    { "id": "query.fail", "kind": "query", "source": "runtime", "spec": "docs/spec/02-query.md#10.2", "required": ["js-core"] },
+    { "id": "action.default", "kind": "action", "source": "runtime", "spec": "docs/spec/04-action.md#10.4", "required": ["js-core"] },
+    { "id": "action.invalid", "kind": "action", "source": "runtime", "spec": "docs/spec/04-action.md#10.4", "required": ["js-core"] }
+  ]
+}
