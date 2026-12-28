@@ -268,7 +268,6 @@ test('manual deployment recognizes the moved maintainer docs without allowing ar
     'docs/spec/04-action.md': 'Action contract\n',
     'docs/spec/06-composition-examples.md': 'Composition examples\n',
     'docs/spec/09-state-store-and-url.md': 'State and URL\n',
-    'experiments/t3-application/README.md': 'Historical reproduction instructions\n',
   });
   const active = { base, through: base };
   const allowed = select(sha, active);
@@ -279,6 +278,19 @@ test('manual deployment recognizes the moved maintainer docs without allowing ar
   const blocked = select(unknown, active);
   assert.notEqual(blocked.status, 0);
   assert.match(blocked.stderr, /docs\/unclassified\.md/);
+});
+
+test('manual deployment permits retirement of an experiment guide but rejects its return', t => {
+  const { commit, select } = repository(t);
+  const guide = 'experiments/t3-application/README.md';
+  const base = commit({ [guide]: 'Historical reproduction instructions\n' });
+  const active = { base, through: base };
+  const removed = commit({ [guide]: null });
+  assert.equal(select(removed, active).status, 0);
+  const restored = select(commit({ [guide]: 'New experiment\n' }), active);
+  assert.equal(restored.status, 1);
+  assert.ok(restored.stderr.includes(guide));
+  assert.equal(restored.output, '');
 });
 
 test('manual deployment accepts retired paths in history and rejects their return', t => {

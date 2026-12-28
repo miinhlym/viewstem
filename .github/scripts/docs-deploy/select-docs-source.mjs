@@ -57,17 +57,6 @@ const maintenancePaths = new Set([
   'docs/releasing.md',
   'docs/verification.md',
   'docs/VIEWSTEM-SPEC.md',
-  'experiments/t1-cel-patch/README.md',
-  'experiments/t1-values/README.md',
-  'experiments/t2-composite-query/README.md',
-  'experiments/t2-http-boundary/README.md',
-  'experiments/t2-query-http/README.md',
-  'experiments/t2-query-polling/README.md',
-  'experiments/t2-query-races/README.md',
-  'experiments/t2-url-races/README.md',
-  'experiments/t3-application/README.md',
-  'experiments/t4-charts/README.md',
-  'experiments/verification/README.md',
   'skills/README.md',
 ]);
 // A deployed baseline can predate these moves. Accept the old paths in its
@@ -94,6 +83,17 @@ const retiredMaintenancePaths = new Set([
   'docs/history/decision-register.md',
   'docs/spec/08-readiness-conformance.md',
   'docs/spec/09-preserved-contracts.md',
+  'experiments/t1-cel-patch/README.md',
+  'experiments/t1-values/README.md',
+  'experiments/t2-composite-query/README.md',
+  'experiments/t2-http-boundary/README.md',
+  'experiments/t2-query-http/README.md',
+  'experiments/t2-query-polling/README.md',
+  'experiments/t2-query-races/README.md',
+  'experiments/t2-url-races/README.md',
+  'experiments/t3-application/README.md',
+  'experiments/t4-charts/README.md',
+  'experiments/verification/README.md',
 ]);
 
 export async function selectSource(env) {

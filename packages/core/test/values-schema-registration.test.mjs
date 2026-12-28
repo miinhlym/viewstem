@@ -1,4 +1,4 @@
-// Expectations promoted from experiments/t1-values/schema-registration.mjs; execution uses production modules only.
+// Expectations promoted from https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/schema-registration.mjs; execution uses production modules only.
 import assert from 'node:assert/strict';
 import { ajv } from '../src/values.mjs';
 import { compileSchema } from '../src/schema.mjs';

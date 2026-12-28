@@ -109,6 +109,32 @@ as a result from its recorded revision. Separate Node/Core checks, browser
 consumer checks, and the published-package website checks in the
 [release procedure](releasing.md#deploy-the-site).
 
-Reproduce a historical experiment with its source files, scripts, and results at the recorded revision. The experiment audit checks the original Markdown row locations and report source hashes. The [historical audit instructions](../experiments/verification/README.md) identify the pinned source and the dependency installs required to reproduce it.
+The [original experiments and archives](https://github.com/miinhlym/viewstem/tree/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments)
+preserve the prototypes, reports and [224 historical entries](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/verification/coverage.json).
+The audit checks source hashes, Markdown row locations and recorded results
+at that revision. Current builds and checks use the product tests and
+[shared conformance cases](../conformance/README.md) directly.
+
+To reproduce the historical audit and all 109 original Dart VM value cases,
+run the following from the repository root with the pinned commit available
+locally. Use Node 22 or 24 and Dart 3.13.5. The subshell writes only to a
+fresh copy of the historical tree. Keep its path to inspect the reports.
+
+```sh
+(
+  set -e
+  revision=95ae7c22f6829e6acba0a1bf0ed181178fdba090
+  replay=$(mktemp -d)
+  echo "$replay"
+  git archive "$revision" | tar -xf - -C "$replay"
+  cd "$replay"
+  for area in t1-values t1-cel-patch t4-charts verification t2-url-races; do
+    npm ci --prefix "experiments/$area" --ignore-scripts --no-audit --no-fund
+  done
+  node experiments/verification/audit-evidence.mjs
+  (cd experiments/t1-dart-values && dart pub get --enforce-lockfile && dart analyze)
+  node experiments/t1-dart-values/run.mjs replay-local.json
+)
+```
 
 The [support policy](../SUPPORT.md#supported-behavior-and-environments) owns support commitments. The published [package manifests](README.md#use-a-released-package) and CI report identify the package versions and environments checked. Keep benchmark observations with their revisions and inputs. The CI time target above concerns the verification pipeline.

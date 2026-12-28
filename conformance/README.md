@@ -17,11 +17,11 @@ npm run build
 npm run test:conformance
 ```
 
-The build and the conformance command work without an `experiments/` directory.
-The shared value file retains all 109 original rows for historical replay.
+The shared value file retains all 109 original rows. For the original JS
+and Dart comparison, follow the [historical replay instructions](../docs/verification.md#acceptance-and-historical-evidence).
 Only the ten IDs selected by the v1 manifest run on both platforms. Extend
 the file directly and review expected values against the specification.
-Historical results and the old fixture generator do not set expectations.
+Never generate expectations from runner output or historical results.
 
 The command checks inputs, invokes the actual Dart probe once and checks the
 observations. If those pass, it runs self-tests with simulated Dart responses.
@@ -141,10 +141,10 @@ historical candidate. All seven remain unresolved for that candidate.
 They are excluded from current pass counts. Reconcile each against the
 specification when a Dart CEL implementation is selected.
 
-[C05](../experiments/t1-values/results/dart.json#L59),
-[C08](../experiments/t1-values/results/dart.json#L96),
-[C11](../experiments/t1-values/results/dart.json#L132),
-[C14](../experiments/t1-values/results/dart.json#L171),
-[C17](../experiments/t1-values/results/dart.json#L219),
-[C21](../experiments/t1-values/results/dart.json#L270),
-[C22](../experiments/t1-values/results/dart.json#L283).
+[C05](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L59),
+[C08](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L96),
+[C11](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L132),
+[C14](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L171),
+[C17](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L219),
+[C21](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L270),
+[C22](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/results/dart.json#L283).

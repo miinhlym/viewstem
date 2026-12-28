@@ -144,7 +144,7 @@ code는 INVALID_DEFINITION, REFERENCE_NOT_FOUND, TYPE_MISMATCH, TYPE_CONTRACT_MI
 
 **U22 문제의 수정·검증(U23):** [독립 HTTP 실험 P35–P38](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/t2-http-boundary-2026-10-29.md)에서 직접 저장된 코드만 확인하고 속성 검사 실패도 고정 오류로 처리하도록 보완했다. getter·Proxy·형 변환·오염된 다른 필드·늦은 예외와 TIMEOUT/CANCELLED 경합을 검증했다. 수정 전 소스·결과는 별도 보존하며, 실제 core 전체 오류 처리의 완료를 뜻하지 않는다.
 
-**U34 독립 State 실험:** 오류 정제 중 다시 발생하는 예외와 `null`·`false` 등의 reject 값도 실패로 처리한다. 알 수 없는 State/관찰 콜백 예외는 고정 INTERNAL_ERROR로 격리하며 다른 관찰자 통지를 막지 않는다. 폐기된 의존 셀의 결과를 현재 성공값으로 유지하지 않고 세대에 묶인 CANCELLED로 전파한다. [실행 범위와 회귀](../../experiments/t3-state/README.md)는 실제 core SDK 구현과 구별한다.
+**U34 독립 State 실험:** 오류 정제 중 다시 발생하는 예외와 `null`·`false` 등의 reject 값도 실패로 처리한다. 알 수 없는 State/관찰 콜백 예외는 고정 INTERNAL_ERROR로 격리하며 다른 관찰자 통지를 막지 않는다. 폐기된 의존 셀의 결과를 현재 성공값으로 유지하지 않고 세대에 묶인 CANCELLED로 전파한다. [실행 범위와 회귀](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t3-state/README.md)는 실제 core SDK 구현과 구별한다.
 
 이 오류 표면과 값 snapshot은 서로 다른 계약이다. Action 관찰의 error와 Query 관찰의 error에는 같은 오류를 넣되 각 리소스의 status/data 의미는 유지한다. 네트워크·취소·동시 교체에서의 실제 적합성은 구현 후 검증해야 한다.
 

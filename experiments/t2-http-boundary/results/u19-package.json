@@ -1,7 +1,0 @@
-{
-  "name": "viewstem-t2-http-boundary-experiment",
-  "private": true,
-  "type": "module",
-  "engines": { "node": ">=22" },
-  "scripts": { "test": "node run.mjs" }
-}
