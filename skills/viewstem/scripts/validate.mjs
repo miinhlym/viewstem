@@ -2,10 +2,19 @@ import { resolve } from 'node:path';
 import { catalog } from './inspect.mjs';
 import { Failure, readJSON, record } from './project.mjs';
 
-function inputs(root, file) {
-  const value = readJSON(resolve(root, file), 'INVALID_INPUT');
+function inputs(root, file, output) {
+  let value;
+  try { value = readJSON(resolve(root, file), 'INVALID_INPUT'); }
+  catch (error) {
+    if (error instanceof Failure && error.error.code === 'INVALID_INPUT') output.source = { file };
+    throw error;
+  }
   const batch = Array.isArray(value) ? value : [value];
-  if (!batch.length || !batch.every(record)) throw new Failure('INVALID_INPUT', 'Expected a resource object or nonempty array of objects.', 1);
+  const index = batch.findIndex(item => !record(item));
+  if (!batch.length || index !== -1) {
+    output.source = Array.isArray(value) && index !== -1 ? { file, index } : { file };
+    throw new Failure('INVALID_INPUT', 'Expected a resource object or nonempty array of objects.', 1);
+  }
   return batch.map((definition, index) => ({ definition, file, ...(Array.isArray(value) ? { index } : {}) }));
 }
 
@@ -19,8 +28,8 @@ const same = (a, b) => a.kind === b.kind && a.id === b.id;
 const unsupported = () => new Failure('UNSUPPORTED_PACKAGE', 'Core does not support the requested Registry operations.');
 
 export async function validate(paths, files, contractsFile, output) {
-  const resources = files.flatMap(file => inputs(paths.root, file));
-  const custom = contractsFile ? inputs(paths.root, contractsFile) : [];
+  const resources = files.flatMap(file => inputs(paths.root, file, output));
+  const custom = contractsFile ? inputs(paths.root, contractsFile, output) : [];
   const ui = paths.ui ? catalog(paths.ui).map(({ id, ports, slots, events }) =>
     ({ kind: 'Component', id, spec: { ports, slots, events } })) : [];
   const batch = {

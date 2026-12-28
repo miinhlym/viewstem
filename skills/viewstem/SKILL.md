@@ -56,8 +56,13 @@ Read the JSON result and versions. Exit 0 means a match or static acceptance,
 1 a lookup miss or invalid input, 2 a usage, installation or tool failure.
 For Button text set to 12, expect `INVALID_DEFINITION` at
 `/spec/render/inputs/text`. Check the schema, change it to `"Save"` and rerun.
-Malformed JSON or an invalid resource envelope yields `INVALID_INPUT` (1)
-before registration, without `scope`, `contracts` or `unchecked`.
+For resources and `--contracts`, the CLI accepts JSON objects or nonempty
+arrays of objects. Malformed JSON, `[]` and `[null]` yield `INVALID_INPUT` (1)
+before registration, without `scope`, `contracts` or `unchecked`. Use
+`source.file` to locate the input. For an array containing a non-object,
+`source.index` gives the first such element's zero-based position.
+Core checks the contents of objects. For example, `{}` and `{"render":{}}`
+yield `INVALID_DEFINITION` (1) with `scope: "static"`.
 For a definition error (1), keep the first diagnostic. A null `source` means
 the origin is unknown, including collisions with built-in components.
 Unknown Core errors yield `INTERNAL_ERROR` (2) without exception details.

@@ -287,16 +287,32 @@ test('copied CLI checks installed tarballs and a separate Core-only consumer', {
     assert.equal(validate(coreOnly, ['host-cel.json'], 1).error.code, 'INVALID_DEFINITION');
   });
 
-  await t.test('bad JSON, invalid batches, inline Views and script contracts are rejected', async () => {
+  await t.test('CLI rejects malformed JSON and invalid input shapes before registration', async () => {
+    const invalid = (args, source) => {
+      const output = run(coreOnly, ['validate', ...args], 1);
+      assert.equal(output.error.code, 'INVALID_INPUT');
+      assert.deepEqual(output.source, source);
+      for (const key of ['scope', 'contracts', 'unchecked']) assert.equal(Object.hasOwn(output, key), false);
+    };
     await writeFile(join(coreOnly, 'malformed.json'), '{');
-    assert.equal(run(coreOnly, ['validate', 'malformed.json'], 1).error.code, 'INVALID_INPUT');
-    for (const [index, value] of [null, 3, 'hello', [], [[resource('Type', 't', { schema: true })]], { render: {} }].entries()) {
-      await write(coreOnly, `invalid-${index}.json`, value);
-      const output = run(coreOnly, ['validate', `invalid-${index}.json`], 1);
-      assert.ok(['INVALID_INPUT', 'INVALID_DEFINITION'].includes(output.error.code));
+    invalid(['malformed.json'], { file: 'malformed.json' });
+    for (const value of [null, 3, 'hello', [], [null], [[resource('Type', 't', { schema: true })]]]) {
+      await write(coreOnly, 'invalid.json', value);
+      invalid(['invalid.json'], Array.isArray(value) && value.length ? { file: 'invalid.json', index: 0 } : { file: 'invalid.json' });
     }
     await writeFile(join(coreOnly, 'contracts.mjs'), 'throw new Error("must never execute");');
-    assert.equal(run(coreOnly, ['validate', 'view.json', '--contracts', 'contracts.mjs'], 1).error.code, 'INVALID_INPUT');
+    invalid(['view.json', '--contracts', 'contracts.mjs'], { file: 'contracts.mjs' });
+  });
+
+  await t.test('Core checks the content of objects during static registration', async () => {
+    for (const value of [{}, { render: {} }, { kind: 'View', id: 'missingSpec' }]) {
+      await write(coreOnly, 'definition.json', value);
+      const output = validate(coreOnly, ['definition.json'], 1);
+      assert.equal(output.error.code, 'INVALID_DEFINITION');
+    }
+  });
+
+  await t.test('missing inputs and packages remain tool failures', () => {
     assert.equal(run(coreOnly, ['validate', 'missing.json'], 2).error.code, 'FILE_ERROR');
     assert.equal(run(coreOnly, ['validate', 'view.json', '--ui'], 2).error.code, 'PACKAGE_MISSING');
   });

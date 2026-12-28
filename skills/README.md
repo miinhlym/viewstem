@@ -39,7 +39,10 @@ node --test skills/tests/cli.test.mjs skills/tests/cli-consumer.test.mjs
 정적 검증은 전달한 계약 기준으로만 판단한다. Core의 첫 오류와 제공된 위치를 보존한다.
 `source`는 오류 대상이 하나의 입력으로 식별될 때 파일명과 배열 인덱스를 담고, 기본 UI와 사용자 정의의 ID가 겹치는 등 출처가 불명확하면 `null`이다.
 등록 성공과 정의 오류에만 `scope`가 `static`으로 표시되고 `contracts`, `unchecked`가 포함된다.
-JSON 문법이나 입력 형태 오류는 등록 전 `INVALID_INPUT`으로 처리하므로 세 필드가 없다.
+CLI는 리소스와 `--contracts` 파일이 JSON 객체 또는 비어 있지 않은 객체 배열인지 확인한다.
+JSON 문법 오류, `[]`, `[null]`은 등록 전 `INVALID_INPUT`으로 처리하므로 세 필드가 없다.
+이때 `source.file`은 입력한 파일 경로다. 배열에 객체가 아닌 요소가 있으면 첫 번째 해당 위치를 0부터 세어 `source.index`에 담는다.
+객체 내부는 Core가 검사한다. 예를 들어 `{}`와 `{"render":{}}`는 `INVALID_DEFINITION`과 `scope: "static"`을 반환한다.
 기본 UI 계약만 원인으로 식별되면 `UNSUPPORTED_PACKAGE`의 `error.cause`에 첫 진단을 담는다.
 알 수 없는 Core 오류 코드는 상세 내용을 제외하고 `INTERNAL_ERROR`로 처리한다.
 `REFERENCE_NOT_FOUND`는 이 입력에서 참조가 해석되지 않았다는 뜻이다. 오타와 호스트 계약 누락을 구별하려면 앱을 확인한다.

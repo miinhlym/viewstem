@@ -244,6 +244,34 @@ test('input envelopes and file failures are classified before Core import', t =>
   assert.equal(existsSync(f.env.FIXTURE_CORE_IMPORT), false);
 });
 
+test('INVALID_INPUT follows the first bad file and array element before registration', t => {
+  const f = fixture(t);
+  install(f.app, 'core');
+  const check = (args, source) => {
+    const result = f.run(['validate', ...args]);
+    error(result, 'INVALID_INPUT', 1);
+    assert.deepEqual(result.source, source);
+    for (const key of ['scope', 'contracts', 'unchecked']) assert.equal(Object.hasOwn(result, key), false);
+  };
+  const files = ['a.json', 'b.json'];
+  for (const file of files) {
+    for (const name of files) write(join(f.app, name), name === file ? '{' : {});
+    check(files, { file });
+  }
+  for (const args of [files, ['a.json', '--contracts', 'b.json']]) {
+    const file = 'b.json';
+    for (const value of ['{', [], null, 42]) {
+      write(join(f.app, file), value);
+      check(args, { file });
+    }
+    for (const [index, value] of [[null, {}], [{}, null, 42], [{}, {}, []]].entries()) {
+      write(join(f.app, file), value);
+      check(args, { file, index });
+    }
+  }
+  assert.equal(existsSync(f.env.FIXTURE_CORE_IMPORT), false);
+});
+
 test('synthetic successful registration checks all resources and custom code contracts', t => {
   const f = fixture(t);
   install(f.app, 'core');
