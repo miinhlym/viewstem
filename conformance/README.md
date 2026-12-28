@@ -60,7 +60,9 @@ the manifest, schemas and adapters. Unknown versions fail.
 Each runner receives only `{id, kind, input}` rows. For values, input is
 `{op, schema, value}`. The Dart launcher converts each to
 `{id, op, schema, input: value}` in the probe's cases array. It checks
-for internal errors even on exit zero. The coordinator adds the runner
+for errors even on exit zero. A rejected value retains the probe's validation
+category, such as `DATE_INVALID`. Malformed snapshots and internal exceptions
+report `internal` without exception text or stack traces. The coordinator adds the runner
 identity and version to fresh results. Example envelope
 
 ```json

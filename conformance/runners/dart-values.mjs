@@ -12,6 +12,18 @@ async function probe(input, output) {
   await exec('dart', ['run', 'bin/probe.dart', input, output], { cwd, timeout: 60_000, maxBuffer });
 }
 
+// Preserve probe validation codes, but never forward exception messages or stacks.
+function snapshot(row) {
+  const { actual } = row;
+  if (Object.keys(row).length === 2 && actual && Object.keys(actual).length === 2) {
+    if (actual.status === 'ready' && Object.hasOwn(actual, 'value')) return actual;
+    if (actual.status === 'error' && typeof actual.category === 'string' && /^[A-Z][A-Z0-9_]*$/.test(actual.category)) {
+      return actual;
+    }
+  }
+  return { status: 'internal' };
+}
+
 export async function runDart(cases, execute = probe, onFailure = (_, error) => { throw error; }) {
   const dir = await mkdtemp(join(tmpdir(), 'viewstem-values-'));
   const input = join(dir, 'input.json');
@@ -41,11 +53,7 @@ export async function runDart(cases, execute = probe, onFailure = (_, error) => 
         onFailure(null, Error(`Dart row ${index} has no case ID`));
         continue;
       }
-      const { id, actual, ...extra } = row;
-      // Only ready snapshots are eligible for this probe. Keep the ID and
-      // siblings on failure, without forwarding an experimental stack trace.
-      const valid = !Object.keys(extra).length && actual?.status === 'ready' && Object.hasOwn(actual, 'value');
-      observations.push({ id, observations: [{ step: 'snapshot', actual: valid ? actual : { status: 'internal' } }] });
+      observations.push({ id: row.id, observations: [{ step: 'snapshot', actual: snapshot(row) }] });
     }
     return observations;
   } finally {

@@ -228,3 +228,30 @@ test('runner errors are sampled separately even when all observations pass', asy
   assert.match(report.errors[0].message, /unexpected .*truncated/);
   assert(Buffer.byteLength(JSON.stringify(report)) < 32768);
 });
+
+test('Dart validation errors retain the category without forwarding internal or malformed details', async () => {
+  const runner = 'dart-values-experiment';
+  const cases = resolve().cases.filter(c => c.id === 'D30/date-valid-55');
+  assert.equal(cases.length, 1);
+  const validation = { status: 'error', category: 'DATE_INVALID' };
+  for (const [row, status] of [
+    [{ actual: validation }, 'error'],
+    [{ actual: { status: 'internal' }, unexpected: 'private', stack: 'private' }, 'internal'],
+    [{ actual: { status: 'error', category: 'private message' } }, 'internal'],
+    [{ actual: { ...validation, stack: 'private' } }, 'internal'],
+    [{ actual: { status: 'ready', value: '2000-02-29', stack: 'private' } }, 'internal'],
+    [{ actual: validation, unexpected: 'private' }, 'internal'],
+  ]) {
+    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+      [runner]: jobs => runDart(jobs, (_, output) => writeFile(output, JSON.stringify({
+        rows: [{ id: cases[0].id, ...row }],
+      }))),
+    });
+    assert.equal(report.ok, false);
+    assert.equal(report.rows[0].status, 'fail');
+    const actual = path => report.diagnostics.find(d => d.path === path)?.actual;
+    assert.equal(actual('$.status'), status);
+    assert.equal(actual('$.category'), status === 'error' ? 'DATE_INVALID' : undefined);
+    assert.doesNotMatch(JSON.stringify(report), /private/);
+  }
+});
