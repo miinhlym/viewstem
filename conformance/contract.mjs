@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
 
-const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const readText = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const read = path => JSON.parse(readText(path));
 const ajv = new Ajv({ strict: true, ownProperties: true });
 const schema = read('./schema/case.json');
 const manifestSchema = ajv.compile(schema);
@@ -34,8 +35,10 @@ function exactFields(row, names, id) {
   assert.deepEqual(Object.keys(row).sort(), [...names].sort(), `${id}: unexpected or missing fields`);
 }
 
+const supportedNumber = value => (Number.isSafeInteger(value) && !Object.is(value, -0)) || value === 1.5;
+
 function checkNumbers(value, id) {
-  if (typeof value === 'number') assert(primitive(value) || value === 1.5, `${id}: unsupported number`);
+  if (typeof value === 'number') assert(supportedNumber(value), `${id}: unsupported number`);
   if (value && typeof value === 'object') {
     for (const child of Object.values(value)) checkNumbers(child, id);
   }
@@ -179,11 +182,49 @@ export function loadManifest() {
   return manifest;
 }
 
-export function loadSources() {
-  const values = read('./cases/values.json');
+// Compare decimal digits and scale without expanding exponents. The only
+// supported v1 numbers (safe integers and 1.5) have exact decimal strings.
+function decimalKey(text) {
+  const [mantissa, exponent = '0'] = text.split(/[eE]/);
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = (whole + fraction).replace(/^-?0*/, '');
+  if (!digits) return '0';
+  const position = digits.length - fraction.length + Number(exponent);
+  return `${text.startsWith('-') ? '-' : ''}${digits.replace(/0+$/, '')}e${position}`;
+}
+
+export function loadSources(valuesText = readText('./cases/values.json')) {
+  const manifest = loadManifest();
+  const selected = new Set(manifest.cases.filter(c => c.source === 'values').map(c => c.id));
+  // The reviver visits numbers before their enclosing case, so retain the
+  // source by container and key until the manifest can identify the row.
+  const literals = new WeakMap();
+  const values = JSON.parse(valuesText, function (key, value, context) {
+    if (typeof value === 'number') {
+      if (!literals.has(this)) literals.set(this, new Map());
+      literals.get(this).set(key, context.source);
+    }
+    return value;
+  });
   assert.equal(values.format, 'private-host-fixture-v1-not-production-wire');
+  function checkLiteral(parent, key, path) {
+    const value = parent[key];
+    if (typeof value === 'number') {
+      const source = literals.get(parent).get(key);
+      assert(supportedNumber(value) && decimalKey(source) === decimalKey(String(value)),
+        `${path}: inexact or unsupported number`);
+    } else if (value && typeof value === 'object') {
+      for (const field of Object.keys(value)) {
+        checkLiteral(value, field, Array.isArray(value) ? `${path}[${field}]` : `${path}.${field}`);
+      }
+    }
+  }
+  for (const row of values.cases) {
+    if (!selected.has(row.id)) continue;
+    for (const key of ['input', 'expected']) checkLiteral(row, key, `${row.id}: ${key}`);
+  }
   return {
-    manifest: loadManifest(),
+    manifest,
     values: values.cases,
     cel: read('../packages/core/test/cel-golden.json'),
     runtime: read('./cases/runtime.json'),

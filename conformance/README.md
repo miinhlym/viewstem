@@ -116,7 +116,11 @@ positions. Reject duplicates before native conversion. Output uses `$set`
 and `$map`. Ignore collection insertion order, retain array order and
 distinguish number keys from string keys. The shared subset accepts primitive
 members, safe integers, the fractional Map key 1.5 and canonical calendar
-dates. Nested tagged objects and identity-sensitive Sets are excluded.
+dates. For selected value inputs and expectations, the loader checks the
+original JSON numbers before dispatch. Equivalent forms such as `15e-1` and
+`1.5` pass. A literal such as `1e-400` that rounds to zero fails with its
+case ID and field path. This check applies only to test fixtures.
+Nested tagged objects and identity-sensitive Sets are excluded.
 Add membership observations in the native runner before adding object Sets.
 These encodings have no meaning in the product wire format.
 

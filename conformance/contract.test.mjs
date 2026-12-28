@@ -67,6 +67,38 @@ test('reject ambiguous shared inputs before either native decoder can erase evid
   }
 });
 
+function resolveValueText(edit) {
+  const { values } = loadSources();
+  edit(id => values.find(row => row.id === id), values);
+  const text = JSON.stringify({ format: 'private-host-fixture-v1-not-production-wire', cases: values });
+  return resolve(loadSources(text));
+}
+
+test('selected value numbers keep their exact meaning before runner dispatch', () => {
+  for (const [id, field, edit] of [
+    ['D20/safe-integer-9007199254740991', 'input', row => row.input = JSON.rawJSON('9007199254740991.1')],
+    ['D02/falsy-zero', 'input', row => row.input = JSON.rawJSON('1e-400')],
+    ['D02/falsy-zero', 'expected.value', row => row.expected.value = JSON.rawJSON('1e-400')],
+    ['D18/Map-string-number-fraction', 'input.entries[2][0]', row => row.input.entries[2][0] = JSON.rawJSON('1.5000000000000001')],
+    ['D18/Map-string-number-fraction', 'expected.value.$map[2][0]', row => row.expected.value.$map[2][0] = JSON.rawJSON('1.5000000000000001')],
+  ]) {
+    assert.throws(() => resolveValueText(get => edit(get(id))),
+      err => err.message.includes(`${id}: ${field}: inexact or unsupported number`));
+  }
+});
+
+test('equivalent decimal forms and unselected value rows do not change shared cases', () => {
+  const result = resolveValueText((get, values) => {
+    values.push({ id: 'unused', input: JSON.rawJSON('1e-400') });
+    get('D20/safe-integer--9007199254740991').input = JSON.rawJSON('-90071992547409910e-1');
+    get('D02/falsy-zero').input = JSON.rawJSON('0.00e-400');
+    const map = get('D18/Map-string-number-fraction');
+    map.input.entries[2][0] = JSON.rawJSON('15e-1');
+    map.expected.value.$map[2][0] = JSON.rawJSON('1.50');
+  });
+  assert.deepEqual(result, resolve());
+});
+
 test('shared date inputs accept only four-digit years from 0001 through 9999', () => {
   const sources = loadSources();
   const row = sources.values.find(c => c.id === 'D30/date-valid-49');
