@@ -145,7 +145,7 @@ async function query(input, signal) {
       else reply.resolve(input.reply.response);
       await view.whenSettled(view.initial);
       signal?.throwIfAborted();
-      if (requests.length !== 1) throw Error(`Expected one controlled request, received ${requests.length}`);
+      // Extra requests were rejected by the executor. Keep their count for comparison.
       const snapshot = view.getQuery(input.query).getSnapshot();
       const actual = { count: requests.length, status: snapshot.status };
       if (snapshot.status === 'error') Object.assign(actual, errorCode(snapshot.error));

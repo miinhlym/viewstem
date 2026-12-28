@@ -141,6 +141,22 @@ test('setup failures cannot stand in for expected public errors', async () => {
   assert.equal(report.metrics['js-core'].pass, 1);
 });
 
+test('a settled Query with a duplicate request fails at the observed count', async () => {
+  for (const id of ['query.ok', 'query.fail']) {
+    const sources = loadSources();
+    const { input } = sources.runtime.find(c => c.id === id);
+    input.view.queries.extra = { ...input.view.queries[input.query] };
+    const { cases, contractVersion } = resolve(sources);
+    const report = await execute({ cases: cases.filter(c => c.id === id), contractVersion, runners: ['js-core'] });
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.metrics['js-core'], { pass: 0, fail: 1, unsupported: 0, 'not-run': 0 });
+    assert.deepEqual(report.errors, []);
+    assert(report.diagnostics.some(d => d.id === id && d.step === 'settled' &&
+      d.path === '$.count' && d.expected === 1 && d.actual === 2 && d.code === 'MISMATCH'));
+    assert(report.diagnostics.every(d => d.path === '$.count'));
+  }
+});
+
 test('a Query that never reaches the executor cannot hang the suite', async () => {
   const query = resolve().cases.find(c => c.kind === 'query');
   delete query.input.view.queries;

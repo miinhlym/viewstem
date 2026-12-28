@@ -100,7 +100,9 @@ if necessary, recording omittedRows and omittedMetrics respectively.
   The portable guarantee is rejection of the cycle.
 - CEL compilation must succeed before observing evaluation or cost failure.
 - Query records the request before releasing a controlled reply, then checks
-  the settled snapshot and total count. The clock is frozen and no live
+  the settled snapshot and total count. Extra requests are rejected immediately.
+  A settled Query with extra requests fails at `$.count` and retains its
+  observations. The clock is frozen and no live
   transport is used. Action records the invocation outcome and host call count.
 - A JS case has a five-second asynchronous watchdog. A synchronous JS loop
   blocks local timers. CI bounds the whole command at two minutes. Dart gets
