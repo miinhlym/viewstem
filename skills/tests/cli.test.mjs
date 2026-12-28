@@ -34,6 +34,10 @@ export function createView() { throw new Error('view executed'); }
 export function createRegistry(batch) {
   const mode = ${JSON.stringify(mode)};
   if (mode === 'throw') throw new Error('private fixture details');
+  if (mode === 'consume-resources') batch.resources.splice(0);
+  if (mode === 'consume-contracts') batch.componentContracts.splice(0);
+  if (mode === 'rewrite-id') batch.resources[0].id = 'replacement';
+  if (mode === 'unexpected') throw { code: 'EIO', message: 'private fixture details' };
   if (mode === 'internal') throw { code: 'INTERNAL_ERROR', message: 'private fixture details' };
   if (mode === 'ui-error') throw { code: 'INVALID_DEFINITION', resource: {kind:'Component',id:'fixture.Button'}, location:'/spec/ports/text', message:'incompatible built-in' };
   if (mode === 'ambiguous') throw { code:'REFERENCE_NOT_FOUND', message:'unresolved fixture' };
@@ -227,7 +231,9 @@ test('input envelopes and file failures are classified before Core import', t =>
   for (const value of [null, 3, 'not a resource', [], [[{ kind: 'View', id: 'v' }]], [null], '{']) {
     // A string fixture is literal file text, so strings also test invalid JSON.
     write(join(f.app, 'bad.json'), value);
-    error(f.run(['validate', 'bad.json']), 'INVALID_INPUT', 1);
+    const result = f.run(['validate', 'bad.json']);
+    error(result, 'INVALID_INPUT', 1);
+    for (const key of ['scope', 'contracts', 'unchecked']) assert.equal(Object.hasOwn(result, key), false);
   }
   error(f.run(['validate', 'absent.json']), 'FILE_ERROR', 2);
   mkdirSync(join(f.app, 'directory.json'));
@@ -254,7 +260,7 @@ test('synthetic successful registration checks all resources and custom code con
 });
 
 test('Core capabilities and silently ignored options cannot produce false success', async t => {
-  const modes = ['ignore-resources', 'ignore-contracts', 'wrong-identity', 'not-code'];
+  const modes = ['ignore-resources', 'ignore-contracts', 'consume-resources', 'consume-contracts', 'rewrite-id', 'wrong-identity', 'not-code'];
   for (const mode of modes) await t.test(mode, sub => {
     const f = fixture(sub);
     install(f.app, 'core', { source: coreSource(mode) });
@@ -290,6 +296,19 @@ test('Core diagnostics retain first code, data and uniquely mapped origin withou
   assert.equal(Object.hasOwn(result.error, 'location'), false);
 });
 
+test('registration codes survive even when Core omits resource and location', t => {
+  const f = fixture(t);
+  install(f.app, 'core');
+  for (const code of ['INVALID_EXPRESSION', 'TYPE_MISMATCH', 'TYPE_CONTRACT_MISMATCH', 'LIMIT_EXCEEDED']) {
+    const diagnostic = { code, message: 'Registration failed' };
+    resource(f.app, { kind: 'View', id: 'test', spec: { diagnostic } });
+    const result = f.run(['validate', 'resource.json']);
+    error(result, code, 1);
+    assert.deepEqual(result.error, diagnostic);
+    assert.equal(result.source, null);
+  }
+});
+
 test('built-in, user-collision and ambiguous diagnostics preserve attribution boundaries', async t => {
   for (const mode of ['ui-error', 'ambiguous']) await t.test(mode, sub => {
     const f = fixture(sub);
@@ -307,19 +326,22 @@ test('built-in, user-collision and ambiguous diagnostics preserve attribution bo
       assert.equal(result.scope, 'static');
     }
   });
-  await t.test('a simultaneous user duplicate is not blamed on UI', sub => {
+  for (const custom of [false, true]) await t.test(`ambiguous UI collision with ${custom ? 'contract' : 'resource'}`, sub => {
     const f = fixture(sub);
     install(f.app, 'core', { source: coreSource('ui-error') });
     install(f.app, 'ui');
-    resource(f.app, { kind: 'Component', id: 'fixture.Button', spec: {} });
-    const result = f.run(['validate', 'resource.json', '--ui']);
+    resource(f.app);
+    resource(f.app, { kind: 'Component', id: 'fixture.Button', spec: {} }, 'duplicate.json');
+    const result = f.run(['validate', 'resource.json', '--ui', ...(custom ? ['--contracts'] : []), 'duplicate.json']);
     error(result, 'INVALID_DEFINITION', 1);
-    assert.equal(result.source.file, 'resource.json');
+    assert.equal(result.source, null);
+    assert.equal(result.error.location, '/spec/ports/text');
+    assert.equal(result.scope, 'static');
   });
 });
 
 test('unexpected Core failures are redacted tool errors and preserve established versions', async t => {
-  for (const [mode, code] of [['throw', 'INTERNAL_ERROR'], ['internal', 'INTERNAL_ERROR'], ['import', 'BROKEN_PACKAGE']]) await t.test(mode, sub => {
+  for (const [mode, code] of [['throw', 'INTERNAL_ERROR'], ['internal', 'INTERNAL_ERROR'], ['unexpected', 'INTERNAL_ERROR'], ['import', 'BROKEN_PACKAGE']]) await t.test(mode, sub => {
     const f = fixture(sub);
     install(f.app, 'core', { source: mode === 'import' ? "throw new Error('private fixture details')" : coreSource(mode) });
     resource(f.app);

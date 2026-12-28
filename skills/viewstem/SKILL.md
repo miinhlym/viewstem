@@ -56,7 +56,12 @@ Read the JSON result and versions. Exit 0 means a match or static acceptance,
 1 a lookup miss or invalid input, 2 a usage, installation or tool failure.
 For Button text set to 12, expect `INVALID_DEFINITION` at
 `/spec/render/inputs/text`. Check the schema, change it to `"Save"` and rerun.
-Keep Core diagnostics even if no location is available. Check `contracts` and
+Malformed JSON or an invalid resource envelope yields `INVALID_INPUT` (1)
+before registration, without `scope`, `contracts` or `unchecked`.
+For a definition error (1), keep the first diagnostic. A null `source` means
+the origin is unknown, including collisions with built-in components.
+Unknown Core errors yield `INTERNAL_ERROR` (2) without exception details.
+Only a static verdict includes `scope: "static"`. Check `contracts` and
 `unchecked` before drawing conclusions. Validation loads installed Core code.
 It cannot confirm snapshot freshness, actual host registration, custom CEL
 functions, dynamic values, HTTP, Action execution or rendering.

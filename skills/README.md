@@ -37,14 +37,18 @@ node --test skills/tests/cli.test.mjs skills/tests/cli-consumer.test.mjs
 
 표준 출력은 JSON 객체 하나다. `ok`, `command`, 확인한 `versions`와 성공 시 `result`, 실패 시 `error`를 읽는다.
 정적 검증은 전달한 계약 기준으로만 판단한다. Core의 첫 오류와 제공된 위치를 보존한다.
-`source`는 오류 대상이 하나의 입력으로 식별될 때 파일명과 배열 인덱스를 담고, 불명확하면 null이다.
+`source`는 오류 대상이 하나의 입력으로 식별될 때 파일명과 배열 인덱스를 담고, 기본 UI와 사용자 정의의 ID가 겹치는 등 출처가 불명확하면 `null`이다.
+등록 성공과 정의 오류에만 `scope`가 `static`으로 표시되고 `contracts`, `unchecked`가 포함된다.
+JSON 문법이나 입력 형태 오류는 등록 전 `INVALID_INPUT`으로 처리하므로 세 필드가 없다.
+기본 UI 계약만 원인으로 식별되면 `UNSUPPORTED_PACKAGE`의 `error.cause`에 첫 진단을 담는다.
+알 수 없는 Core 오류 코드는 상세 내용을 제외하고 `INTERNAL_ERROR`로 처리한다.
 `REFERENCE_NOT_FOUND`는 이 입력에서 참조가 해석되지 않았다는 뜻이다. 오타와 호스트 계약 누락을 구별하려면 앱을 확인한다.
 
 - 종료 0은 조회 또는 등록 성공이다. 설치 버전이 서로 달라도 등록을 시도하며 런타임 호환성은 별도 검증한다.
 - 종료 1은 `NO_MATCH`, `INVALID_INPUT` 또는 Core의 정의 오류다.
 - 종료 2는 `USAGE`, `FILE_ERROR`, `PACKAGE_MISSING`, `UNSUPPORTED_PACKAGE`, `BROKEN_PACKAGE` 또는 `INTERNAL_ERROR`다. 실행 환경을 확인하고 다시 시도한다.
 
-[기존 스킬과의 Button 수정 비교](tests/cli-comparison.md)는 고정된 과제 한 건의 결과다.
+[기존 스킬 비교 기록](tests/cli-comparison.md)은 Button 수정과 CEL 단독 조회를 각각 한 번씩 비교한 결과다.
 
 ## 검증 및 공개
 

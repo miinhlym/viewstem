@@ -9,6 +9,12 @@ function inputs(root, file) {
   return batch.map((definition, index) => ({ definition, file, ...(Array.isArray(value) ? { index } : {}) }));
 }
 
+// Core exposes no public predicate for registration diagnostics.
+const definitionCodes = new Set([
+  'INVALID_DEFINITION', 'REFERENCE_NOT_FOUND', 'INVALID_EXPRESSION',
+  'TYPE_MISMATCH', 'TYPE_CONTRACT_MISMATCH', 'LIMIT_EXCEEDED',
+]);
+
 const same = (a, b) => a.kind === b.kind && a.id === b.id;
 const unsupported = () => new Failure('UNSUPPORTED_PACKAGE', 'Core does not support the requested Registry operations.');
 
@@ -21,6 +27,12 @@ export async function validate(paths, files, contractsFile, output) {
     resources: resources.map(row => row.definition),
     componentContracts: [...ui, ...custom.map(row => row.definition)],
   };
+  // A factory can consume the arrays or normalize the definitions in place.
+  const expected = [
+    ...resources.map(({ definition: { kind, id }, file, index }) => ({ kind, id, file, index })),
+    ...ui.map(({ kind, id }) => ({ kind, id, contract: true })),
+    ...custom.map(({ definition: { kind, id }, file, index }) => ({ kind, id, file, index, contract: true })),
+  ];
   let core;
   try { core = await import(paths.core.href); }
   catch { throw new Failure('BROKEN_PACKAGE', 'Cannot import installed Core.'); }
@@ -32,14 +44,16 @@ export async function validate(paths, files, contractsFile, output) {
   let registry;
   try { registry = core.createRegistry(batch); }
   catch (cause) {
-    if (!record(cause) || typeof cause.code !== 'string' || typeof cause.message !== 'string'
-      || cause.code === 'INTERNAL_ERROR' || cause instanceof Error) throw new Failure('INTERNAL_ERROR', 'Core registration failed.');
-    const origins = cause.resource ? [...resources, ...custom].filter(row => same(row.definition, cause.resource)) : [];
+    if (!record(cause) || cause instanceof Error || !Object.hasOwn(cause, 'code') || !definitionCodes.has(cause.code)
+      || !Object.hasOwn(cause, 'message') || typeof cause.message !== 'string') {
+      throw new Failure('INTERNAL_ERROR', 'Core registration failed.');
+    }
+    const origins = cause.resource ? expected.filter(row => same(row, cause.resource)) : [];
     const diagnostic = {};
     for (const key of ['code', 'resource', 'location', 'input', 'message']) {
       if (Object.hasOwn(cause, key)) diagnostic[key] = cause[key];
     }
-    if (!origins.length && cause.resource && ui.some(item => same(item, cause.resource))) {
+    if (origins.length === 1 && !origins[0].file) {
       const failure = new Failure('UNSUPPORTED_PACKAGE', 'Core rejected a default UI contract.');
       failure.error.cause = diagnostic;
       throw failure;
@@ -55,11 +69,9 @@ export async function validate(paths, files, contractsFile, output) {
   }
   // Older or incompatible factories may silently ignore an options field.
   try {
-    for (const row of [...batch.resources, ...batch.componentContracts]) {
+    for (const row of expected) {
       if (!same(row, registry.get(row.kind, row.id))) throw unsupported();
-    }
-    for (const row of batch.componentContracts) {
-      if (!registry.isCode('Component', row.id)) throw unsupported();
+      if (row.contract && registry.isCode('Component', row.id) !== true) throw unsupported();
     }
   } catch { throw unsupported(); }
   Object.assign(output, context);

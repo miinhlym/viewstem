@@ -1,10 +1,10 @@
 # Button repair with the consumer skill
 
-This paired run measures a single task. It does not estimate average speed or token savings. Both sessions explicitly selected the project skill. This is separate from testing implicit discovery or a no-skill baseline.
+These paired runs cover a Button repair and a separate CEL lookup. They do not estimate average speed or token savings. Both sessions explicitly selected the project skill. This is separate from testing implicit discovery or a no-skill baseline.
 
 ## Reproduction
 
-Use two fresh copies of one external app with Core, DOM and UI installed from the same local 0.1.2 tarballs. Place the previous skill from 27dc3ad and the candidate in their respective `.agents/skills/viewstem/` directories. Start a fresh ephemeral Codex CLI session in each app with user configuration disabled, the default model and medium effort. Allow at most twelve shell commands. Do not install packages or run the app. Start each with this view.json.
+Use two fresh copies of one external app with Core, DOM and UI installed from the same local 0.1.2 tarballs. Place the previous skill from 27dc3ad and the candidate from 9b8fad3 in their respective `.agents/skills/viewstem/` directories. Start a fresh ephemeral Codex CLI session in each app with user configuration disabled, the default model and medium effort. Allow at most twelve shell commands. Do not install packages or run the app. Start each with this view.json.
 
 ```json
 {"kind":"View","id":"demo","spec":{"render":{"id":"save","componentRef":"shadcn.Button","inputs":{"text":12}}}}
@@ -24,6 +24,29 @@ Codex CLI 0.180.0-alpha.5.1, Node 22.23.4, one session per arm. Both reported th
 | Validation attempts including final success | 3 | 2 |
 
 Both identified `INVALID_DEFINITION` at `/spec/render/inputs/text`, returned matching Button metadata and produced identical repaired files. The previous session used inline Core code and checked a runtime snapshot. Its first attempt lacked the location. The candidate used the helper for all lookups and static checks. The previous session combined CEL and UI lookup, so their output sizes cannot be separated in that trace. A direct check of the selected data gave the same 372 bytes for click, 43 for the text port and 144 for the six signatures after removing envelope and default fields. Differences in the session totals include distinct verification depth and exploration.
+
+### Breakdown by task
+
+The following counts come from the original sessions before the diagnostic changes. Each cell shows shell commands and captured bytes, including unsuccessful attempts. Both sessions reported Core and UI 0.1.2 from the selected app.
+
+| Button repair phase | Previous | Bundled command |
+| --- | ---: | ---: |
+| Discovery and preparation | 2 / 3,311 | 2 / 2,227 |
+| Combined UI and CEL lookup | 1 / 1,240 | 3 / 1,131 |
+| Validation and type exploration | 6 / 4,517 | 2 / 651 |
+| File edit | 1 / 0 | 1 / 14 |
+
+### Separate CEL lookup
+
+In two fresh Core-only apps with the same skill revisions and session settings, ask for the installed Core version, resolved inventory path and all `size` signatures. Both reported 0.1.2, selected the app's inventory and returned the same six signatures. The previous session filtered JSON with inline Node code. The candidate used the bundled command.
+
+| CEL phase | Previous | Bundled command |
+| --- | ---: | ---: |
+| Discovery and preparation | 2 / 484 | 2 / 5,310 |
+| Lookup | 1 / 131 | 1 / 500 |
+| Total | 3 / 615 | 3 / 5,810 |
+
+The candidate session read more skill instructions during preparation and returned a larger JSON envelope. These observations support reuse of the lookup and validation commands. They do not establish a general reduction in output.
 
 ## Additional installation checks
 
