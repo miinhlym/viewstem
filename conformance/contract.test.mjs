@@ -176,3 +176,22 @@ test('an independent changed expectation fails the CLI with an actionable diff',
   assert(diagnostics.some(d => d.runner === 'js-core' && d.id === 'state.write' && d.step === 'after'
     && d.path.includes('value') && d.expected === 99 && d.actual === 2), child.stdout);
 });
+
+test('derived coverage requires an inline Variable bound to the written State', () => {
+  for (const mutate of [
+    ({ input, expected }) => {
+      delete input.view.states.total;
+      input.outputState = 'n';
+      expected[0].expected.value = 2;
+      expected[1].expected.value = 3;
+    },
+    ({ input }) => delete input.view.states.total.variable,
+    ({ input }) => delete input.view.states.total.variable.ports.n,
+    ({ input }) => input.view.states.total.inputs.n = { '@path': '/states/other' },
+    ({ input }) => input.write.state = 'total',
+  ]) {
+    const sources = loadSources();
+    mutate(sources.runtime.find(c => c.id === 'derived.total'));
+    assert.throws(() => resolve(sources), /derived.total/);
+  }
+});

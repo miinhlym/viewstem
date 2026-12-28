@@ -54,11 +54,21 @@ function checkOutcomes(kind, { id, input, expected }) {
       assert(ready(results.accepted) && results.rejected.code === 'TYPE_MISMATCH', id);
       assert.deepEqual(results.after, results.accepted);
       break;
-    case 'derived':
+    case 'derived': {
       exactFields(input.write, ['state', 'value'], id);
+      const states = input.view?.states;
+      const output = states?.[input.outputState];
+      assert.equal(states?.[input.write.state]?.kind, 'State', id);
+      assert.equal(output?.kind, 'Derived', id);
+      const { ports, expression } = output.variable ?? {};
+      assert(typeof expression === 'string' && expression.trim(), id);
+      assert(Object.entries(ports ?? {}).some(([name, port]) =>
+        port?.kind === 'Value' && output.inputs?.[name]?.['@path'] === `/states/${input.write.state}`
+      ), `${id}: expected a Variable port bound to the written State`);
       assert(ready(results.initial) && ready(results.updated), id);
       assert.notDeepEqual(results.initial, results.updated);
       break;
+    }
     case 'cycle':
       assert(ready(results.control) && results.apply.code === 'INVALID_DEFINITION', id);
       break;

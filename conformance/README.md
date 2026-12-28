@@ -87,7 +87,8 @@ Batch failures may lack a case ID or step.
 
 - State starts missing, accepts an integer, rejects a string and preserves
   the integer. A ready null has a value field. Missing has none.
-- A Derived uses an inline Variable and updates after a write. The cycle
+- The observed Derived must use an inline Variable with a Value port bound
+  to the State being written. Its snapshot must change after the write. The cycle
   `control` checkpoint must produce a ready snapshot of 8 before changing
   one path. Only rejection during View creation counts at `apply`.
   For `derived.cycle`, `INVALID_DEFINITION` is a JS regression assertion.
