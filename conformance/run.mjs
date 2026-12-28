@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -85,4 +87,16 @@ export async function main(load = resolve, launch = adapters) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+function verify() {
+  const cwd = new URL('.', import.meta.url);
+  const tests = readdirSync(cwd).filter(file => file.endsWith('.test.mjs'));
+  if (!tests.length) throw Error('Missing conformance tests');
+  const result = spawnSync(process.execPath, ['--test', ...tests], { cwd, stdio: 'inherit', timeout: 30_000 });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw Error('Conformance self-tests failed. See test output.');
+  return resolve();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.includes('--verify') ? verify : resolve);
+}

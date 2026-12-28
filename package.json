@@ -42,7 +42,7 @@
     "build:react": "npm run build:dom && npm run build -w @viewstem/react",
     "check:react": "npm run build:react && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm test -w @viewstem/react",
     "example:react": "npm run build:react && npm run build -w @viewstem/ui && node packages/react/example/server.mjs",
-    "test:conformance": "node --test conformance/*.test.mjs && node conformance/run.mjs"
+    "test:conformance": "node conformance/run.mjs --verify"
   },
   "devDependencies": {
     "@changesets/changelog-github": "1.0.1",
