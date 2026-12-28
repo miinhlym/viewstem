@@ -41,3 +41,16 @@ baseline and candidate; record the loaded candidate path and hash from the trace
 Discovery, explicit invocation, implicit selection, reference reading, and Node
 execution are separate checks. Record host version and session type. A local CLI
 check does not establish all desktop/cloud installation paths.
+
+## Verify the bundled command
+
+From outside the skill folder, use the loaded path to run
+`node "<skill-dir>/scripts/viewstem.mjs" cel size --project "<app-dir>"`.
+Check the selected Core version and signatures. Copy all sibling modules in
+`scripts/` together. No separate npm installation of the helper is required.
+
+For a tool comparison, load the previous and candidate skills in separate fresh
+sessions with identical app inputs. Record both paths and file hashes. Compare
+the Button repair and CEL lookup separately, including setup, commands, output
+bytes and diagnostic accuracy. Only the candidate must avoid ad hoc validation
+code. Keep this experiment separate from the no-skill discovery baseline.
