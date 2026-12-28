@@ -68,10 +68,12 @@ identity and version to fresh results. Example envelope
 
 [compare.mjs](compare.mjs) joins cases by ID and checks every observation
 against its expected counterpart. Arrival order across cases is irrelevant.
-Missing required rows are `not-run`. Mismatches are `fail`. Both fail CI,
+Absent batches and missing required rows in valid batches are `not-run`.
+Mismatches are `fail`. Invalid envelopes fail all assigned cases. Both statuses fail CI,
 as do infrastructure errors, malformed output, duplicates and unknown rows.
 Only full matches count as `pass`. Unassigned pairs are `unsupported`.
-Diagnostics include runner, case ID, step, field path, expected and actual.
+Observation mismatches include runner, case ID, step, field path, expected and actual.
+Batch failures may lack a case ID or step.
 
 ## Observation boundaries
 

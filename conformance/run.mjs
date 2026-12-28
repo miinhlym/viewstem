@@ -48,7 +48,10 @@ export async function execute({ runners, cases, contractVersion }, launch = adap
       if (!jobs.length) throw Error('empty selection');
       const onFailure = (id, error) => errors.push({ runner, id, message: error?.message ?? String(error) });
       const result = { contractVersion, runner, rows: await launch[runner](jobs, onFailure) };
-      if (Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024) throw Error('result exceeds 8 MiB');
+      if (Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024) {
+        onFailure(null, Error('result exceeds 8 MiB'));
+        result.rows = null;
+      }
       results.push(result);
     } catch (error) {
       errors.push({ runner, message: error?.message ?? String(error) });

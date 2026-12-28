@@ -21,7 +21,14 @@ test('v1 obligations and checkpoint coverage are independent of observed rows', 
   for (const mutate of [
     s => s.manifest.contractVersion++,
     s => s.manifest.cases.push(s.manifest.cases[0]),
-    s => s.manifest.cases[0].required.pop(),
+    s => s.manifest.cases[0].required = s.manifest.cases[0].required.filter(r => r !== 'dart-values-experiment'),
+    s => s.values[0].unexpected = true,
+    s => s.cel[0].expected.error = 'unexpected',
+    s => s.runtime.find(c => c.id === 'action.default').input.call.inputs = { label: 'fallback' },
+    s => s.runtime.find(c => c.id === 'action.invalid').input.call.inputs.label = -0,
+    s => s.runtime.find(c => c.id === 'query.fail').input.reply.error = null,
+    s => s.runtime.find(c => c.id === 'query.ok').input.reply.extra = true,
+    s => s.runtime.find(c => c.id === 'query.ok').input.view.queries.result.intervalMs = 50,
     s => s.manifest.cases[0].source = 'runtime',
     s => s.manifest.cases[0].id = 'missing',
     s => s.values.push(s.values[0]),
@@ -92,6 +99,19 @@ test('process success cannot hide a probe error, invalid output or missing file'
   await assert.rejects(runDart([], () => {}), { code: 'ENOENT' });
   await assert.rejects(runDart([], () => { throw Error('probe timeout'); }), /probe timeout/);
   await assert.rejects(observeJS({ id: 'stuck' }, () => new Promise(() => {}), 5), /stuck: JS case timed out/);
+});
+
+test('invalid Dart files fail the batch while absent files leave it unexecuted', async () => {
+  const runner = 'dart-values-experiment';
+  const cases = resolve().cases.filter(c => c.kind === 'value');
+  for (const file of ['{', '{}', ' '.repeat(8 * 1024 * 1024 + 1), undefined]) {
+    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+      [runner]: (jobs, onFailure) => runDart(jobs, (_, output) =>
+        file === undefined ? undefined : writeFile(output, file), onFailure),
+    });
+    assert.equal(report.ok, false);
+    assert.equal(report.metrics[runner][file === undefined ? 'not-run' : 'fail'], cases.length);
+  }
 });
 
 test('a required new runner cannot pass without producing results', async () => {

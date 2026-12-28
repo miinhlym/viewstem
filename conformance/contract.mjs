@@ -30,6 +30,17 @@ const procedures = {
   action: { fields: ['action', 'view', 'call'], steps: ['invoke', 'calls'] },
 };
 
+function exactFields(row, names, id) {
+  assert.deepEqual(Object.keys(row).sort(), [...names].sort(), `${id}: unexpected or missing fields`);
+}
+
+function checkNumbers(value, id) {
+  if (typeof value === 'number') assert(primitive(value) || value === 1.5, `${id}: unsupported number`);
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) checkNumbers(child, id);
+  }
+}
+
 // Preserve the purpose of each procedure even if its data and expected
 // result are edited together. The actual values still belong to the fixture.
 function checkOutcomes(kind, { id, input, expected }) {
@@ -53,7 +64,15 @@ function checkOutcomes(kind, { id, input, expected }) {
       break;
     case 'query': {
       const failed = Object.hasOwn(input.reply, 'error');
-      assert.notEqual(failed, Object.hasOwn(input.reply, 'response'));
+      exactFields(input.reply, [failed ? 'error' : 'response'], id);
+      exactFields(input.view.queries[input.query], ['queryRef'], id);
+      if (failed) {
+        exactFields(input.reply.error, ['code', 'message'], id);
+        assert.equal(input.reply.error.code, 'HTTP_ERROR');
+      } else {
+        exactFields(input.reply.response, ['status', 'headers', 'body'], id);
+        assert.equal(input.reply.response.status, 200);
+      }
       assert(results.request.count === 1 && results.settled.count === 1, id);
       assert.equal(results.settled.status, failed ? 'error' : 'success');
       assert(failed ? results.settled.code === 'HTTP_ERROR' : Object.hasOwn(results.settled, 'data'), id);
@@ -61,8 +80,12 @@ function checkOutcomes(kind, { id, input, expected }) {
     }
     case 'action':
       if (Object.hasOwn(results.invoke, 'code')) {
+        exactFields(input.call, ['actionRef', 'inputs'], id);
+        exactFields(input.call.inputs, ['label'], id);
+        assert.equal(typeof input.call.inputs.label, 'number');
         assert(results.invoke.code === 'TYPE_MISMATCH' && results.calls === 0, id);
       } else {
+        exactFields(input.call, ['actionRef'], id);
         assert(Object.hasOwn(results.invoke, 'value') && results.calls === 1, id);
       }
       break;
@@ -85,11 +108,13 @@ function primitive(value) {
 
 // The probe decodes recursively and constructs native collections. Reject
 // ambiguities before native constructors can discard duplicates or tags.
-function valueCase({ id, op, schema, input, expected }) {
+function valueCase(row) {
+  const { id, op, schema, input, expected } = row;
+  exactFields(row, ['id', 'op', 'schema', 'input', 'expected'], id);
+  exactFields(expected, ['status', 'value'], id);
   assert.equal(op, 'accept');
   assert(schema && typeof schema === 'object' && !Array.isArray(schema), id);
   assert.equal(expected.status, 'ready');
-  assert(Object.hasOwn(expected, 'value'), id);
   const type = schema['x-viewstem-type'];
   if (type === 'set') {
     assert.deepEqual(input, { $fixture: 'set', values: input.values });
@@ -115,7 +140,10 @@ function valueCase({ id, op, schema, input, expected }) {
   return { id, input: { op, schema, value: input }, expected: [{ step: 'snapshot', expected }] };
 }
 
-function celCase({ id, expression, bindings, expected }) {
+function celCase(row) {
+  const { id, expression, bindings, expected } = row;
+  exactFields(row, ['id', 'expression', 'bindings', 'expected'], id);
+  exactFields(expected, ['type', 'value'], id);
   assert.deepEqual(bindings, {});
   assert.equal(expected.type, 'int');
   assert.equal(typeof expression, 'string');
@@ -147,10 +175,11 @@ export function resolve({ manifest, values, cel, runtime } = loadSources()) {
     assert.equal(required.includes('dart-values-experiment'), kind === 'value', id);
     const row = sources[source].get(id);
     assert(row, `${id}: missing source`);
+    checkNumbers(row, id);
     const data = source === 'values' ? valueCase(row) : source === 'cel' ? celCase(row) : row;
     validate(caseSchema, data, id);
     const { fields, steps } = procedures[kind];
-    assert.deepEqual(Object.keys(data.input).sort(), [...fields].sort(), `${id}: input fields`);
+    exactFields(data.input, fields, id);
     assert.deepEqual(data.expected.map(o => o.step), steps, `${id}: checkpoints`);
     checkOutcomes(kind, data);
     if (kind === 'cycle') {

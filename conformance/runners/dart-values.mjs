@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,9 +20,21 @@ export async function runDart(cases, execute = probe, onFailure = (_, error) => 
     const batch = cases.map(({ id, input: { op, schema, value } }) => ({ id, op, schema, input: value }));
     await writeFile(input, JSON.stringify({ cases: batch }));
     await execute(input, output);
-    assert((await stat(output)).size <= maxBuffer, 'Dart output exceeds 8 MiB');
-    const { rows } = JSON.parse(await readFile(output, 'utf8'));
-    assert(Array.isArray(rows), 'missing Dart rows');
+    // A present but unusable file is an invalid batch. A missing file throws
+    // before this point and the coordinator records the absent observations.
+    if ((await stat(output)).size > maxBuffer) {
+      onFailure(null, Error('Dart output exceeds 8 MiB'));
+      return null;
+    }
+    const contents = await readFile(output, 'utf8');
+    let rows;
+    try {
+      rows = JSON.parse(contents)?.rows;
+      if (!Array.isArray(rows)) throw Error('missing Dart rows');
+    } catch (error) {
+      onFailure(null, error);
+      return null;
+    }
     const observations = [];
     for (const [index, row] of rows.entries()) {
       if (typeof row?.id !== 'string' || !row.id) {
