@@ -237,6 +237,36 @@ test('CI tests automation on Node 24 and calls the release workflow only from de
   assert.match(caller, /RELEASE_APP_PRIVATE_KEY: \$\{\{ secrets\.RELEASE_APP_PRIVATE_KEY \}\}/);
 });
 
+test('shared conformance runs once after the existing build on Node 24 with bounded failure evidence', async () => {
+  const ci = await readFile(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
+  const compatibility = ci.split('\n  compatibility:')[1].split('\n  ui:')[0];
+  assert.match(compatibility, /timeout-minutes: 10/);
+  assert.match(compatibility, /node: \['22\.23\.4', '24\.1\.0'\]/);
+  assert.match(compatibility, /CONFORMANCE_REPORT: \$\{\{ runner\.temp \}\}\/viewstem-conformance\/report\.json/);
+  const steps = compatibility.split(/(?=^      - )/m);
+  for (const name of ['Set up Dart for the experimental value runner',
+    'Restore locked Dart dependencies', 'Run shared conformance once',
+    'Preserve conformance failure summary', 'Upload conformance failure evidence']) {
+    const step = steps.find(step => step.startsWith(`      - name: ${name}\n`));
+    assert.ok(step, `Missing step: ${name}`);
+    assert.match(step, /if: .*matrix\.node == '24\.1\.0'/);
+  }
+  assert.ok(compatibility.indexOf('Build all packages once') < compatibility.indexOf('Set up Dart'));
+  assert.equal(ci.match(/npm run test:conformance/g)?.length, 1);
+  assert.match(compatibility, /dart-lang\/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91/);
+  assert.match(compatibility, /sdk: '3\.13\.5'/);
+  assert.match(steps.find(step => step.includes('name: Restore locked Dart dependencies\n')),
+    /working-directory: conformance\/runners\/dart-values\n/);
+  assert.match(compatibility, /dart pub get --enforce-lockfile/);
+  assert.match(compatibility, /Dart SDK cache hit: \$\{\{ steps\.dart\.outputs\.cache-hit \}\}/);
+  assert.match(steps.find(step => step.includes('name: Run shared conformance once\n')), /timeout-minutes: 2/);
+  assert.match(steps.find(step => step.includes('name: Preserve conformance failure summary\n')),
+    /if: failure\(\).*steps\.dart\.outcome != 'skipped'[\s\S]*if ! test -s .*report\.json.*[\s\S]*failure\.txt/);
+  assert.match(compatibility, /uses: actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9/);
+  assert.match(compatibility, /retention-days: 3\n\s+if-no-files-found: error/);
+  assert.doesNotMatch(ci.split('\n  ui:')[1], /test:conformance|setup-dart/);
+});
+
 test('release PR creation uses the App and production docs depend on publishing', async () => {
   const release = await readFile(new URL('../workflows/npm-release.yml', import.meta.url), 'utf8');
   assert.match(release, /^name: Release npm packages\n/);

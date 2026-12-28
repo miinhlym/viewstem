@@ -11,7 +11,7 @@ use a pull request or manual dispatch to check them.
 
 - Node 22 and 24 build Core, DOM, Svelte, React, and UI. The compatibility jobs check Core, DOM, React, and Svelte types and installed-package consumers, including the independent DOM and mixed-rendering fixtures.
 - Chromium runs the Core, DOM, React, and Svelte browser tests and the UI tarball consumer tests. The UI suite covers plain JS, React, Vue and Svelte hosts, the original JSON for all 66 families, and date and table State and events.
-- Node 24 also runs the release and deployment automation tests.
+- Node 24 also runs the release and deployment automation tests and [shared conformance cases](../conformance/README.md). The Dart VM probe checks selected values only. Dart Core remains a separate milestone.
 - **CI complete** requires both compatibility and browser jobs to pass.
 
 CI uses Playwright Chromium’s headless shell.
@@ -57,6 +57,7 @@ full suite even when no website files changed.
 | Browser UI catalog, generated contracts, styles, or fixtures | `npm run check:ui` |
 | Website UI, content, navigation, or examples | Follow the [website maintenance guide](../apps/docs/README.md#choose-checks-by-the-changed-boundary) for source owners and targeted checks |
 | CI configuration | `npm run test:ci`; validate workflow syntax and run the affected browser checks described above |
+| Shared cases, runners or comparator | Build Core, restore the locked [Dart probe dependencies](../conformance/README.md#replay), then run `npm run test:conformance`. Review changes to required coverage and expectations against the named specifications. |
 | Package metadata or license files only | Build the affected package and run its installed-package check. Use `npm run test:package` for Core, `npm run test:dom:package` for DOM (after building Core, DOM, Svelte, and UI), or `npm run test:svelte:package` for Svelte. For UI, run `npm run check:ui` and inspect `npm pack --dry-run -w @viewstem/ui`. |
 | Community documentation or templates only | Check links, examples, JSON/YAML syntax where applicable, and `git diff --check` |
 
@@ -94,7 +95,13 @@ limitations in the [optimization handoff](https://github.com/miinhlym/viewstem/b
 
 ## Acceptance and historical evidence
 
-The [Core acceptance input](core-acceptance-coverage.json) maps contract IDs to product tests. The [coverage check](../packages/core/scripts/check-coverage.mjs) requires executed results for those tests. Keep the mapping and the source contract links when updating a product test. The [acceptance table](acceptance.md) explains each expected result. Run `npm run test:report` and
+The [Core acceptance mapping](core-acceptance-coverage.json) combines the
+[216 Core requirements](acceptance.md) and [eight deferred chart requirements](spec/11-optional-charts.md)
+with the test names recorded under `packages/core/test/`. When a contract row
+or test mapping changes, run `node packages/core/scripts/build-coverage.mjs`
+and review the generated diff. The coverage check rejects stale mappings
+before [matching test names to executed results](../packages/core/scripts/check-coverage.mjs).
+Run `npm run test:report` and
 `npm run check:coverage` for the current result in
 `packages/core/test/results/current.json`. Use the
 [November 2 product report](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/core-verification-results.json)
@@ -102,6 +109,32 @@ as a result from its recorded revision. Separate Node/Core checks, browser
 consumer checks, and the published-package website checks in the
 [release procedure](releasing.md#deploy-the-site).
 
-Reproduce a historical experiment with its source files, scripts, and results at the recorded revision. The experiment audit checks the original Markdown row locations and report source hashes. The [historical audit instructions](../experiments/verification/README.md) identify the pinned source and the dependency installs required to reproduce it.
+The [original experiments and archives](https://github.com/miinhlym/viewstem/tree/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments)
+preserve the prototypes, reports and [224 historical entries](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/verification/coverage.json).
+The audit checks source hashes, Markdown row locations and recorded results
+at that revision. Current builds and checks use the product tests and
+[shared conformance cases](../conformance/README.md) directly.
+
+To reproduce the historical audit and all 109 original Dart VM value cases,
+run the following from the repository root with the pinned commit available
+locally. Use Node 22 or 24 and Dart 3.13.5. The subshell writes only to a
+fresh copy of the historical tree. Keep its path to inspect the reports.
+
+```sh
+(
+  set -e
+  revision=95ae7c22f6829e6acba0a1bf0ed181178fdba090
+  replay=$(mktemp -d)
+  echo "$replay"
+  git archive "$revision" | tar -xf - -C "$replay"
+  cd "$replay"
+  for area in t1-values t1-cel-patch t4-charts verification t2-url-races; do
+    npm ci --prefix "experiments/$area" --ignore-scripts --no-audit --no-fund
+  done
+  node experiments/verification/audit-evidence.mjs
+  (cd experiments/t1-dart-values && dart pub get --enforce-lockfile && dart analyze)
+  node experiments/t1-dart-values/run.mjs replay-local.json
+)
+```
 
 The [support policy](../SUPPORT.md#supported-behavior-and-environments) owns support commitments. The published [package manifests](README.md#use-a-released-package) and CI report identify the package versions and environments checked. Keep benchmark observations with their revisions and inputs. The CI time target above concerns the verification pipeline.

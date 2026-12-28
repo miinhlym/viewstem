@@ -233,6 +233,21 @@ test('manual deployment allows deletion of baseline reports without admitting la
   assert.ok(restored.stderr.includes(report));
 });
 
+test('manual docs deployment rejects conformance changes mixed with CI maintenance', t => {
+  const { base, commit, select } = repository(t);
+  const sha = commit({
+    [guide]: 'Document the conformance command\n',
+    '.github/workflows/ci.yml': 'name: CI\n',
+    '.github/scripts/npm-release.test.mjs': '// Workflow assertions\n',
+    'conformance/manifest.json': '{"contractVersion":1}\n',
+  });
+  const blocked = select(sha, { base, through: base });
+  assert.equal(blocked.status, 1);
+  assert.equal(blocked.output, '');
+  assert.match(blocked.stderr, /Cannot prove that this commit contains only safe documentation changes/);
+  assert.match(blocked.stderr, /conformance\/manifest\.json/);
+});
+
 test('manual deployment recognizes the moved maintainer docs without allowing arbitrary docs paths', t => {
   const { commit, select } = repository(t);
   const base = commit({
@@ -253,7 +268,6 @@ test('manual deployment recognizes the moved maintainer docs without allowing ar
     'docs/spec/04-action.md': 'Action contract\n',
     'docs/spec/06-composition-examples.md': 'Composition examples\n',
     'docs/spec/09-state-store-and-url.md': 'State and URL\n',
-    'experiments/t3-application/README.md': 'Historical reproduction instructions\n',
   });
   const active = { base, through: base };
   const allowed = select(sha, active);
@@ -264,6 +278,19 @@ test('manual deployment recognizes the moved maintainer docs without allowing ar
   const blocked = select(unknown, active);
   assert.notEqual(blocked.status, 0);
   assert.match(blocked.stderr, /docs\/unclassified\.md/);
+});
+
+test('manual deployment permits retirement of an experiment guide but rejects its return', t => {
+  const { commit, select } = repository(t);
+  const guide = 'experiments/t3-application/README.md';
+  const base = commit({ [guide]: 'Historical reproduction instructions\n' });
+  const active = { base, through: base };
+  const removed = commit({ [guide]: null });
+  assert.equal(select(removed, active).status, 0);
+  const restored = select(commit({ [guide]: 'New experiment\n' }), active);
+  assert.equal(restored.status, 1);
+  assert.ok(restored.stderr.includes(guide));
+  assert.equal(restored.output, '');
 });
 
 test('manual deployment accepts retired paths in history and rejects their return', t => {

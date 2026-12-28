@@ -174,3 +174,40 @@ test('A15/A16 self-removing Action cancels remaining steps and recreates an idle
   assert.notEqual(replacement.generation, original.generation); assert.equal(view.getSnapshot().actions.removing.status, 'idle');
   await assert.rejects(view.emit(original, 'click', null), error => error.code === 'CANCELLED');
 });
+
+test('U06 A11 A12 A21 running anonymous Actions follow repeat keys and retain their original inputs', { timeout: 3000 }, async t => {
+  const r = registry(), calls = [];
+  r.registerAction(resource('Action', 'hold', { ports: { value: port() }, output: { schema: true } }), async context => {
+    const gate = deferred();
+    calls.push({ gate, signal: context.signal });
+    await gate.promise;
+    return context.inputs.value;
+  });
+  const a = { key: 'a', value: 1 }, b = { key: 'b', value: 2 };
+  const { view } = await mount(t, {
+    states: { items: state([a, b], { type: 'array' }) },
+    render: row('root', [button('run', { actionRef: 'hold', inputs: { value: path('/repeat/item/value') } }, {
+      repeat: { items: path('/states/items'), as: 'item', key: path('/repeat/item/key') },
+    })]),
+  }, r);
+  const click = node => view.emit(node, 'click', null);
+  const [first, second] = findAll(view, 'run');
+  const one = click(first), two = click(second);
+  const items = view.getState('items');
+  const updatedB = { ...b, value: 20 };
+  items.write([updatedB, { ...a, value: 10 }]);
+  const [movedB, movedA] = findAll(view, 'run');
+  assert.deepEqual([movedB.instanceId, movedA.instanceId], [second.instanceId, first.instanceId]);
+  assert.deepEqual(await Promise.all([click(movedB), click(movedA)]), [undefined, undefined]);
+  assert.deepEqual(calls.map(call => call.signal.aborted), [false, false]);
+  const cancelled = assert.rejects(one, { code: 'CANCELLED' });
+  items.write([updatedB]);
+  await cancelled;
+  assert.deepEqual(calls.map(call => call.signal.aborted), [true, false]);
+  calls[0].gate.resolve();
+  calls[1].gate.resolve();
+  assert.equal(await two, 2);
+  const fresh = click(find(view, 'run'));
+  calls[2].gate.resolve();
+  assert.equal(await fresh, 20);
+});

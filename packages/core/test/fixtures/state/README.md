@@ -5,8 +5,8 @@ additional M05 integration target to exact product test names. Grouped tests
 can cover several acceptance rows; row count is not a separate test count.
 
 These tests import `packages/core/src` only. The initial expectations were
-promoted from the T3 State/port and T1 schema experiment corpora; experiments
-and their archives remain unchanged. `schema-cases.mjs` is fixture data, not a
+promoted from the T3 State/port and T1 schema experiments. See the
+[historical evidence](../../../../../docs/verification.md#acceptance-and-historical-evidence). `schema-cases.mjs` is fixture data, not a
 probe runtime. `url-adapter.mjs` controls host delivery and records history;
 URL merging uses the actual core implementation and applies every delayed
 operation only after a fresh `isCurrent()` check.

@@ -42,7 +42,7 @@
 
 **확정·검증(U24):** 배열 크기는 Variable의 CEL에서 `size(items)` 또는 `items.size()`로 계산한다. 여기서 items는 Value 포트 이름이며 `/ports/items/length`로 JS 속성을 읽는 방식으로 대체하지 않는다. 목록 개수 표시에는 `size(items)`, 빈 목록 판정에는 `size(items) == 0`, 선택 수 제한에는 `size(items) <= 2`처럼 사용한다. 이는 [CEL의 표준 목록 연산](https://github.com/cel-expr/cel-spec/blob/master/doc/langdef.md#list-operators)이며 새 커스텀 함수가 필요하지 않다.
 
-고정된 `@marcbachmann/cel-js@8.0.0`에서 두 호출 문법·빈 배열·중복/null 원소·중첩/객체 배열·필터 결과·조건식을 [독립 실행](../../experiments/t1-values/array-size-tests.mjs)했다. Node 22.21.1·24.19.0 각각 18/18 통과했고, count의 CEL int 결과(BigInt)를 기존 안전 정수 어댑터로 JS number에 변환했다. 10,000개 입력은 기능 사례이며 성능·비용 상한 증거가 아니다. [실험 기록](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/t2-http-boundary-2026-10-29.md)을 따르며 실제 Variable/Derived 연결·Dart·브라우저 CEL·native Set/Map 지원까지 이 검사로 입증하지 않는다.
+고정된 `@marcbachmann/cel-js@8.0.0`에서 두 호출 문법·빈 배열·중복/null 원소·중첩/객체 배열·필터 결과·조건식을 [독립 실행](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-values/array-size-tests.mjs)했다. Node 22.21.1·24.19.0 각각 18/18 통과했고, count의 CEL int 결과(BigInt)를 기존 안전 정수 어댑터로 JS number에 변환했다. 10,000개 입력은 기능 사례이며 성능·비용 상한 증거가 아니다. [실험 기록](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/t2-http-boundary-2026-10-29.md)을 따르며 실제 Variable/Derived 연결·Dart·브라우저 CEL·native Set/Map 지원까지 이 검사로 입증하지 않는다.
 
 ### 시간 의존 계산과 다른 Variable 재사용
 
@@ -121,4 +121,4 @@ v1 계산에 네트워크·임의 JS 실행·숨은 전역 상태나 clock 접�
 
 현재 엔진은 평가별 비용·입출력 제한과 엄격한 `timestamp(string)` 검증을 적용한다. 공개 날짜 정밀도와 내장 함수 범위는 [Core CEL 레퍼런스](../core-cel.md)를 따른다. CEL `matches`에는 RE2 의미를 적용한다. JSON Schema의 `pattern`은 ECMAScript 기준을 유지한다.
 
-[T1 후보 비교](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/t1-experiment-2026-10-29.md), [독립 패치 검증](../../experiments/t1-cel-patch/README.md)과 [생산 재현 절차](../../packages/core/vendor/README.md)에서 선택 이유와 각 검증 범위를 확인할 수 있다.
+[T1 후보 비교](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/t1-experiment-2026-10-29.md), [독립 패치 검증](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t1-cel-patch/README.md)과 [생산 재현 절차](../../packages/core/vendor/README.md)에서 선택 이유와 각 검증 범위를 확인할 수 있다.

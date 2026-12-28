@@ -382,3 +382,95 @@ test('cancelling pending URL approval releases the Runtime slot for an independe
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([resolutions, sends], [0, 1]);
 });
+
+const ref = path => ({ '@path': path });
+async function mountHttpQuery(t, spec, states, transport) {
+  const runtime = createTestRuntime({
+    componentContracts: [{ kind: 'Component', id: 'Leaf', spec: {} }],
+    http: { authorize: () => true, transport },
+  });
+  t.after(() => runtime.dispose());
+  const inputs = Object.fromEntries(Object.keys(states).map(key => [key, ref(`/states/${key}`)]));
+  return runtime.createView({
+    states, queries: { result: { query: spec, inputs } }, render: { id: 'leaf', componentRef: 'Leaf' },
+  });
+}
+
+for (const dispose of [false, true]) {
+  test(`automatic Query during Login handles ${dispose ? 'owner disposal' : 'an input burst'}`, { timeout: 3000 }, async t => {
+    const login = Promise.withResolvers(), started = Promise.withResolvers();
+    const requests = [], published = [];
+    const spec = query({
+      auth: { kind: 'Login', request: { method: 'POST', path: '/login' }, token: ref('/response/body/token') },
+    }, { 'X-Session': ref('/auth/token') });
+    const schema = { type: 'string' };
+    spec.ports = { term: { kind: 'Value', schema, required: true } };
+    spec.sources.item.request.params = { term: ref('/ports/term') };
+    const view = await mountHttpQuery(t, spec, { term: { kind: 'State', schema, initial: 'A' } }, (url, init) => {
+      requests.push(url.pathname + url.search);
+      if (url.pathname === '/login') {
+        if (requests.length > 1) return Response.json({ token: 'next' });
+        started.resolve(init.signal);
+        return login.promise;
+      }
+      return Response.json(url.searchParams.get('term'));
+    });
+    const signal = await started.promise;
+    const result = view.getQuery('result');
+    view.subscribe(() => {
+      const { data } = result.getSnapshot();
+      if (data !== undefined) published.push(data.item);
+    });
+    const waiter = result.refresh();
+    if (dispose) {
+      const cancelled = assert.rejects(waiter, { code: 'CANCELLED' });
+      view.dispose();
+      await cancelled;
+      assert.equal(signal.aborted, true);
+      login.resolve(Response.json({ token: 'late' }));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(requests, ['/login']);
+      assert.deepEqual(published, []);
+      return;
+    }
+    for (const term of ['B', 'C', 'D']) view.getState('term').write(term);
+    assert.deepEqual(requests, ['/login']);
+    login.resolve(Response.json({ token: 'first' }));
+    await waiter;
+    assert.deepEqual(requests, ['/login', '/data?term=A', '/login', '/data?term=D']);
+    assert.deepEqual([...new Set(published)], ['D']);
+    assert.equal(result.getSnapshot().dataInputs.term, 'D');
+  });
+}
+
+test('typed date, time and datetime round-trip through HTTP params and JSON body', async t => {
+  const initial = { date: '2026-10-30', time: '09:30', datetime: '2026-10-30T09:30:00+09:00' };
+  const expected = { date: '2026-10-30', time: '09:30:00.000', datetime: '2026-10-30T00:30:00.000Z' };
+  const spec = query(), states = {}, fields = {}, sent = [];
+  spec.ports = {};
+  for (const [key, value] of Object.entries(initial)) {
+    const schema = { 'x-viewstem-type': key };
+    states[key] = { kind: 'State', schema, initial: value };
+    spec.ports[key] = { kind: 'Value', schema, required: true };
+    fields[key] = ref(`/ports/${key}`);
+  }
+  spec.sources.item.request = { method: 'POST', path: '/echo', params: fields, body: fields };
+  const view = await mountHttpQuery(t, spec, states, (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push([Object.fromEntries(url.searchParams), body]);
+    return Response.json({ ...body, invalid: '2026-02-30' });
+  });
+  assert.deepEqual((await view.whenSettled(view.initial)).queryErrors, []);
+  assert.deepEqual(sent, [[expected, expected]]);
+  const echo = view.getQuery('result').getSnapshot().data.item;
+  for (const key of Object.keys(initial)) {
+    const cell = view.getState(key);
+    assert.equal(echo[key], expected[key]);
+    cell.write(echo[key]);
+    assert.equal(cell.read(), expected[key]);
+  }
+  assert.throws(() => view.getState('date').write(echo.invalid));
+  assert.equal(view.getState('date').read(), expected.date);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+});

@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "runners", "cases"],
+  "properties": {
+    "contractVersion": { "const": 2 },
+    "runners": { "$ref": "#/definitions/runners" },
+    "cases": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "source", "spec", "required"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "minLength": 1 },
+          "source": { "enum": ["values", "cel", "runtime"] },
+          "spec": { "type": "string", "pattern": "^docs/[a-z0-9/-]+\\.md#.+$" },
+          "required": { "$ref": "#/definitions/runners" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "runners": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "resolved": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "input", "expected"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "input": { "type": "object" },
+        "expected": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["step", "expected"],
+            "properties": { "step": { "type": "string" }, "expected": true }
+          }
+        }
+      }
+    }
+  }
+}

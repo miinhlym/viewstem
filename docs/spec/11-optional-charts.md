@@ -50,11 +50,11 @@ number의 허용 범위는 core의 [유한 숫자 계약](10-value-contracts.md#
 
 **구체화(U13):** 선택 차트는 공통 코드 Component 등록 계약을 사용하고 각 구현이 공개 inputs/schema·events·지원 option 목록을 제공한다. 등록한 engine의 계약 밖 옵션은 검증 오류로 드러내고 무시하거나 다른 engine으로 자동 전환하지 않는다. 같은 Component ID에 두 engine을 숨은 우선순위로 등록하지 않는다.
 
-U34의 [독립 T4 실험](../../experiments/t4-charts/README.md)은 ECharts 6.1.0 SVG와 작은 Canvas renderer에서 명시한 옵션 프로필을 실제 실행했다. 지원 leaf 옵션·거절 사례·State 포트 연결·픽셀/경로 증거를 공개하며, 전체 ECharts 옵션이나 제품 모듈 구현의 완료를 뜻하지 않는다. X01–X08별 [실행 대응](../../experiments/t4-charts/coverage.json)을 따르고 core 최초 실행 가능 여부와 별도로 판단한다.
+U34의 [독립 T4 실험](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t4-charts/README.md)은 ECharts 6.1.0 SVG와 작은 Canvas renderer에서 명시한 옵션 프로필을 실제 실행했다. 지원 leaf 옵션·거절 사례·State 포트 연결·픽셀/경로 증거를 공개하며, 전체 ECharts 옵션이나 제품 모듈 구현의 완료를 뜻하지 않는다. X01–X08별 [실행 대응](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t4-charts/coverage.json)을 따르고 core 최초 실행 가능 여부와 별도로 판단한다.
 
 ## 선택 모듈 인수 백로그
 
-**상태: U34 독립 실험에서 X01–X08을 실행했다.** 실행 결과와 조건은 [T4 보고서](../../experiments/t4-charts/README.md)에서 확인한다. 제품 모듈 검증에는 실제 공개 SDK와 renderer가 필요하다.
+**상태: U34 독립 실험에서 X01–X08을 실행했다.** 실행 결과와 조건은 [T4 보고서](https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t4-charts/README.md)에서 확인한다. 제품 모듈 검증에는 실제 공개 SDK와 renderer가 필요하다.
 
 | ID | 입력/행동 | 기대 결과 | 근거 |
 |---|---|---|---|

@@ -51,6 +51,40 @@ jobs:
         run: node .github/scripts/npm-release.mjs verify-plan
       - name: Build all packages once
         run: npm run build:dom && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm run build -w @viewstem/react
+      - name: Set up Dart for the experimental value runner
+        id: dart
+        if: matrix.node == '24.1.0'
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+        with:
+          sdk: '3.13.5'
+      - name: Restore locked Dart dependencies
+        if: matrix.node == '24.1.0'
+        working-directory: conformance/runners/dart-values
+        run: |
+          echo 'Dart SDK cache hit: ${{ steps.dart.outputs.cache-hit }}'
+          dart pub get --enforce-lockfile
+      - name: Run shared conformance once
+        if: matrix.node == '24.1.0'
+        timeout-minutes: 2
+        env:
+          CONFORMANCE_REPORT: ${{ runner.temp }}/viewstem-conformance/report.json
+        run: npm run test:conformance
+      - name: Preserve conformance failure summary
+        if: failure() && matrix.node == '24.1.0' && steps.dart.outcome != 'skipped'
+        run: |
+          mkdir -p "$RUNNER_TEMP/viewstem-conformance"
+          if ! test -s "$RUNNER_TEMP/viewstem-conformance/report.json"; then
+            echo 'Conformance report was not produced; inspect the setup and runner logs.' > "$RUNNER_TEMP/viewstem-conformance/failure.txt"
+          fi
+          echo 'Conformance failed. See the conformance-failure artifact and individual step durations/cache status.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload conformance failure evidence
+        if: failure() && matrix.node == '24.1.0' && steps.dart.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-failure
+          path: ${{ runner.temp }}/viewstem-conformance/
+          retention-days: 3
+          if-no-files-found: error
       - name: Core tests, types and acceptance coverage
         run: |
           npm run test:report

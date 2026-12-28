@@ -1,4 +1,4 @@
-// Expectations promoted from experiments/t3-state/run.mjs; execution uses production modules only.
+// Expectations promoted from https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/t3-state/run.mjs; execution uses production modules only.
 import assert from 'node:assert/strict';
 import { StateStore, keyOf } from '../src/state.mjs';
 import test from 'node:test';

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "scope": "Production core Query/HTTP acceptance evidence; original experimental coverage is preserved unchanged.",
-  "source": "docs/handoff/acceptance-matrix.md",
-  "originalCoverage": "experiments/verification/coverage.json",
+  "source": "docs/acceptance.md",
+  "originalCoverage": "https://github.com/miinhlym/viewstem/blob/95ae7c22f6829e6acba0a1bf0ed181178fdba090/experiments/verification/coverage.json",
   "scopeExclusions": [
     "Renderer DOM acknowledgement/browser visual presentation are not claimed by core initial completion tests.",
     "External secret storage, network availability and service authorization policy implementations remain host responsibilities.",

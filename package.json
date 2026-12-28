@@ -28,7 +28,7 @@
     "build:dom": "npm run build && npm run build -w @viewstem/dom",
     "check:dom": "npm run build:dom && npm run typecheck -w @viewstem/dom && npm run test -w @viewstem/dom",
     "test:dom:package": "node --test packages/dom/test/public-consumer.test.mjs",
-    "check:coverage": "node packages/core/scripts/check-coverage.mjs packages/core/test/results/current.json",
+    "check:coverage": "node packages/core/scripts/build-coverage.mjs --check && node packages/core/scripts/check-coverage.mjs packages/core/test/results/current.json",
     "test:report": "node packages/core/scripts/run-tests.mjs",
     "build:svelte": "npm run build:dom && npm run build -w @viewstem/svelte",
     "check:svelte": "npm run build:svelte && npm run typecheck -w @viewstem/svelte && npm run test -w @viewstem/svelte && npm run test:svelte:package",
@@ -41,7 +41,8 @@
     "check:ui": "npm run build:ui && npm run test -w @viewstem/ui",
     "build:react": "npm run build:dom && npm run build -w @viewstem/react",
     "check:react": "npm run build:react && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm test -w @viewstem/react",
-    "example:react": "npm run build:react && npm run build -w @viewstem/ui && node packages/react/example/server.mjs"
+    "example:react": "npm run build:react && npm run build -w @viewstem/ui && node packages/react/example/server.mjs",
+    "test:conformance": "node conformance/run.mjs --verify"
   },
   "devDependencies": {
     "@changesets/changelog-github": "1.0.1",
@@ -53,6 +54,7 @@
     "@types/d3-scale": "4.0.9",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "ajv": "8.20.0",
     "esbuild": "0.25.12",
     "playwright": "1.62.1",
     "postcss": "8.5.33",
