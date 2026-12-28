@@ -142,6 +142,7 @@ async function query(input, signal) {
       const { request, datasource } = requests[0];
       const rows = [observation('request', {
         count: requests.length, method: request.method, path: request.path,
+        ...(request.baseUrl === undefined ? {} : { baseUrl: request.baseUrl }),
         datasource: { kind: datasource?.kind, baseUrl: datasource?.baseUrl },
       })];
       if (Object.hasOwn(input.reply, 'error')) reply.reject(input.reply.error);

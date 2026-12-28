@@ -107,7 +107,9 @@ if necessary, recording omittedRows and omittedMetrics respectively.
 - Query records the request count, method, path and the request plan's
   `datasource.kind` and `datasource.baseUrl` before releasing a controlled
   reply. Both success and failure cases declare the destination independently
-  in the expected checkpoint. The final check covers the settled snapshot
+  in the expected checkpoint. Neither allows a request-level base URL override.
+  The runner reports one at `$.baseUrl` if present.
+  The final check covers the settled snapshot
   and total count. Extra requests are rejected immediately.
   A settled Query with extra requests fails at `$.count` and retains its
   observations. The clock is frozen and no live

@@ -203,23 +203,26 @@ test('setup failures cannot stand in for expected public errors', async () => {
   assert.equal(report.metrics['js-core'].pass, 1);
 });
 
-test('Query reports a changed Datasource destination before either controlled reply', async () => {
-  const sources = loadSources();
-  for (const id of ['query.ok', 'query.fail']) {
-    const { input } = sources.runtime.find(c => c.id === id);
-    input.resources[0].spec.sources.main.datasource.baseUrl = 'https://different.test';
-  }
-  const { cases, contractVersion } = resolve(sources);
-  const report = await execute({ cases: cases.filter(c => c.kind === 'query'), contractVersion, runners: ['js-core'] });
-  assert.equal(report.ok, false);
-  assert.deepEqual(report.errors, []);
-  assert.equal(report.diagnostics.length, 2);
-  for (const id of ['query.ok', 'query.fail']) {
-    assert(report.diagnostics.some(d => d.id === id && d.step === 'request' &&
-      d.path === '$.datasource.baseUrl' && d.code === 'MISMATCH' &&
-      d.expected === 'https://example.test' && d.actual === 'https://different.test'));
-  }
-});
+for (const [target, path] of [['datasource', '$.datasource.baseUrl'], ['request', '$.baseUrl']]) {
+  test(`Query detects a changed ${target}.baseUrl before either controlled reply`, async () => {
+    const sources = loadSources();
+    for (const id of ['query.ok', 'query.fail']) {
+      const { input } = sources.runtime.find(c => c.id === id);
+      input.resources[0].spec.sources.main[target].baseUrl = 'https://different.test';
+    }
+    const { cases, contractVersion } = resolve(sources);
+    const report = await execute({ cases: cases.filter(c => c.kind === 'query'), contractVersion, runners: ['js-core'] });
+    assert.equal(report.ok, false);
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.diagnostics.length, 2);
+    for (const id of ['query.ok', 'query.fail']) {
+      assert(report.diagnostics.some(d => d.id === id && d.step === 'request' &&
+        d.path === path && d.code === 'MISMATCH' &&
+        d.expected === (target === 'request' ? '<missing>' : 'https://example.test') &&
+        d.actual === 'https://different.test'));
+    }
+  });
+}
 
 test('a settled Query with a duplicate request fails at the observed count', async () => {
   for (const id of ['query.ok', 'query.fail']) {
