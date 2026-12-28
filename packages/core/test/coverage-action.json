@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "scope": "Action acceptance closure against the built @viewstem/core consumer export, with exact still-valid existing product evidence reused. Grouped names are not treated as proof for unasserted subcases.",
-  "source": "docs/handoff/acceptance-matrix.md",
+  "source": "docs/acceptance.md",
   "ownedIds": [
     "A01",
     "A02",

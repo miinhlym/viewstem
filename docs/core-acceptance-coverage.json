@@ -1,14 +1,15 @@
 {
   "schemaVersion": 1,
-  "baselineCommit": "10a326b9c623aaf2763375b8628635dd70ba65d8",
-  "date": "2026-11-02",
+  "sources": [
+    "docs/acceptance.md",
+    "docs/spec/11-optional-charts.md"
+  ],
   "scope": "JS/TS core, including headless UI lifetime and test-only real browser adapters. No Svelte/Dart/optional-chart product implementation claim.",
   "summary": {
     "core": 216,
     "verifiedCore": 216,
     "optionalChartsDeferred": 8
   },
-  "originalCoverageSha256": "9121f34805f16a53ad6a72f665f9f4633fd25c1bd396ac26394bb24842a96f96",
   "records": [
     {
       "id": "C01",
@@ -74,7 +75,7 @@
     },
     {
       "id": "C05",
-      "contract": "| C05 | Value에 State 읽기 연결 후 전달 객체를 변이 | 값만 전달, 원본 셀 변경 우회 불가 | E32, [값 계약](../spec/10-value-contracts.md) |",
+      "contract": "| C05 | Value에 State 읽기 연결 후 전달 객체를 변이 | 값만 전달, 원본 셀 변경 우회 불가 | E32, [값 계약](spec/10-value-contracts.md) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -160,7 +161,7 @@
     },
     {
       "id": "C09",
-      "contract": "| C09 | reset 시 날짜/시간 변화 | 최초 확정 baseline 복원, 현재 시각 재계산 아님 | [초기화·reset](../VIEWSTEM-SPEC.md#52-초기화와-수명에서-유지하는-기존-결정) |",
+      "contract": "| C09 | reset 시 날짜/시간 변화 | 최초 확정 baseline 복원, 현재 시각 재계산 아님 | [초기화·reset](VIEWSTEM-SPEC.md#52-초기화와-수명에서-유지하는-기존-결정) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -220,7 +221,7 @@
     },
     {
       "id": "C12",
-      "contract": "| C12 | null/missing/pending/undefined, Set/Map, 날짜 fixture | 확정 의미 보존; 정확한 직렬화 프로필 결정 후 교차 테스트 | [값 계약](../spec/10-value-contracts.md) |",
+      "contract": "| C12 | null/missing/pending/undefined, Set/Map, 날짜 fixture | 확정 의미 보존; 정확한 직렬화 프로필 결정 후 교차 테스트 | [값 계약](spec/10-value-contracts.md) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -550,7 +551,7 @@
     },
     {
       "id": "Q07",
-      "contract": "| Q07 | 이전 입력 요청 늦게 반환 | 현재 데이터로 덮어쓰지 않음; 유효 snapshot만 결합 | [Query 정책](../spec/09-preserved-contracts.md#함께-보존할-실행api-이력) |",
+      "contract": "| Q07 | 이전 입력 요청 늦게 반환 | 현재 데이터로 덮어쓰지 않음; 유효 snapshot만 결합 | [Query 정책](spec/02-query.md#실행-정책-이관) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -579,7 +580,7 @@
     },
     {
       "id": "Q08",
-      "contract": "| Q08 | active 중 여러 입력 변경 | active 1 + latest pending 1; 중간 pending을 순서대로 모두 실행하지 않음 | [Query 정책](../spec/09-preserved-contracts.md#함께-보존할-실행api-이력) |",
+      "contract": "| Q08 | active 중 여러 입력 변경 | active 1 + latest pending 1; 중간 pending을 순서대로 모두 실행하지 않음 | [Query 정책](spec/02-query.md#실행-정책-이관) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -620,7 +621,7 @@
     },
     {
       "id": "Q10",
-      "contract": "| Q10 | autoRefreshWhen false, manual refresh 요청 | 주기 조건과 명시 갱신 구분 | [Query 정책](../spec/09-preserved-contracts.md#함께-보존할-실행api-이력) |",
+      "contract": "| Q10 | autoRefreshWhen false, manual refresh 요청 | 주기 조건과 명시 갱신 구분 | [Query 정책](spec/02-query.md#실행-정책-이관) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -798,7 +799,7 @@
     },
     {
       "id": "Q18",
-      "contract": "| Q18 | executeWhen false→true와 입력 변경을 한 원자 변경으로 적용 | 주기와 무관하게 현재 입력으로 요청 한 번; gate 전이와 입력 변경을 각각 중복 실행하지 않음 | [Query 정책](../spec/09-preserved-contracts.md#함께-보존할-실행api-이력) |",
+      "contract": "| Q18 | executeWhen false→true와 입력 변경을 한 원자 변경으로 적용 | 주기와 무관하게 현재 입력으로 요청 한 번; gate 전이와 입력 변경을 각각 중복 실행하지 않음 | [Query 정책](spec/02-query.md#실행-정책-이관) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -818,7 +819,7 @@
     },
     {
       "id": "Q19",
-      "contract": "| Q19 | active와 latest pending이 있는 동안 executeWhen true→false | 신규·대기 요청 실행 0건; active 강제 취소는 필수 아님; 현재 입력·조건에 유효하지 않은 늦은 결과는 현재 성공값으로 반영하지 않음 | [Query 정책](../spec/09-preserved-contracts.md#함께-보존할-실행api-이력) |",
+      "contract": "| Q19 | active와 latest pending이 있는 동안 executeWhen true→false | 신규·대기 요청 실행 0건; active 강제 취소는 필수 아님; 현재 입력·조건에 유효하지 않은 늦은 결과는 현재 성공값으로 반영하지 않음 | [Query 정책](spec/02-query.md#실행-정책-이관) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -1961,7 +1962,7 @@
     },
     {
       "id": "M05",
-      "contract": "| M05 | 같은 renderer setResource | 이전 화면 소유 상태/URL 정리, 서비스 상태 유지 | [초기 적용/이관](../spec/09-preserved-contracts.md#초기-적용-완료의-확정-관찰-의미) |",
+      "contract": "| M05 | 같은 View의 `view.replace()` | 이전 화면 소유 상태/URL 정리, 서비스 상태 유지 | [초기 적용/이관](spec/07-host-integration.md#최소-sdk와-적용-완료) |",
       "status": "verified-core",
       "evidence": [
         {
@@ -2219,7 +2220,7 @@
     },
     {
       "id": "L07",
-      "contract": "| L07 | URL 연결 해제 / 명시 setResource 교체 / 교체 URL 정리 실패 | 해제 자체는 URL 보존 / 교체는 이전 소유 key만 replace 정리 시도 / 정리 실패도 새 화면 완료·URL 오류 보고, 새 초기값 유지 | E46, U33 |",
+      "contract": "| L07 | URL 연결 해제 / `view.replace()`로 전체 교체 / 교체 URL 정리 실패 | 해제 자체는 URL 보존 / 교체는 이전 소유 key만 replace 정리 시도 / 정리 실패도 새 화면 완료·URL 오류 보고, 새 초기값 유지 | E46, U33 |",
       "status": "verified-core",
       "evidence": [
         {
@@ -4058,7 +4059,7 @@
     },
     {
       "id": "K23",
-      "contract": "| K23 | mount/update/replace의 구조 실패·개별 Query 실패·완료 전 교체 | 구조 실패는 기존 화면 보존·데이터 Query/Action 실행 없음. Query 오류는 initial 보고에 포함, 옛 initial은 CANCELLED | U13, O14 |",
+      "contract": "| K23 | 최초 적용·`updateDefinition()`·`replace()`의 구조 실패·개별 Query 실패·완료 전 교체 | 구조 실패는 기존 화면 보존·데이터 Query/Action 실행 없음. Query 오류는 해당 적용의 `whenSettled(application)` 보고에 포함. 완료 전에 대체된 적용은 CANCELLED | U13, O14 |",
       "status": "verified-core",
       "evidence": [
         {

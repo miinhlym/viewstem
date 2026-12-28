@@ -28,7 +28,7 @@
     "build:dom": "npm run build && npm run build -w @viewstem/dom",
     "check:dom": "npm run build:dom && npm run typecheck -w @viewstem/dom && npm run test -w @viewstem/dom",
     "test:dom:package": "node --test packages/dom/test/public-consumer.test.mjs",
-    "check:coverage": "node packages/core/scripts/check-coverage.mjs packages/core/test/results/current.json",
+    "check:coverage": "node packages/core/scripts/build-coverage.mjs --check && node packages/core/scripts/check-coverage.mjs packages/core/test/results/current.json",
     "test:report": "node packages/core/scripts/run-tests.mjs",
     "build:svelte": "npm run build:dom && npm run build -w @viewstem/svelte",
     "check:svelte": "npm run build:svelte && npm run typecheck -w @viewstem/svelte && npm run test -w @viewstem/svelte && npm run test:svelte:package",

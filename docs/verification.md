@@ -95,7 +95,13 @@ limitations in the [optimization handoff](https://github.com/miinhlym/viewstem/b
 
 ## Acceptance and historical evidence
 
-The [Core acceptance input](core-acceptance-coverage.json) maps contract IDs to product tests. The [coverage check](../packages/core/scripts/check-coverage.mjs) requires executed results for those tests. Keep the mapping and the source contract links when updating a product test. The [acceptance table](acceptance.md) explains each expected result. Run `npm run test:report` and
+The [Core acceptance mapping](core-acceptance-coverage.json) combines the
+[216 Core requirements](acceptance.md) and [eight deferred chart requirements](spec/11-optional-charts.md)
+with the test names recorded under `packages/core/test/`. When a contract row
+or test mapping changes, run `node packages/core/scripts/build-coverage.mjs`
+and review the generated diff. The coverage check rejects stale mappings
+before [matching test names to executed results](../packages/core/scripts/check-coverage.mjs).
+Run `npm run test:report` and
 `npm run check:coverage` for the current result in
 `packages/core/test/results/current.json`. Use the
 [November 2 product report](https://github.com/miinhlym/viewstem/blob/4cc2d048d9c1c6237e62add7057cb595116dc607/docs/handoff/core-verification-results.json)
