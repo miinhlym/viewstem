@@ -6,14 +6,26 @@
 
 정식 검증은 [공통 사례](../../conformance/cases/values.json)에서 선정한 10개와 [Dart VM 실행기](../../conformance/runners/dart-values/bin/probe.dart)를 사용한다. [실행 방법](../../conformance/README.md#replay)을 따른다.
 
-아래 기록의 파일 경로와 해시는 [기준 리비전 10a326b9](https://github.com/miinhlym/viewstem/tree/10a326b9c623aaf2763375b8628635dd70ba65d8/experiments/t1-dart-values) 기준이다. 당시 109개 전체를 재현하려면 [과거 실험 준비 절차](../verification/README.md)에 따라 해당 리비전에서 의존성을 설치하고 다음 명령을 Node 22와 24에서 각각 실행한다.
+기존 109개 사례 전체를 실행하려면 저장소 루트에서 아래 두 실험의 의존성을 각각 설치한다. 두 경로 모두 동일하게 준비한다.
+
+```sh
+npm ci --ignore-scripts --prefix experiments/t1-values
+npm ci --ignore-scripts --prefix experiments/t1-cel-patch
+```
+
+**현재 브랜치**에서는 이관한 입력과 실행기를 사용한다. 보고서 이름은 기존 결과를 덮어쓰지 않도록 `replay-*.json`으로 지정한다. `build-fixtures.mjs`는 과거 입력을 표준 출력으로만 내보낸다.
+
+```sh
+(cd conformance/runners/dart-values && dart pub get --enforce-lockfile && dart analyze)
+node experiments/t1-dart-values/run.mjs replay-local.json
+```
+
+**과거 결과 재현**에는 [기준 리비전 10a326b9](https://github.com/miinhlym/viewstem/tree/10a326b9c623aaf2763375b8628635dd70ba65d8/experiments/t1-dart-values)를 별도 디렉터리에 풀고 위 두 의존성을 그곳에 설치한다. 아래 기록의 파일 경로와 해시는 해당 리비전을 기준으로 한다. Node 22와 24에서 각각 실행한다.
 
 ```sh
 (cd experiments/t1-dart-values && dart pub get --enforce-lockfile && dart analyze)
 node experiments/t1-dart-values/run.mjs "node$(node -p 'process.versions.node.split(".")[0]').json"
 ```
-
-현재 브랜치에서 `run.mjs`는 이관된 입력과 실행기를 사용한다. 이때는 공통 검증의 Dart 의존성과 `npm ci --ignore-scripts --prefix experiments/t1-values`를 준비하고 과거 보고서와 구분되는 파일명(예: `replay-local.json`)을 지정한다. `build-fixtures.mjs`는 과거 입력을 표준 출력으로만 내보낸다.
 
 109개 hand-authored golden에 JS·Dart 각각 기대값 검증과 양쪽 결과 비교를 적용한다. 결과당 327개 검사이며 `results/dart-node*.json`에는 Dart VM의 실제 관찰값을 따로 보존한다. JS는 기존 StateProbe/schemaRuntime/private typed native CEL adapter와 고정 CEL patch를 재사용한다. Dart는 `cel` 패키지를 사용하지 않는다. 기존 `../t1-values/results/dart.json`의 cel 0.6.1 후보 불일치 7개를 고쳤다고 주장하지 않으며 원본 파일과 hash를 그대로 둔다.
 
