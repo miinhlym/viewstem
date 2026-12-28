@@ -51,6 +51,8 @@ jobs:
         run: node .github/scripts/npm-release.mjs verify-plan
       - name: Build all packages once
         run: npm run build:dom && npm run build -w @viewstem/ui && npm run build -w @viewstem/svelte && npm run build -w @viewstem/react
+      - name: Verify the standalone consumer skill against installed packages
+        run: node --test skills/tests/cli.test.mjs skills/tests/cli-consumer.test.mjs
       - name: Set up Dart for the experimental value runner
         id: dart
         if: matrix.node == '24.1.0'

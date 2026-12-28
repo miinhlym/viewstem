@@ -11,6 +11,7 @@ use a pull request or manual dispatch to check them.
 
 - Node 22 and 24 build Core, DOM, Svelte, React, and UI. The compatibility jobs check Core, DOM, React, and Svelte types and installed-package consumers, including the independent DOM and mixed-rendering fixtures.
 - Chromium runs the Core, DOM, React, and Svelte browser tests and the UI tarball consumer tests. The UI suite covers plain JS, React, Vue and Svelte hosts, the original JSON for all 66 families, and date and table State and events.
+- After the build, both Node versions run the [consumer skill checks](../skills/README.md#cli-checks) with a copied skill and installed tarballs.
 - Node 24 also runs the release and deployment automation tests and [shared conformance cases](../conformance/README.md). The Dart VM probe checks selected values only. Dart Core remains a separate milestone.
 - **CI complete** requires both compatibility and browser jobs to pass.
 
