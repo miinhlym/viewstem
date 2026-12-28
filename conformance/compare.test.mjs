@@ -297,6 +297,19 @@ test('validates canonical calendar dates rather than treating native Date as JSO
   assert.equal(single('2026-10-29', '2026-10-30', schema).ok, false);
 });
 
+test('matching date observations cannot validate an out-of-range year', () => {
+  const schema = { 'x-viewstem-type': 'date' };
+  for (const value of ['0001-01-01', '9999-12-31']) {
+    assert.equal(single(value, value, schema).ok, true);
+  }
+  for (const value of ['0000-01-01', '10000-01-01']) {
+    const report = single(value, value, schema);
+    assert.equal(report.ok, false);
+    assert.ok(has(report, 'INVALID_EXPECTATION'));
+    assert.ok(has(report, 'INVALID_VALUE'));
+  }
+});
+
 test('does not mutate inputs or use the first runner as the expected baseline', () => {
   const cases = [specimen('unchanged', { a: [1] })];
   const results = allResults(cases);

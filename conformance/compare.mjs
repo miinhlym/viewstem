@@ -1,5 +1,5 @@
 import { sample } from './report.mjs';
-import { validateResult } from './contract.mjs';
+import { isCalendarDate, validateResult } from './contract.mjs';
 
 const own = (object, key) => Object.hasOwn(object, key);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -39,8 +39,7 @@ function typedValue(payload, type, report) {
   if (!object(payload) || !own(payload, 'value')) return true;
   const value = payload.value;
   if (type === 'date') {
-    const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00.000Z`) : NaN;
-    const valid = Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+    const valid = isCalendarDate(value);
     if (!valid) report('$.value', 'canonical calendar date YYYY-MM-DD', value);
     return valid;
   }

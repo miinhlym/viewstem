@@ -67,6 +67,19 @@ test('reject ambiguous shared inputs before either native decoder can erase evid
   }
 });
 
+test('shared date inputs accept only four-digit years from 0001 through 9999', () => {
+  const sources = loadSources();
+  const row = sources.values.find(c => c.id === 'D30/date-valid-49');
+  for (const value of ['0001-01-01', '9999-12-31']) {
+    row.input = row.expected.value = value;
+    assert.doesNotThrow(() => resolve(sources));
+  }
+  for (const value of ['0000-01-01', '10000-01-01']) {
+    row.input = value;
+    assert.throws(() => resolve(sources), /invalid calendar date/);
+  }
+});
+
 test('one input-only Dart batch preserves explicit null, op and schema', async () => {
   const cases = resolve().cases.filter(c => c.kind === 'value');
   let launches = 0;

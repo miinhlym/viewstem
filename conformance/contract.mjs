@@ -119,6 +119,13 @@ function primitive(value) {
     || (Number.isSafeInteger(value) && !Object.is(value, -0));
 }
 
+// U14 calendar dates use Gregorian years 0001–9999. JS Date also accepts year zero.
+export function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 // The probe decodes recursively and constructs native collections. Reject
 // ambiguities before native constructors can discard duplicates or tags.
 function valueCase(row) {
@@ -146,8 +153,7 @@ function valueCase(row) {
       seen.add(key);
     }
   } else if (type === 'date') {
-    assert.match(input, /^\d{4}-\d{2}-\d{2}$/);
-    assert.equal(new Date(input).toISOString().slice(0, 10), input);
+    assert(isCalendarDate(input), `${id}: invalid calendar date`);
   } else {
     assert(type === undefined && primitive(input), `${id}: unsupported shared value`);
   }
