@@ -35,7 +35,7 @@ const adapters = {
     }
     return rows;
   },
-  'dart-values-experiment': jobs => runDart(jobs),
+  'dart-values-experiment': (jobs, onFailure) => runDart(jobs, undefined, onFailure),
 };
 
 export async function execute({ runners, cases, contractVersion }, launch = adapters) {

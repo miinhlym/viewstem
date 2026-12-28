@@ -30,6 +30,45 @@ const procedures = {
   action: { fields: ['action', 'view', 'call'], steps: ['invoke', 'calls'] },
 };
 
+// Preserve the purpose of each procedure even if its data and expected
+// result are edited together. The actual values still belong to the fixture.
+function checkOutcomes(kind, { id, input, expected }) {
+  const results = Object.fromEntries(expected.map(o => [o.step, o.expected]));
+  const ready = value => value?.status === 'ready' && Object.hasOwn(value, 'value');
+  switch (kind) {
+    case 'state':
+      assert.deepEqual(results.before, { status: 'missing' });
+      assert(ready(results.accepted) && results.rejected.code === 'TYPE_MISMATCH', id);
+      assert.deepEqual(results.after, results.accepted);
+      break;
+    case 'derived':
+      assert(ready(results.initial) && ready(results.updated), id);
+      assert.notDeepEqual(results.initial, results.updated);
+      break;
+    case 'cycle':
+      assert(ready(results.control) && results.apply.code === 'INVALID_DEFINITION', id);
+      break;
+    case 'budget':
+      assert.deepEqual(results.evaluate, { code: 'LIMIT_EXCEEDED' });
+      break;
+    case 'query': {
+      const failed = Object.hasOwn(input.reply, 'error');
+      assert.notEqual(failed, Object.hasOwn(input.reply, 'response'));
+      assert(results.request.count === 1 && results.settled.count === 1, id);
+      assert.equal(results.settled.status, failed ? 'error' : 'success');
+      assert(failed ? results.settled.code === 'HTTP_ERROR' : Object.hasOwn(results.settled, 'data'), id);
+      break;
+    }
+    case 'action':
+      if (Object.hasOwn(results.invoke, 'code')) {
+        assert(results.invoke.code === 'TYPE_MISMATCH' && results.calls === 0, id);
+      } else {
+        assert(Object.hasOwn(results.invoke, 'value') && results.calls === 1, id);
+      }
+      break;
+  }
+}
+
 function unique(rows, label) {
   const index = new Map();
   for (const row of rows) {
@@ -113,6 +152,7 @@ export function resolve({ manifest, values, cel, runtime } = loadSources()) {
     const { fields, steps } = procedures[kind];
     assert.deepEqual(Object.keys(data.input).sort(), [...fields].sort(), `${id}: input fields`);
     assert.deepEqual(data.expected.map(o => o.step), steps, `${id}: checkpoints`);
+    checkOutcomes(kind, data);
     if (kind === 'cycle') {
       // A malformed literal can produce the same JS code as a cycle.
       const { controlView, outputState, cycleBinding } = data.input;

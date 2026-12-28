@@ -13,7 +13,7 @@ async function probe(input, output) {
   await exec('dart', ['run', 'bin/probe.dart', input, output], { cwd, timeout: 60_000, maxBuffer });
 }
 
-export async function runDart(cases, execute = probe) {
+export async function runDart(cases, execute = probe, onFailure = (_, error) => { throw error; }) {
   const dir = await mkdtemp(join(tmpdir(), 'viewstem-values-'));
   const input = join(dir, 'input.json');
   const output = join(dir, 'result.json');
@@ -24,12 +24,19 @@ export async function runDart(cases, execute = probe) {
     assert((await stat(output)).size <= maxBuffer, 'Dart output exceeds 8 MiB');
     const { rows } = JSON.parse(await readFile(output, 'utf8'));
     assert(Array.isArray(rows), 'missing Dart rows');
-    return rows.map(({ id, actual, ...extra }) => {
+    const observations = [];
+    for (const [index, row] of rows.entries()) {
+      if (typeof row?.id !== 'string' || !row.id) {
+        onFailure(null, Error(`Dart row ${index} has no case ID`));
+        continue;
+      }
+      const { id, actual, ...extra } = row;
       // Only ready snapshots are eligible for this probe. Keep the ID and
       // siblings on failure, without forwarding an experimental stack trace.
       const valid = !Object.keys(extra).length && actual?.status === 'ready' && Object.hasOwn(actual, 'value');
-      return { id, observations: [{ step: 'snapshot', actual: valid ? actual : { status: 'internal' } }] };
-    });
+      observations.push({ id, observations: [{ step: 'snapshot', actual: valid ? actual : { status: 'internal' } }] });
+    }
+    return observations;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
