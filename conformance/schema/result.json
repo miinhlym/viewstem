@@ -3,7 +3,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["contractVersion", "runner", "rows"],
   "properties": {
-    "contractVersion": { "const": 1 },
+    "contractVersion": { "const": 2 },
     "runner": { "type": "string", "minLength": 1 },
     "rows": {
       "type": "array",

@@ -33,7 +33,7 @@ function field(path, key) {
   return /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 }
 
-// Contract v1 shares top-level collections only. Tag-shaped objects elsewhere
+// Contract v2 shares top-level collections only. Tag-shaped objects elsewhere
 // are ordinary data, including Map values; no schema interpreter is needed.
 function typedValue(payload, type, report) {
   if (!object(payload) || !own(payload, 'value')) return true;
@@ -160,7 +160,7 @@ export function compare(cases, runners, results = []) {
       };
       try { validateResult(envelope, runner); }
       catch (error) {
-        invalid(null, null, '$', 'contract v1 result envelope', error.message, envelope.contractVersion !== 1 ? 'WRONG_VERSION' : 'INVALID_RESULT');
+        invalid(null, null, '$', 'contract v2 result envelope', error.message, envelope.contractVersion !== 2 ? 'WRONG_VERSION' : 'INVALID_RESULT');
         continue;
       }
       for (const row of envelope.rows) {

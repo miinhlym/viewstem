@@ -1,5 +1,5 @@
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "runners": ["js-core", "dart-values-experiment"],
   "cases": [
     { "id": "D01/null-explicit", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U02", "required": ["js-core", "dart-values-experiment"] },

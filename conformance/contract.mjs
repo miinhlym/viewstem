@@ -89,6 +89,11 @@ function checkOutcomes(kind, { id, input, expected }) {
         exactFields(input.reply.response, ['status', 'headers', 'body'], id);
         assert.equal(input.reply.response.status, 200);
       }
+      exactFields(results.request, ['count', 'method', 'path', 'datasource'], id);
+      const { datasource } = results.request;
+      assert(datasource && typeof datasource === 'object', `${id}: missing request datasource`);
+      exactFields(datasource, ['kind', 'baseUrl'], id);
+      assert(datasource.kind === 'Http' && typeof datasource.baseUrl === 'string' && datasource.baseUrl.length, id);
       assert(results.request.count === 1 && results.settled.count === 1, id);
       assert.equal(results.settled.status, failed ? 'error' : 'success');
       assert(failed ? results.settled.code === 'HTTP_ERROR' : Object.hasOwn(results.settled, 'data'), id);
@@ -183,7 +188,7 @@ export function loadManifest() {
 }
 
 // Compare decimal digits and scale without expanding exponents. The only
-// supported v1 numbers (safe integers and 1.5) have exact decimal strings.
+// supported v2 numbers (safe integers and 1.5) have exact decimal strings.
 function decimalKey(text) {
   const [mantissa, exponent = '0'] = text.split(/[eE]/);
   const [whole, fraction = ''] = mantissa.split('.');

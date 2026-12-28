@@ -110,7 +110,10 @@
       "reply": {"response":{"status":200,"headers":{},"body":7}}
     },
     "expected": [
-      {"step":"request","expected":{"count":1,"method":"GET","path":"/q"}},
+      {"step":"request","expected":{
+        "count":1,"method":"GET","path":"/q",
+        "datasource":{"kind":"Http","baseUrl":"https://example.test"}
+      }},
       {"step":"settled","expected":{"count":1,"status":"success","data":7}}
     ]
   },
@@ -137,7 +140,10 @@
       "reply": {"error":{"code":"HTTP_ERROR","message":"Controlled conformance failure"}}
     },
     "expected": [
-      {"step":"request","expected":{"count":1,"method":"GET","path":"/q"}},
+      {"step":"request","expected":{
+        "count":1,"method":"GET","path":"/q",
+        "datasource":{"kind":"Http","baseUrl":"https://example.test"}
+      }},
       {"step":"settled","expected":{"count":1,"status":"error","code":"HTTP_ERROR"}}
     ]
   },

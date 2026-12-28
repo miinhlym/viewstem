@@ -14,12 +14,15 @@ test('manifest references point to existing spec sections or decision IDs', asyn
   }
 });
 
-test('v1 obligations and checkpoint coverage are independent of observed rows', () => {
+test('v2 obligations and checkpoint coverage are independent of observed rows', () => {
   const { cases } = resolve();
   assert.equal(cases.length, 20);
   assert.equal(cases.filter(c => c.required.includes('dart-values-experiment')).length, 11);
   for (const mutate of [
     s => s.manifest.contractVersion++,
+    s => s.manifest.contractVersion = 1,
+    s => delete s.runtime.find(c => c.id === 'query.ok').expected[0].expected.datasource,
+    s => delete s.runtime.find(c => c.id === 'query.fail').expected[0].expected.datasource.kind,
     s => s.manifest.cases.push(s.manifest.cases[0]),
     s => s.manifest.cases[0].required = s.manifest.cases[0].required.filter(r => r !== 'dart-values-experiment'),
     s => s.values[0].unexpected = true,
@@ -46,8 +49,8 @@ test('v1 obligations and checkpoint coverage are independent of observed rows', 
     mutate(sources);
     assert.throws(() => resolve(sources), mutate.toString());
   }
-  assert.throws(() => validateResult({ contractVersion: 1, runner: 'other', rows: [] }, 'js-core'));
-  assert.throws(() => validateResult({ contractVersion: 1, runner: 'js-core', rows: [{}] }, 'js-core'));
+  assert.throws(() => validateResult({ contractVersion: 2, runner: 'other', rows: [] }, 'js-core'));
+  assert.throws(() => validateResult({ contractVersion: 2, runner: 'js-core', rows: [{}] }, 'js-core'));
 });
 
 test('reject ambiguous shared inputs before either native decoder can erase evidence', () => {
@@ -132,7 +135,7 @@ test('process success cannot hide a probe error, invalid output or missing file'
   const runner = 'dart-values-experiment';
   const cases = resolve().cases.filter(c => c.kind === 'value').slice(0, 3);
   for (const row of [{ actual: { status: 'internal' } }, { unexpected: 'boom', actual: { status: 'ready', value: 0 } }, {}]) {
-    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+    const report = await execute({ contractVersion: 2, runners: [runner], cases }, {
       [runner]: (jobs, onFailure) => runDart(jobs, (_, output) => writeFile(output, JSON.stringify({ rows: [
         null,
         { id: cases[0].id, actual: { status: 'ready', value: null } },
@@ -153,7 +156,7 @@ test('invalid Dart files fail the batch while absent files leave it unexecuted',
   const runner = 'dart-values-experiment';
   const cases = resolve().cases.filter(c => c.kind === 'value');
   for (const file of ['{', '{}', ' '.repeat(8 * 1024 * 1024 + 1), undefined]) {
-    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+    const report = await execute({ contractVersion: 2, runners: [runner], cases }, {
       [runner]: (jobs, onFailure) => runDart(jobs, (_, output) =>
         file === undefined ? undefined : writeFile(output, file), onFailure),
     });
@@ -180,10 +183,28 @@ test('setup failures cannot stand in for expected public errors', async () => {
   budget.input.options.cost = 0;
   await assert.rejects(observeJS(budget), { code: 'INVALID_LIMIT' });
   const ok = cases.find(c => c.kind === 'state');
-  const report = await execute({ runners: ['js-core'], contractVersion: 1, cases: [control, ok, budget] });
+  const report = await execute({ runners: ['js-core'], contractVersion: 2, cases: [control, ok, budget] });
   assert.equal(report.ok, false);
   assert.deepEqual(report.errors.map(e => e.id), [control.id, budget.id]);
   assert.equal(report.metrics['js-core'].pass, 1);
+});
+
+test('Query reports a changed Datasource destination before either controlled reply', async () => {
+  const sources = loadSources();
+  for (const id of ['query.ok', 'query.fail']) {
+    const { input } = sources.runtime.find(c => c.id === id);
+    input.resources[0].spec.sources.main.datasource.baseUrl = 'https://different.test';
+  }
+  const { cases, contractVersion } = resolve(sources);
+  const report = await execute({ cases: cases.filter(c => c.kind === 'query'), contractVersion, runners: ['js-core'] });
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.errors, []);
+  assert.equal(report.diagnostics.length, 2);
+  for (const id of ['query.ok', 'query.fail']) {
+    assert(report.diagnostics.some(d => d.id === id && d.step === 'request' &&
+      d.path === '$.datasource.baseUrl' && d.code === 'MISMATCH' &&
+      d.expected === 'https://example.test' && d.actual === 'https://different.test'));
+  }
 });
 
 test('a settled Query with a duplicate request fails at the observed count', async () => {
@@ -259,7 +280,7 @@ test('derived coverage requires an inline Variable bound to the written State', 
 
 test('runner errors are sampled separately even when all observations pass', async () => {
   const cases = resolve().cases.slice(0, 1);
-  const report = await execute({ cases, contractVersion: 1, runners: ['js-core'] }, {
+  const report = await execute({ cases, contractVersion: 2, runners: ['js-core'] }, {
     'js-core': (_, onFailure) => {
       const error = Error('unexpected '.repeat(1000));
       for (let i = 0; i < 500; i++) onFailure(cases[0].id, error);
@@ -287,7 +308,7 @@ test('Dart validation errors retain the category without forwarding internal or 
     [{ actual: { status: 'ready', value: '2000-02-29', stack: 'private' } }, 'internal'],
     [{ actual: validation, unexpected: 'private' }, 'internal'],
   ]) {
-    const report = await execute({ contractVersion: 1, runners: [runner], cases }, {
+    const report = await execute({ contractVersion: 2, runners: [runner], cases }, {
       [runner]: jobs => runDart(jobs, (_, output) => writeFile(output, JSON.stringify({
         rows: [{ id: cases[0].id, ...row }],
       }))),

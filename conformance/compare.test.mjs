@@ -10,7 +10,7 @@ const specimen = (id, value, schema = {}, required = runners) => ({
   expected: [{ step: 'snapshot', expected: snapshot(value) }],
 });
 const envelope = (runner, cases) => ({
-  contractVersion: 1, runner,
+  contractVersion: 2, runner,
   rows: cases.filter(({ required }) => required.includes(runner)).map(({ id, expected }) => ({
     id, observations: expected.map(({ step, expected: value }) => ({ step, actual: structuredClone(value) })),
   })),
@@ -60,14 +60,14 @@ test('missing envelopes and missing rows from either required runner are not-run
 
 test('a registered stub required runner with no rows cannot pass', () => {
   const cases = [specimen('required', false, {}, ['js-core', 'stub'])];
-  const report = compare(cases, ['js-core', 'stub'], [envelope('js-core', cases), { contractVersion: 1, runner: 'stub', rows: [] }]);
+  const report = compare(cases, ['js-core', 'stub'], [envelope('js-core', cases), { contractVersion: 2, runner: 'stub', rows: [] }]);
   assert.equal(report.ok, false);
   assert.deepEqual(report.metrics.stub, { pass: 0, fail: 0, unsupported: 0, 'not-run': 1 });
 });
 
 test('unknown runners and wrong contract versions fail even with otherwise correct values', () => {
   const cases = [specimen('required', 0)];
-  for (const version of [undefined, 0, 2, '1']) {
+  for (const version of [undefined, 0, 1, 3, '2']) {
     const results = allResults(cases);
     results[0].contractVersion = version;
     const report = compare(cases, runners, results);

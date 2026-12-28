@@ -1,4 +1,4 @@
-# Viewstem conformance v1
+# Viewstem conformance v2
 
 These checks compare public JS Core behavior with reviewed expectations. The
 [Dart VM experiment](runners/dart-values/bin/probe.dart) runs the same
@@ -19,7 +19,7 @@ npm run test:conformance
 
 The shared value file retains all 109 original rows. For the original JS
 and Dart comparison, follow the [historical replay instructions](../docs/verification.md#acceptance-and-historical-evidence).
-Only the eleven IDs selected by the v1 manifest run on both platforms. Extend
+Only the eleven IDs selected by the v2 manifest run on both platforms. Extend
 the file directly and review expected values against the specification.
 Never generate expectations from runner output or historical results.
 
@@ -47,9 +47,12 @@ Never regenerate expectations from observed results.
 use JSON Schema draft 7. [contract.mjs](contract.mjs) resolves three aliases
 and checks the fields and checkpoint order for each procedure. An alias
 can serve many rows. Each file must have unique IDs and each selected ID
-must be globally unique. Additive data retains v1. Changes to meaning,
+must be globally unique. Additive data retains v2. Changes to meaning,
 required fields or checkpoint shape require a coordinated version bump in
-the manifest, schemas and adapters. Unknown versions fail.
+the manifest, schemas and adapters. Version 2 adds the required Datasource
+fields to the Query request checkpoint. Version 1 reports cannot verify the
+destination and must be regenerated. The original Dart value fixture format
+is unchanged. Unknown versions fail.
 
 | Source | Input and expectation owner |
 | --- | --- |
@@ -67,7 +70,7 @@ identity and version to fresh results. Example envelope
 
 ```json
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "runner": "js-core",
   "rows": [{
     "id": "D01/null-explicit",
@@ -101,8 +104,11 @@ if necessary, recording omittedRows and omittedMetrics respectively.
   For `derived.cycle`, `INVALID_DEFINITION` is a JS regression assertion.
   The portable guarantee is rejection of the cycle.
 - CEL compilation must succeed before observing evaluation or cost failure.
-- Query records the request before releasing a controlled reply, then checks
-  the settled snapshot and total count. Extra requests are rejected immediately.
+- Query records the request count, method, path and the request plan's
+  `datasource.kind` and `datasource.baseUrl` before releasing a controlled
+  reply. Both success and failure cases declare the destination independently
+  in the expected checkpoint. The final check covers the settled snapshot
+  and total count. Extra requests are rejected immediately.
   A settled Query with extra requests fails at `$.count` and retains its
   observations. The clock is frozen and no live
   transport is used. Action records the invocation outcome and host call count.

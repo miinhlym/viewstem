@@ -139,8 +139,11 @@ async function query(input, signal) {
       const view = await createView(input.view);
       await started.promise;
       signal?.throwIfAborted();
-      const { request } = requests[0];
-      const rows = [observation('request', { count: requests.length, method: request.method, path: request.path })];
+      const { request, datasource } = requests[0];
+      const rows = [observation('request', {
+        count: requests.length, method: request.method, path: request.path,
+        datasource: { kind: datasource?.kind, baseUrl: datasource?.baseUrl },
+      })];
       if (Object.hasOwn(input.reply, 'error')) reply.reject(input.reply.error);
       else reply.resolve(input.reply.response);
       await view.whenSettled(view.initial);
