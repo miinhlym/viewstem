@@ -195,3 +195,20 @@ test('derived coverage requires an inline Variable bound to the written State', 
     assert.throws(() => resolve(sources), /derived.total/);
   }
 });
+
+test('runner errors are sampled separately even when all observations pass', async () => {
+  const cases = resolve().cases.slice(0, 1);
+  const report = await execute({ cases, contractVersion: 1, runners: ['js-core'] }, {
+    'js-core': (_, onFailure) => {
+      const error = Error('unexpected '.repeat(1000));
+      for (let i = 0; i < 500; i++) onFailure(cases[0].id, error);
+      return [{ id: cases[0].id, observations: [{ step: 'snapshot', actual: cases[0].expected[0].expected }] }];
+    },
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.metrics['js-core'].pass, 1);
+  assert.equal(report.errors.length, 32);
+  assert.equal(report.omittedErrors, 468);
+  assert.match(report.errors[0].message, /unexpected .*truncated/);
+  assert(Buffer.byteLength(JSON.stringify(report)) < 32768);
+});

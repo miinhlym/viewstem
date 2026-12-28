@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { serialize } from './report.mjs';
 import { compare } from './compare.mjs';
 
 const runners = ['js-core', 'dart-values-experiment'];
@@ -306,4 +307,51 @@ test('does not mutate inputs or use the first runner as the expected baseline', 
   changedExpectation[0].expected[0].expected.value.a[0] = 2;
   assert.equal(compare(changedExpectation, runners, results).ok, false);
   assert.equal(JSON.stringify({ cases, results }), before);
+});
+
+test('large Set differences keep the first mismatch and count failures after truncation', () => {
+  const cases = [
+    specimen('set', { $set: [null] }, { 'x-viewstem-type': 'set' }),
+    specimen('later', 1), specimen('valid', 2),
+  ];
+  const result = envelope('js-core', cases);
+  result.rows[0].observations[0].actual.value.$set = Array.from({ length: 1000 }, (_, i) => i);
+  result.rows[1].observations[0].actual.value = 0;
+  const report = compare(cases, ['js-core'], [result]);
+  assert.deepEqual(report.rows.map(r => r.status), ['fail', 'fail', 'pass']);
+  assert.equal(report.diagnostics[0].path, '$.value.$set.length');
+  assert.equal(report.diagnostics[0].actual, 1000);
+  assert.equal(report.diagnostics.length, 32);
+  assert.equal(report.omittedDiagnostics, 1003 - 32);
+  assert(Buffer.byteLength(JSON.stringify(report)) < 16384);
+});
+
+test('large individual payloads and repeated invalid rows cannot fill the report', () => {
+  const cases = [specimen('large', 1)];
+  const result = envelope('js-core', cases);
+  result.rows[0].observations[0].actual.value = '값'.repeat(100000);
+  const mismatch = compare(cases, ['js-core'], [result]);
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.diagnostics[0].path, '$.value');
+  assert.match(mismatch.diagnostics[0].actual, /truncated/);
+  assert(Buffer.byteLength(JSON.stringify(mismatch)) < 4096);
+  result.rows = Array(10000).fill({ id: 'unknown', observations: [{ step: 'snapshot', actual: null }] });
+  const invalid = compare(cases, ['js-core'], [result]);
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.omittedDiagnostics + invalid.diagnostics.length, 19999);
+});
+
+test('the serialized report stays bounded even with oversized manifest labels', () => {
+  const huge = '가'.repeat(400000);
+  const report = single(1, 2);
+  report.rows[0].id = huge;
+  const summary = JSON.parse(serialize(report));
+  assert.equal(summary.omittedRows, 1);
+  assert.equal(summary.ok, false);
+  assert.equal(summary.metrics['js-core'].fail, 1);
+  assert.deepEqual(summary.diagnostics, report.diagnostics);
+  report.metrics[huge] = {};
+  const json = serialize(report);
+  assert(Buffer.byteLength(json) < 1024 * 1024);
+  assert.equal(JSON.parse(json).omittedMetrics, 2);
 });

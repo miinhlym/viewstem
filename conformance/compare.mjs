@@ -1,3 +1,4 @@
+import { sample } from './report.mjs';
 import { validateResult } from './contract.mjs';
 
 const own = (object, key) => Object.hasOwn(object, key);
@@ -116,11 +117,11 @@ function equalValue(expected, actual, path, report, valueType) {
  * and process failures; result schemas and reconciliation are checked here.
  */
 export function compare(cases, runners, results = []) {
-  const diagnostics = [];
+  const diagnostics = sample();
   const rows = [];
   const metrics = Object.create(null);
   const add = (runner, id, step, path, expected, actual, code, message) => {
-    diagnostics.push({ runner, id, step, path, expected: printable(expected), actual: printable(actual), code, message });
+    diagnostics.add({ runner, id, step, path, expected: printable(expected), actual: printable(actual), code, message });
   };
   const caseMap = new Map();
   let invalidCases = false;
@@ -186,7 +187,7 @@ export function compare(cases, runners, results = []) {
         const observations = returned.get(specimen.id).observations;
         const expectedSteps = specimen.expected.map(({ step }) => step);
         const actualSteps = observations.map(({ step }) => step);
-        const start = diagnostics.length;
+        const start = diagnostics.count;
         const emit = (step, path, expected, actual, code, message) => add(runner, specimen.id, step, path, expected, actual, code, message);
         const stepMap = new Map();
         for (const observation of observations) {
@@ -207,11 +208,11 @@ export function compare(cases, runners, results = []) {
           const actualValid = typedValue(actual, type, (path, wanted, got) => emit(step, path, wanted, got, 'INVALID_VALUE', 'Invalid typed runner value'));
           if (expectedValid && actualValid) equalValue(expected, actual, '$', (path, wanted, got) => emit(step, path, wanted, got, 'MISMATCH', 'Observation differs from the specification'), type);
         }
-        status = diagnostics.length === start ? 'pass' : 'fail';
+        status = diagnostics.count === start ? 'pass' : 'fail';
       }
       rows.push({ runner, id: specimen.id, status });
       metrics[runner][status]++;
     }
   }
-  return { ok: diagnostics.length === 0 && rows.every(({ status }) => status === 'pass' || status === 'unsupported'), rows, diagnostics, metrics };
+  return { ok: diagnostics.count === 0 && rows.every(({ status }) => status === 'pass' || status === 'unsupported'), rows, diagnostics: diagnostics.items, omittedDiagnostics: diagnostics.omitted, metrics };
 }

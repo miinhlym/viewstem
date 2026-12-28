@@ -1,3 +1,4 @@
+import { sample, preview, serialize } from './report.mjs';
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -41,14 +42,14 @@ const adapters = {
 };
 
 export async function execute({ runners, cases, contractVersion }, launch = adapters) {
-  const results = [], errors = [];
+  const results = [], errors = sample();
   for (const runner of runners) {
     try {
       if (!Object.hasOwn(launch, runner)) throw Error('unknown runner');
       const jobs = cases.filter(c => c.required.includes(runner))
         .map(({ id, kind, input }) => ({ id, kind, input: structuredClone(input) }));
       if (!jobs.length) throw Error('empty selection');
-      const onFailure = (id, error) => errors.push({ runner, id, message: error?.message ?? String(error) });
+      const onFailure = (id, error) => errors.add({ runner, id, message: error?.message ?? String(error) });
       const result = { contractVersion, runner, rows: await launch[runner](jobs, onFailure) };
       if (Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024) {
         onFailure(null, Error('result exceeds 8 MiB'));
@@ -56,11 +57,11 @@ export async function execute({ runners, cases, contractVersion }, launch = adap
       }
       results.push(result);
     } catch (error) {
-      errors.push({ runner, message: error?.message ?? String(error) });
+      errors.add({ runner, message: error?.message ?? String(error) });
     }
   }
   const report = compare(cases, runners, results);
-  return { ...report, contractVersion, errors, ok: report.ok && errors.length === 0 };
+  return { ...report, contractVersion, errors: errors.items, omittedErrors: errors.omitted, ok: report.ok && errors.count === 0 };
 }
 
 export async function main(load = resolve, launch = adapters, selfTest) {
@@ -68,7 +69,7 @@ export async function main(load = resolve, launch = adapters, selfTest) {
   try {
     report = await execute(load(), launch);
   } catch (error) {
-    report = { ok: false, errors: [{ message: error.message }] };
+    report = { ok: false, errors: [{ message: preview(error.message) }] };
     // Source loading can fail before dispatch. Only a valid manifest lets
     // us name the assignments which did not run.
     try {
@@ -76,7 +77,7 @@ export async function main(load = resolve, launch = adapters, selfTest) {
       const { rows, metrics } = compare(cases, runners, []);
       Object.assign(report, { contractVersion, rows, metrics });
     } catch (manifestError) {
-      report.manifestError = manifestError.message;
+      report.manifestError = preview(manifestError.message);
     }
   }
   // A failing self-test must never hide a more specific product mismatch.
@@ -84,14 +85,16 @@ export async function main(load = resolve, launch = adapters, selfTest) {
     try { selfTest(); }
     catch (error) {
       report.ok = false;
-      report.errors.push({ message: error.message });
+      report.errors.push({ message: preview(error.message) });
     }
   }
   if (!report.ok) process.exitCode = 1;
-  console.log(JSON.stringify(report.ok ? report.metrics : report, null, 2));
+  const json = serialize(report);
+  const metrics = report.ok && JSON.stringify(report.metrics);
+  console.log(metrics && Buffer.byteLength(metrics) < 1024 * 1024 ? metrics : json);
   if (process.env.CONFORMANCE_REPORT) {
     await mkdir(dirname(process.env.CONFORMANCE_REPORT), { recursive: true });
-    await writeFile(process.env.CONFORMANCE_REPORT, JSON.stringify(report, null, 2) + '\n');
+    await writeFile(process.env.CONFORMANCE_REPORT, json + '\n');
   }
 }
 

@@ -81,7 +81,12 @@ Mismatches are `fail`. Invalid envelopes fail all assigned cases. Both statuses 
 as do infrastructure errors, malformed output, duplicates and unknown rows.
 Only full matches count as `pass`. Unassigned pairs are `unsupported`.
 Observation mismatches include runner, case ID, step, field path, expected and actual.
-Batch failures may lack a case ID or step.
+Batch failures may lack a case ID or step. Reports retain the first 32
+diagnostics and 32 runner errors separately. Fields over 1 KiB become marked
+previews. The omittedDiagnostics and omittedErrors counts track the rest.
+Every mismatch still affects its case and the exit status. If a JSON report
+would exceed 1 MiB, it drops the row list first, then runner metrics only
+if necessary, recording omittedRows and omittedMetrics respectively.
 
 ## Observation boundaries
 
