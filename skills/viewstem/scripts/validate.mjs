@@ -68,12 +68,18 @@ export async function validate(paths, files, contractsFile, output) {
     throw failure;
   }
   // Older or incompatible factories may silently ignore an options field.
-  try {
-    for (const row of expected) {
-      if (!same(row, registry.get(row.kind, row.id))) throw unsupported();
-      if (row.contract && registry.isCode('Component', row.id) !== true) throw unsupported();
+  if (typeof registry?.get !== 'function') throw unsupported();
+  for (const row of expected) {
+    let registered;
+    try { registered = registry.get(row.kind, row.id); }
+    catch (cause) {
+      // Only get() signals a missing registration with REFERENCE_NOT_FOUND.
+      if (record(cause) && !(cause instanceof Error) && cause.code === 'REFERENCE_NOT_FOUND') throw unsupported();
+      throw cause;
     }
-  } catch { throw unsupported(); }
+    if (!record(registered) || !same(row, registered)) throw unsupported();
+    if (row.contract && (typeof registry.isCode !== 'function' || registry.isCode('Component', row.id) !== true)) throw unsupported();
+  }
   Object.assign(output, context);
   return { registered: resources.length };
 }

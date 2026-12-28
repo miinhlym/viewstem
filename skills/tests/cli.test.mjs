@@ -278,6 +278,32 @@ test('Core capabilities and silently ignored options cannot produce false succes
   });
 });
 
+test('registration probes distinguish missing capabilities from internal failures', async t => {
+  const get = 'get(kind, id) { return { kind, id }; }';
+  const missing = "throw { code: 'REFERENCE_NOT_FOUND', message: 'private fixture details' };";
+  const internal = "throw { code: 'INTERNAL_ERROR', message: 'private fixture details' };";
+  const unexpected = "throw new Error('private fixture details');";
+  for (const [name, methods, code] of [
+    ['missing isCode', get, 'UNSUPPORTED_PACKAGE'],
+    ['missing registration', `get() { ${missing} }`, 'UNSUPPORTED_PACKAGE'],
+    ['get throws Error', `get() { ${unexpected} }`, 'INTERNAL_ERROR'],
+    ['get throws internal diagnostic', `get() { ${internal} }`, 'INTERNAL_ERROR'],
+    ['isCode throws Error', `${get}, isCode() { ${unexpected} }`, 'INTERNAL_ERROR'],
+    ['isCode throws internal diagnostic', `${get}, isCode() { ${internal} }`, 'INTERNAL_ERROR'],
+    ['isCode has no missing-reference contract', `${get}, isCode() { ${missing} }`, 'INTERNAL_ERROR'],
+  ]) await t.test(name, sub => {
+    const f = fixture(sub);
+    install(f.app, 'core', { source: `export function createRegistry() { return { ${methods} }; }` });
+    resource(f.app);
+    resource(f.app, { kind: 'Component', id: 'host.Label', spec: {} }, 'contracts.json');
+    const result = f.run(['validate', 'resource.json', '--contracts', 'contracts.json']);
+    error(result, code, 2);
+    assert.equal(JSON.stringify(result).includes('private fixture details'), false);
+    assert.deepEqual(result.versions, { core: '9.1.0-synthetic' });
+    assert.equal(Object.hasOwn(result, 'scope'), false);
+  });
+});
+
 test('Core diagnostics retain first code, data and uniquely mapped origin without invented location', t => {
   const f = fixture(t);
   install(f.app, 'core');
