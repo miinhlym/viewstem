@@ -74,7 +74,7 @@ function resolveValueText(edit) {
   const { values } = loadSources();
   edit(id => values.find(row => row.id === id), values);
   const text = JSON.stringify({ format: 'private-host-fixture-v1-not-production-wire', cases: values });
-  return resolve(loadSources(text));
+  return resolve(loadSources({ valuesText: text }));
 }
 
 test('selected value numbers keep their exact meaning before runner dispatch', () => {
@@ -100,6 +100,20 @@ test('equivalent decimal forms and unselected value rows do not change shared ca
     map.expected.value.$map[2][0] = JSON.rawJSON('1.50');
   });
   assert.deepEqual(result, resolve());
+});
+
+test('runtime literals preserve exact inputs and nested expectations before dispatch', () => {
+  function readRuntime(edit) {
+    const { runtime } = loadSources();
+    edit(runtime.find(row => row.id === 'state.write'));
+    return resolve(loadSources({ runtimeText: JSON.stringify(runtime) }));
+  }
+  const rounded = JSON.rawJSON('2.0000000000000001');
+  assert.throws(() => readRuntime(row => row.input.accepted = rounded),
+    /state\.write: input\.accepted: inexact or unsupported number/);
+  assert.throws(() => readRuntime(row => row.expected[1].expected.value = rounded),
+    /state\.write: expected\[1\]\.expected\.value: inexact or unsupported number/);
+  assert.deepEqual(readRuntime(row => row.input.accepted = JSON.rawJSON('2e0')), resolve());
 });
 
 test('shared date inputs accept only four-digit years from 0001 through 9999', () => {

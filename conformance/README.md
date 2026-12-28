@@ -122,13 +122,17 @@ positions. Reject duplicates before native conversion. Output uses `$set`
 and `$map`. Ignore collection insertion order, retain array order and
 distinguish number keys from string keys. The shared subset accepts primitive
 members, safe integers, the fractional Map key 1.5 and canonical calendar
-dates. For selected value inputs and expectations, the loader checks the
-original JSON numbers before dispatch. Equivalent forms such as `15e-1` and
-`1.5` pass. A literal such as `1e-400` that rounds to zero fails with its
-case ID and field path. This check applies only to test fixtures.
-Nested tagged objects and identity-sensitive Sets are excluded.
+dates. Nested tagged objects and identity-sensitive Sets are excluded.
 Add membership observations in the native runner before adding object Sets.
 These encodings have no meaning in the product wire format.
+
+Before dispatch, the loader checks the original JSON numbers under `input`
+and `expected` in selected rows of `values.json` and `runtime.json`. This
+includes nested fields and arrays. The separate `schema` field in value
+fixtures is outside this check. Equivalent forms such as `15e-1` and `1.5`
+pass. A literal such as `1e-400` that rounds to zero fails with its case ID
+and field path. In `state.write`, `2e0` passes but `2.0000000000000001`
+fails at `input.accepted`. Product number handling is unchanged.
 
 ## Extending coverage
 

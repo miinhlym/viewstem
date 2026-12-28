@@ -198,25 +198,26 @@ function decimalKey(text) {
   return `${text.startsWith('-') ? '-' : ''}${digits.replace(/0+$/, '')}e${position}`;
 }
 
-export function loadSources(valuesText = readText('./cases/values.json')) {
-  const manifest = loadManifest();
-  const selected = new Set(manifest.cases.filter(c => c.source === 'values').map(c => c.id));
+function parseCases(text, source, manifest) {
+  const selected = new Set(manifest.cases.filter(c => c.source === source).map(c => c.id));
   // The reviver visits numbers before their enclosing case, so retain the
   // source by container and key until the manifest can identify the row.
   const literals = new WeakMap();
-  const values = JSON.parse(valuesText, function (key, value, context) {
+  const data = JSON.parse(text, function (key, value, context) {
     if (typeof value === 'number') {
       if (!literals.has(this)) literals.set(this, new Map());
       literals.get(this).set(key, context.source);
     }
     return value;
   });
-  assert.equal(values.format, 'private-host-fixture-v1-not-production-wire');
+  if (source === 'values') assert.equal(data.format, 'private-host-fixture-v1-not-production-wire');
+  const rows = source === 'values' ? data.cases : data;
+
   function checkLiteral(parent, key, path) {
     const value = parent[key];
     if (typeof value === 'number') {
-      const source = literals.get(parent).get(key);
-      assert(supportedNumber(value) && decimalKey(source) === decimalKey(String(value)),
+      const literal = literals.get(parent).get(key);
+      assert(supportedNumber(value) && decimalKey(literal) === decimalKey(String(value)),
         `${path}: inexact or unsupported number`);
     } else if (value && typeof value === 'object') {
       for (const field of Object.keys(value)) {
@@ -224,15 +225,23 @@ export function loadSources(valuesText = readText('./cases/values.json')) {
       }
     }
   }
-  for (const row of values.cases) {
+  for (const row of rows) {
     if (!selected.has(row.id)) continue;
     for (const key of ['input', 'expected']) checkLiteral(row, key, `${row.id}: ${key}`);
   }
+  return rows;
+}
+
+export function loadSources({
+  valuesText = readText('./cases/values.json'),
+  runtimeText = readText('./cases/runtime.json'),
+} = {}) {
+  const manifest = loadManifest();
   return {
     manifest,
-    values: values.cases,
+    values: parseCases(valuesText, 'values', manifest),
     cel: read('../packages/core/test/cel-golden.json'),
-    runtime: read('./cases/runtime.json'),
+    runtime: parseCases(runtimeText, 'runtime', manifest),
   };
 }
 
