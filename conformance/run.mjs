@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { resolve } from './contract.mjs';
+import { loadManifest, resolve } from './contract.mjs';
 import { compare } from './compare.mjs';
 import { runJS } from './runners/js.mjs';
 import { runDart } from './runners/dart-values.mjs';
@@ -67,6 +67,15 @@ export async function main(load = resolve, launch = adapters) {
     report = await execute(load(), launch);
   } catch (error) {
     report = { ok: false, errors: [{ message: error.message }] };
+    // Source loading can fail before dispatch. Only a valid manifest lets
+    // us name the assignments which did not run.
+    try {
+      const { cases, runners, contractVersion } = loadManifest();
+      const { rows, metrics } = compare(cases, runners, []);
+      Object.assign(report, { contractVersion, rows, metrics });
+    } catch (manifestError) {
+      report.manifestError = manifestError.message;
+    }
   }
   if (!report.ok) process.exitCode = 1;
   console.log(JSON.stringify(report.ok ? report.metrics : report, null, 2));

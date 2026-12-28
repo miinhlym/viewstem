@@ -21,11 +21,11 @@ function encodeSnapshot(snapshot, schema) {
   if (snapshot.status !== 'ready') return snapshot;
   const type = schema?.['x-viewstem-type'];
   if (type === 'set') {
-    if (!(snapshot.value instanceof Set)) throw Error('State did not preserve native Set');
+    if (!(snapshot.value instanceof Set)) return { status: 'wrong-type', received: Object.prototype.toString.call(snapshot.value) };
     return { status: 'ready', value: { $set: [...snapshot.value] } };
   }
   if (type === 'map') {
-    if (!(snapshot.value instanceof Map)) throw Error('State did not preserve native Map');
+    if (!(snapshot.value instanceof Map)) return { status: 'wrong-type', received: Object.prototype.toString.call(snapshot.value) };
     return { status: 'ready', value: { $map: [...snapshot.value] } };
   }
   return snapshot;

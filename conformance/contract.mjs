@@ -48,11 +48,14 @@ function checkOutcomes(kind, { id, input, expected }) {
   const ready = value => value?.status === 'ready' && Object.hasOwn(value, 'value');
   switch (kind) {
     case 'state':
+      assert.equal(typeof input.rejected, 'string', id);
+      assert(Number.isSafeInteger(Number(input.rejected)) && input.rejected.trim() !== '', id);
       assert.deepEqual(results.before, { status: 'missing' });
       assert(ready(results.accepted) && results.rejected.code === 'TYPE_MISMATCH', id);
       assert.deepEqual(results.after, results.accepted);
       break;
     case 'derived':
+      exactFields(input.write, ['state', 'value'], id);
       assert(ready(results.initial) && ready(results.updated), id);
       assert.notDeepEqual(results.initial, results.updated);
       break;
@@ -114,6 +117,7 @@ function valueCase(row) {
   exactFields(expected, ['status', 'value'], id);
   assert.equal(op, 'accept');
   assert(schema && typeof schema === 'object' && !Array.isArray(schema), id);
+  assert(ajv.validateSchema(schema), `${id}: invalid value schema`);
   assert.equal(expected.status, 'ready');
   const type = schema['x-viewstem-type'];
   if (type === 'set') {
@@ -152,11 +156,18 @@ function celCase(row) {
   return { id, input: { expression, bindings }, expected: [{ step: 'evaluate', expected: { value } }] };
 }
 
+export function loadManifest() {
+  const manifest = read('./manifest.json');
+  validate(manifestSchema, manifest, 'manifest');
+  unique(manifest.cases, 'manifest');
+  return manifest;
+}
+
 export function loadSources() {
   const values = read('../experiments/t1-dart-values/fixtures.json');
   assert.equal(values.format, 'private-host-fixture-v1-not-production-wire');
   return {
-    manifest: read('./manifest.json'),
+    manifest: loadManifest(),
     values: values.cases,
     cel: read('../packages/core/test/cel-golden.json'),
     runtime: read('./cases/runtime.json'),

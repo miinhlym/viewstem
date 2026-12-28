@@ -23,6 +23,9 @@ test('v1 obligations and checkpoint coverage are independent of observed rows', 
     s => s.manifest.cases.push(s.manifest.cases[0]),
     s => s.manifest.cases[0].required = s.manifest.cases[0].required.filter(r => r !== 'dart-values-experiment'),
     s => s.values[0].unexpected = true,
+    s => s.values[0].schema.type = 42,
+    s => s.runtime.find(c => c.id === 'derived.total').input.write.extra = 1,
+    s => s.runtime.find(c => c.id === 'state.write').input.rejected = false,
     s => s.cel[0].expected.error = 'unexpected',
     s => s.runtime.find(c => c.id === 'action.default').input.call.inputs = { label: 'fallback' },
     s => s.runtime.find(c => c.id === 'action.invalid').input.call.inputs.label = -0,
@@ -142,6 +145,20 @@ test('a Query that never reaches the executor cannot hang the suite', async () =
   const query = resolve().cases.find(c => c.kind === 'query');
   delete query.input.view.queries;
   await assert.rejects(observeJS(query, undefined, 100), /JS case timed out/);
+});
+
+test('a source failure reports assignments without dispatching either runner', () => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { loadSources, resolve } from './contract.mjs';
+    import { main } from './run.mjs';
+    const data = loadSources();
+    data.values[0].schema.type = 42;
+    await main(() => resolve(data), new Proxy({}, { getOwnPropertyDescriptor() { process.exit(2); } }));
+  `], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, CONFORMANCE_REPORT: '' } });
+  assert.equal(child.status, 1, child.stderr);
+  const { metrics } = JSON.parse(child.stdout);
+  assert.equal(metrics['js-core']['not-run'], 19);
+  assert.equal(metrics['dart-values-experiment']['not-run'], 10);
 });
 
 test('an independent changed expectation fails the CLI with an actionable diff', () => {

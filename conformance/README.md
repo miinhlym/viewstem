@@ -24,8 +24,9 @@ CI runs this once after the existing Node 24 build. Inspect SDK installation,
 dependency resolution and execution times separately. Compare cold and warm
 runs against the same revision without these steps. Keep the [five-minute
 CI target](../docs/verification.md#time-budget). Revisit placement if the
-compatibility job reaches nine of its ten minutes. Failed runs retain evidence
-for three days. A missing report requires checking the failed step's log.
+compatibility job reaches nine of its ten minutes. On Node 24, failures from
+Dart setup through conformance execution upload the `conformance-failure`
+artifact for three days. Check the failed step's log if no report is available.
 
 ## Contract and selection
 
