@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { loadSources, resolve, validateResult } from './contract.mjs';
 import { execute, observeJS } from './run.mjs';
+import { settledQuery } from './runners/js.mjs';
 import { runDart } from './runners/dart-values.mjs';
 
 test('manifest references point to existing spec sections or decision IDs', async () => {
@@ -223,6 +224,25 @@ for (const [target, path] of [['datasource', '$.datasource.baseUrl'], ['request'
     }
   });
 }
+
+test('a failed Query distinguishes absent data from null, false and zero', async () => {
+  const { cases, contractVersion } = resolve();
+  const job = cases.find(c => c.id === 'query.fail');
+  const { observations: [request] } = await observeJS(job);
+  for (const data of [undefined, null, false, 0]) {
+    const settled = settledQuery({ status: 'error', error: job.input.reply.error, data }, 1);
+    const report = await execute({ cases: [job], contractVersion, runners: ['js-core'] }, {
+      'js-core': async () => [{ id: job.id, observations: [request, settled] }],
+    });
+    assert.deepEqual(report.errors, []);
+    assert.equal(report.ok, data === undefined);
+    if (data !== undefined) {
+      assert.equal(report.diagnostics.length, 1);
+      const [d] = report.diagnostics;
+      assert(d.step === 'settled' && d.path === '$.data' && d.code === 'MISMATCH' && d.actual === data);
+    }
+  }
+});
 
 test('a settled Query with a duplicate request fails at the observed count', async () => {
   for (const id of ['query.ok', 'query.fail']) {

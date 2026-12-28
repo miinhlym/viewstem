@@ -110,7 +110,9 @@ if necessary, recording omittedRows and omittedMetrics respectively.
   in the expected checkpoint. Neither allows a request-level base URL override.
   The runner reports one at `$.baseUrl` if present.
   The final check covers the settled snapshot
-  and total count. Extra requests are rejected immediately.
+  and total count. The first failure must have no data. The runner omits
+  `undefined` but preserves `null`, `false` and `0` even on errors.
+  Extra requests are rejected immediately.
   A settled Query with extra requests fails at `$.count` and retains its
   observations. The clock is frozen and no live
   transport is used. Action records the invocation outcome and host call count.

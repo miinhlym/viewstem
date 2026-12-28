@@ -119,6 +119,13 @@ function cel(input, budget = false) {
   return [observation('evaluate', actual)];
 }
 
+export function settledQuery(snapshot, count) {
+  const actual = { count, status: snapshot.status };
+  if (snapshot.status === 'error') Object.assign(actual, errorCode(snapshot.error));
+  if (snapshot.data !== undefined) actual.data = snapshot.data;
+  return observation('settled', actual);
+}
+
 async function query(input, signal) {
   const started = Promise.withResolvers(), reply = Promise.withResolvers(), requests = [];
   // An abort may precede createView returning and reaching the request wait.
@@ -151,10 +158,7 @@ async function query(input, signal) {
       signal?.throwIfAborted();
       // Extra requests were rejected by the executor. Keep their count for comparison.
       const snapshot = view.getQuery(input.query).getSnapshot();
-      const actual = { count: requests.length, status: snapshot.status };
-      if (snapshot.status === 'error') Object.assign(actual, errorCode(snapshot.error));
-      else if (Object.hasOwn(snapshot, 'data')) actual.data = snapshot.data;
-      rows.push(observation('settled', actual));
+      rows.push(settledQuery(snapshot, requests.length));
       return rows;
     }, { clock, requestExecutor(plan) {
       requests.push(plan);
