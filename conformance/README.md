@@ -2,9 +2,9 @@
 
 These checks compare public JS Core behavior with reviewed expectations. The
 [Dart VM experiment](runners/dart-values/bin/probe.dart) runs the same
-ten value inputs. It has no product Runtime or CEL implementation. The other
-nine JS cases are unsupported by that probe. Existing unit and browser suites
-still run.
+eleven value inputs, including the leap day 2000-02-29. It has no product
+Runtime or CEL implementation. The other nine JS cases are unsupported by that
+probe. Existing unit and browser suites still run.
 
 ## Replay
 
@@ -19,7 +19,7 @@ npm run test:conformance
 
 The shared value file retains all 109 original rows. For the original JS
 and Dart comparison, follow the [historical replay instructions](../docs/verification.md#acceptance-and-historical-evidence).
-Only the ten IDs selected by the v1 manifest run on both platforms. Extend
+Only the eleven IDs selected by the v1 manifest run on both platforms. Extend
 the file directly and review expected values against the specification.
 Never generate expectations from runner output or historical results.
 

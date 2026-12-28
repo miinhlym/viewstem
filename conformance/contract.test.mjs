@@ -16,8 +16,8 @@ test('manifest references point to existing spec sections or decision IDs', asyn
 
 test('v1 obligations and checkpoint coverage are independent of observed rows', () => {
   const { cases } = resolve();
-  assert.equal(cases.length, 19);
-  assert.equal(cases.filter(c => c.required.includes('dart-values-experiment')).length, 10);
+  assert.equal(cases.length, 20);
+  assert.equal(cases.filter(c => c.required.includes('dart-values-experiment')).length, 11);
   for (const mutate of [
     s => s.manifest.contractVersion++,
     s => s.manifest.cases.push(s.manifest.cases[0]),
@@ -173,8 +173,8 @@ test('a source failure reports assignments without dispatching either runner', (
   `], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, CONFORMANCE_REPORT: '' } });
   assert.equal(child.status, 1, child.stderr);
   const { metrics } = JSON.parse(child.stdout);
-  assert.equal(metrics['js-core']['not-run'], 19);
-  assert.equal(metrics['dart-values-experiment']['not-run'], 10);
+  assert.equal(metrics['js-core']['not-run'], 20);
+  assert.equal(metrics['dart-values-experiment']['not-run'], 11);
 });
 
 test('an independent changed expectation fails the CLI with an actionable diff', () => {

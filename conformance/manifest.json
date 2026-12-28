@@ -12,6 +12,7 @@
     { "id": "D20/safe-integer--9007199254740991", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#integer의 안전 정수 범위", "required": ["js-core", "dart-values-experiment"] },
     { "id": "D20/safe-integer-9007199254740991", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#integer의 안전 정수 범위", "required": ["js-core", "dart-values-experiment"] },
     { "id": "D30/date-valid-49", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U14", "required": ["js-core", "dart-values-experiment"] },
+    { "id": "D30/date-valid-55", "kind": "value", "source": "values", "spec": "docs/spec/10-value-contracts.md#U14", "required": ["js-core", "dart-values-experiment"] },
     { "id": "state.write", "kind": "state", "source": "runtime", "spec": "docs/spec/10-value-contracts.md#U07", "required": ["js-core"] },
     { "id": "derived.total", "kind": "derived", "source": "runtime", "spec": "docs/spec/03-variable-type.md#10.3", "required": ["js-core"] },
     { "id": "derived.cycle", "kind": "cycle", "source": "runtime", "spec": "docs/spec/09-state-store-and-url.md#Store 주소·관찰·reaction의 현행 매핑", "required": ["js-core"] },
