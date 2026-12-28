@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const cwd = new URL('../../experiments/t1-dart-values/', import.meta.url);
+const cwd = new URL('./dart-values/', import.meta.url);
 const maxBuffer = 8 * 1024 * 1024;
 
 async function probe(input, output) {

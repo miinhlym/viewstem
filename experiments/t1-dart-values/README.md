@@ -2,16 +2,18 @@
 
 동일 golden fixture를 실제 JS·Dart host 값으로 만든 뒤 정규화·직접 스키마 검증·보호 읽기·준비 상태·날짜 변환을 비교한다. Dart core·전체 JSON Schema·Dart CEL 구현이 아니다. `fixtures.json`의 `$fixture`, `$set`, `$map`, ref ID는 **테스트 구성/관찰 전용 태그**이며 production wire 형식을 정의하지 않는다. Dart는 태그를 기대값으로 바꾸지 않고 실제 Set/Map/DataObject/Future/DateTime 등을 만든 다음 normalizer와 validator를 실행한다. undefined·sparse hole에는 Dart에 대응 언어 값이 없어 private sentinel을 사용하며 null과 구별한다.
 
-## 실행
+## 재현
+
+정식 검증은 [공통 사례](../../conformance/cases/values.json)에서 선정한 10개와 [Dart VM 실행기](../../conformance/runners/dart-values/bin/probe.dart)를 사용한다. [실행 방법](../../conformance/README.md#replay)을 따른다.
+
+아래 기록의 파일 경로와 해시는 [기준 리비전 10a326b9](https://github.com/miinhlym/viewstem/tree/10a326b9c623aaf2763375b8628635dd70ba65d8/experiments/t1-dart-values) 기준이다. 당시 109개 전체를 재현하려면 [과거 실험 준비 절차](../verification/README.md)에 따라 해당 리비전에서 의존성을 설치하고 다음 명령을 Node 22와 24에서 각각 실행한다.
 
 ```sh
-cd experiments/t1-dart-values
-dart pub get --enforce-lockfile
-dart analyze
-cd ../..
-/Users/minholim/.nvm/versions/node/v22.21.1/bin/node experiments/t1-dart-values/run.mjs node22.json
-/Users/minholim/.nvm/versions/node/v24.1.0/bin/node experiments/t1-dart-values/run.mjs node24.json
+(cd experiments/t1-dart-values && dart pub get --enforce-lockfile && dart analyze)
+node experiments/t1-dart-values/run.mjs "node$(node -p 'process.versions.node.split(".")[0]').json"
 ```
+
+현재 브랜치에서 `run.mjs`는 이관된 입력과 실행기를 사용한다. 이때는 공통 검증의 Dart 의존성과 `npm ci --ignore-scripts --prefix experiments/t1-values`를 준비하고 과거 보고서와 구분되는 파일명(예: `replay-local.json`)을 지정한다. `build-fixtures.mjs`는 과거 입력을 표준 출력으로만 내보낸다.
 
 109개 hand-authored golden에 JS·Dart 각각 기대값 검증과 양쪽 결과 비교를 적용한다. 결과당 327개 검사이며 `results/dart-node*.json`에는 Dart VM의 실제 관찰값을 따로 보존한다. JS는 기존 StateProbe/schemaRuntime/private typed native CEL adapter와 고정 CEL patch를 재사용한다. Dart는 `cel` 패키지를 사용하지 않는다. 기존 `../t1-values/results/dart.json`의 cel 0.6.1 후보 불일치 7개를 고쳤다고 주장하지 않으며 원본 파일과 hash를 그대로 둔다.
 

@@ -164,7 +164,7 @@ export function loadManifest() {
 }
 
 export function loadSources() {
-  const values = read('../experiments/t1-dart-values/fixtures.json');
+  const values = read('./cases/values.json');
   assert.equal(values.format, 'private-host-fixture-v1-not-production-wire');
   return {
     manifest: loadManifest(),

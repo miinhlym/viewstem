@@ -1,7 +1,7 @@
 # Viewstem conformance v1
 
 These checks compare public JS Core behavior with reviewed expectations. The
-[Dart VM experiment](../experiments/t1-dart-values/README.md) runs the same
+[Dart VM experiment](runners/dart-values/bin/probe.dart) runs the same
 ten value inputs. It has no product Runtime or CEL implementation. The other
 nine JS cases are unsupported by that probe. Existing unit and browser suites
 still run.
@@ -13,9 +13,15 @@ Use Node 22 or 24 and Dart 3.13.5. From the repository root run
 ```sh
 npm ci --ignore-scripts
 npm run build
-(cd experiments/t1-dart-values && dart pub get --enforce-lockfile)
+(cd conformance/runners/dart-values && dart pub get --enforce-lockfile)
 npm run test:conformance
 ```
+
+The build and the conformance command work without an `experiments/` directory.
+The shared value file retains all 109 original rows for historical replay.
+Only the ten IDs selected by the v1 manifest run on both platforms. Extend
+the file directly and review expected values against the specification.
+Historical results and the old fixture generator do not set expectations.
 
 The command checks inputs, invokes the actual Dart probe once and checks the
 observations. If those pass, it runs self-tests with simulated Dart responses.
@@ -47,7 +53,7 @@ the manifest, schemas and adapters. Unknown versions fail.
 
 | Source | Input and expectation owner |
 | --- | --- |
-| values | [Host value fixtures](../experiments/t1-dart-values/fixtures.json). Each selected accept row supplies the schema, native input recipe and expected snapshot. |
+| values | [Host value fixtures](cases/values.json). Each selected accept row supplies the schema, native input recipe and expected snapshot. |
 | cel | [Engine cases](../packages/core/test/cel-golden.json). C01 has empty bindings. Convert its reviewed decimal integer to a JS number only on an exact safe round trip. |
 | runtime | [Runtime scenarios](cases/runtime.json). Each row holds the original DSL data and ordered checkpoints for a fixed procedure. |
 

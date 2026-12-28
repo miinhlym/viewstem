@@ -59,7 +59,7 @@ jobs:
           sdk: '3.13.5'
       - name: Restore locked Dart dependencies
         if: matrix.node == '24.1.0'
-        working-directory: experiments/t1-dart-values
+        working-directory: conformance/runners/dart-values
         run: |
           echo 'Dart SDK cache hit: ${{ steps.dart.outputs.cache-hit }}'
           dart pub get --enforce-lockfile

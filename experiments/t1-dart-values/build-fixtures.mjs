@@ -1,5 +1,4 @@
 // Hand-authored golden expectations. Tags construct host values for this test only.
-import { writeFile } from 'node:fs/promises';
 const rows = [], i = { type: 'integer' }, n = { type: 'number' }, s = { type: 'string' };
 const obj = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const arr = items => ({ type: 'array', items });
@@ -85,5 +84,4 @@ reject('D55/additionalProperties-date-invalid', additionalDate, { instant: '2026
 accept('D56/additionalProperties-true', { type: 'object', additionalProperties: true }, { free: [1, 'text'] }, { free: [1, 'text'] });
 reject('D56/additionalProperties-false', { type: 'object', properties: { name: s }, additionalProperties: false }, { name: 'kept', extra: 1 }, 'TYPE_MISMATCH');
 rows.push({ id: 'D57/native-adapter-array-membership', op: 'adapterSetArrayMember', expected: { sameStored: true, newEqualContent: false, nativeReturnOrigin: true, readonly: true } });
-await writeFile(new URL('fixtures.json', import.meta.url), JSON.stringify({ format: 'private-host-fixture-v1-not-production-wire', cases: rows }, null, 2) + '\n');
-console.log(JSON.stringify({ cases: rows.length }));
+process.stdout.write(JSON.stringify({ format: 'private-host-fixture-v1-not-production-wire', cases: rows }, null, 2) + '\n');

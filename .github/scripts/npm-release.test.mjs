@@ -255,7 +255,8 @@ test('shared conformance runs once after the existing build on Node 24 with boun
   assert.equal(ci.match(/npm run test:conformance/g)?.length, 1);
   assert.match(compatibility, /dart-lang\/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91/);
   assert.match(compatibility, /sdk: '3\.13\.5'/);
-  assert.match(compatibility, /working-directory: experiments\/t1-dart-values/);
+  assert.match(steps.find(step => step.includes('name: Restore locked Dart dependencies\n')),
+    /working-directory: conformance\/runners\/dart-values\n/);
   assert.match(compatibility, /dart pub get --enforce-lockfile/);
   assert.match(compatibility, /Dart SDK cache hit: \$\{\{ steps\.dart\.outputs\.cache-hit \}\}/);
   assert.match(steps.find(step => step.includes('name: Run shared conformance once\n')), /timeout-minutes: 2/);
