@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'parse5';
+import { classify } from './affordance-inventory.mjs';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
 const dist = path.resolve(process.env.DOCS_DIST || path.join(app, 'dist'));
@@ -15,9 +16,6 @@ const pages = new Map();
 const errors = [];
 const inventory = [];
 const regions = new Map([['nav', 'navigation'], ['main', 'main'], ['header', 'header'], ['footer', 'footer']]);
-const roles = new Map([['button', 'button'], ['summary', 'disclosure'], ['select', 'combobox'], ['textarea', 'textbox']]);
-const actionableRoles = new Set(['link', 'button', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'combobox', 'textbox', 'searchbox', 'slider', 'spinbutton', 'treeitem']);
-const passiveRoles = new Set(['list', 'listitem', 'presentation', 'none', 'navigation', 'region', 'main', 'search', 'dialog', 'menu', 'tablist', 'tabpanel', 'status', 'alert', 'img', 'heading', 'group', 'separator', 'tooltip', 'progressbar']);
 const normalize = value => (value ?? '').replace(/\s+/g, ' ').trim();
 const attrsOf = node => Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]));
 const hasClass = (attrs, name) => (attrs.class ?? '').split(/\s+/).includes(name);
@@ -49,24 +47,9 @@ function collectInventory(document, relative) {
     const editor = context.editor || /(?:^|\s)(?:cm-editor|monaco-editor)(?:\s|$)/.test(classes);
     const hidden = context.hidden || attrs.hidden !== undefined || attrs.inert !== undefined || attrs['aria-hidden'] === 'true';
     const region = attrs.id === 'starlight__sidebar' ? 'sidebar' : regions.get(node.tagName) ?? context.region ?? 'document';
-    const explicitRole = (attrs.role ?? '').split(/\s+/)[0];
-    let nativeRole = roles.get(node.tagName);
-    if (node.tagName === 'a' && 'href' in attrs) nativeRole = 'link';
-    if (node.tagName === 'input' && attrs.type !== 'hidden') nativeRole = attrs.type || 'text';
-    if (explicitRole === 'separator' && 'tabindex' in attrs) nativeRole = 'separator';
-    const candidate = nativeRole || actionableRoles.has(explicitRole) || attrs.onclick !== undefined || attrs.tabindex !== undefined || (explicitRole && !passiveRoles.has(explicitRole));
-    if (candidate) {
-      const role = explicitRole && !passiveRoles.has(explicitRole) ? explicitRole : nativeRole || 'unknown';
-      let excluded = '';
-      if (context.template) excluded = 'inert template content';
-      else if (hidden) excluded = 'hidden or inert ancestor';
-      else if (editor) excluded = 'editor internals';
-      else if (!nativeRole && attrs.onclick === undefined) {
-        if (explicitRole === 'tabpanel') excluded = 'focusable tab panel';
-        else if (node.tagName === 'pre') excluded = 'focusable scrollable code';
-        else if (!explicitRole && attrs.tabindex === '-1') excluded = 'programmatic focus target';
-      }
-      const unknown = role === 'unknown' || (explicitRole && !actionableRoles.has(explicitRole) && !passiveRoles.has(explicitRole));
+    const classification = classify(node.tagName, attrs, { template: context.template, hidden, editor });
+    if (classification) {
+      const { role, excluded, unknown } = classification;
       const label = normalize(attrs['aria-label'] || attrs.title || attrs.value || text(node));
       const destination = attrs.href ?? attrs.id ?? '';
       const key = JSON.stringify([locale, route, owner, region, role, label, destination, context.template ?? '']);
@@ -93,7 +76,9 @@ function collectInventory(document, relative) {
   return { ids, links, browserInstall };
 }
 // Exercise inert duplicates and unknown controls without changing built pages.
-collectInventory(parse('<a href="/x">same</a><a href="/x">same</a><template><a id="duplicate" href="/missing">inert</a></template><div role="future-control" tabindex="0"></div>'), 'fixture/index.html');
+const fixture = collectInventory(parse('<a id="duplicate" href="/x">same</a><a href="/x">same</a><template><a id="duplicate" href="/missing">inert</a></template><div role="future-control" tabindex="0"></div>'), 'fixture/index.html');
+assert.deepEqual([...fixture.ids], ['duplicate']);
+assert.deepEqual(fixture.links.map(link => link.href), ['/x', '/x']);
 assert.deepEqual(inventory.filter(row => row.label === 'same').map(row => row.ordinal), [1, 2]);
 assert.ok(inventory.some(row => row.state === 'inert-template' && row.reason === 'inert template content'));
 assert.ok(errors.some(error => error.includes('future-control')));

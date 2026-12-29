@@ -67,3 +67,16 @@ browser pages. Compare screenshots and the per-locale observation logs with the
 baseline. Match by route, owner, region, role, label and destination. Ordinals
 distinguish repeated occurrences within that group. Leave ambiguous remounts
 unverified. Review uncovered roles before extending the representative set.
+
+The preview suite also validates live controls when no evidence directory is set.
+The HTML scanner and browser use the same role classifier. Account for a new
+focusable element by its semantics and check it in its visible state. Do not
+use its URL to infer whether a text link needs an action target. The schema and
+Query examples are checked by their row and accessible names.
+
+Use separate evidence directories for each build. A failing reading check
+still captures the five indexes for that language, theme and viewport. Later
+interaction checks in that combination run only when the reading checks pass.
+The observation logs flag repeated or remounted identities as ambiguous.
+Compare only unique matches with the same ordinal. Keep observations from
+temporary failure controls out of the inventory.

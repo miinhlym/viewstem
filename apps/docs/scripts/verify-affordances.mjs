@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { observe } from './affordance-inventory.mjs';
 
 const origin = process.env.DOCS_ORIGIN ?? 'http://localhost:4321';
 const evidence = process.env.AFFORDANCE_DIR;
@@ -13,12 +14,24 @@ const pathOf = page => new URL(page.url()).pathname;
 export async function checkLinks(page, selector, minimum = 1) {
   const problems = await page.locator(selector).evaluateAll((links, minimum) => {
     const failures = [];
+    // Computed colors can be rgba, oklch or color(). Let Chromium resolve alpha.
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const alpha = new Map();
+    function painted(color) {
+      if (!alpha.has(color)) {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        alpha.set(color, ctx.getImageData(0, 0, 1, 1).data[3]);
+      }
+      return alpha.get(color) > 0;
+    }
     const visible = links.filter(link => link.getClientRects().length);
     if (visible.length < minimum) failures.push('expected at least ' + minimum + ', got ' + visible.length);
     for (const link of visible) {
       const css = getComputedStyle(link);
       if (!css.textDecorationLine.includes('underline') || css.textDecorationThickness === '0px'
-        || css.textDecorationColor === 'rgba(0, 0, 0, 0)' || css.visibility !== 'visible') {
+        || !painted(css.textDecorationColor) || !link.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
         failures.push(link.textContent.trim() + ' ' + link.getAttribute('href') + ' ' + css.textDecoration);
       }
     }
@@ -27,9 +40,21 @@ export async function checkLinks(page, selector, minimum = 1) {
   assert(!problems.length, pathOf(page) + ' ' + selector + ': ' + problems.slice(0, 3).join(', '));
 }
 
+async function checkPlainCode(page, selector) {
+  const plain = await page.locator(selector).evaluateAll(nodes => {
+    const samples = nodes.filter(el => el.checkVisibility());
+    return samples.length > 0 && samples.every(el => !getComputedStyle(el).textDecorationLine.includes('underline'));
+  });
+  assert(plain, pathOf(page) + ' missing or marked plain code: ' + selector);
+}
+
 async function checkReading(page, slug) {
   if (slug === 'ui') {
     await checkLinks(page, prose + ' li a[href]');
+    for (const target of ['guides/mount-in-browser/', 'components/']) {
+      await checkLinks(page, prose + ' li a[href="' + target + '"]');
+    }
+    await checkPlainCode(page, prose + ' p > code');
     await checkLinks(page, prose + ' p a:has(code)');
   } else {
     await checkLinks(page, prose + ' td a[href]');
@@ -83,19 +108,15 @@ async function handoff() {
   } finally { await browser.close(); }
 }
 
-
-
 async function checkHeader(page, section) {
-  if (!await page.locator('.masthead-links').isVisible()) return;
-  const links = page.locator('.masthead-links a');
+  assert(await page.locator('.masthead-links').isVisible(), pathOf(page) + ' missing desktop header');
+  const links = page.locator('.masthead-links a:visible');
   const marked = await links.evaluateAll(items => items.filter(item =>
     getComputedStyle(item).textDecorationLine.includes('underline')).map(item => item.pathname));
   assert.deepEqual(marked, [section], pathOf(page) + ' current header item');
 }
 
-async function checkActions(page, minimum) {
-  const actions = page.locator(prose + ' td a[href*="/examples/"]').or(
-    page.getByRole('cell').getByRole('link', { name: /^(Open example|예제 열기)$/ }));
+async function checkActions(page, actions, minimum) {
   const failures = await actions.evaluateAll(links => {
     const height = parseFloat(getComputedStyle(document.documentElement).fontSize) *
       (matchMedia('(pointer: coarse)').matches ? 2.75 : 2);
@@ -139,9 +160,13 @@ async function checkSearch(page) {
 export async function checkSite(page, prefix) {
   await page.goto(origin + prefix + '/');
   await observe(page, 'home');
-  await checkLinks(page, '.integration-actions a', 2);
+  for (const target of ['quickstart', 'reference']) {
+    await checkLinks(page, '.integration-actions a[href="' + prefix + '/docs/' + target + '/"]');
+  }
   await checkLinks(page, 'main a[href="' + prefix + '/examples/"]');
-  await checkLinks(page, 'footer nav a', 3);
+  for (const path of ['', '/blob/main/CONTRIBUTING.md', '/blob/main/LICENSE']) {
+    await checkLinks(page, 'footer nav a[href="https://github.com/miinhlym/viewstem' + path + '"]');
+  }
   assert(await page.locator('.guide-link svg').first().isVisible(), 'guide arrow');
   for (const slug of indexes) {
     if (slug === 'dsl') continue; // Already visited in the schema suite.
@@ -149,29 +174,52 @@ export async function checkSite(page, prefix) {
     await checkReading(page, slug);
     await observe(page, slug);
   }
-  await checkHeader(page, prefix + '/docs/');
-  const link = page.locator(prose + ' li a').first();
-  await link.focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Shift+Tab');
-  assert(await link.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0),
-    pathOf(page) + ' keyboard focus');
+  await checkDesktopHeader(page, prefix + '/docs/');
+  await checkFocus(page);
   await checkSearch(page);
   await checkTouch(page.context().browser(), prefix);
 }
 
+async function checkFocus(page) {
+  const link = page.locator(prose + ' li a').first();
+  await link.blur();
+  const resting = await link.evaluate(el => getComputedStyle(el).outline);
+  await link.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert(await link.evaluate((el, resting) => {
+    const style = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = style.outlineColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return el.matches(':focus-visible') && style.outline !== resting &&
+      parseFloat(style.outlineWidth) > 0 && ctx.getImageData(0, 0, 1, 1).data[3] > 0;
+  }, resting), pathOf(page) + ' missing visible keyboard focus');
+}
+
 export async function checkSchemaIndex(page) {
   await checkReading(page, 'dsl');
-  await checkActions(page, 1);
+  const resourceRows = page.getByRole('row').filter({ has: page.locator('a[href$="-json-schema"]') });
+  const actions = resourceRows.getByRole('link', { name: /^(Open example|예제 열기)$/ });
+  await checkActions(page, actions, 1);
+}
+
+async function checkDesktopHeader(page, section) {
+  const viewport = page.viewportSize();
+  if (viewport.width <= 608) await page.setViewportSize({ ...viewport, width: 1440 });
+  await checkHeader(page, section);
+  if (viewport.width <= 608) await page.setViewportSize(viewport);
 }
 
 export async function checkExample(page, prefix) {
-  await checkHeader(page, prefix + '/examples/');
-  if (page.viewportSize().width > 600) return;
+  await checkDesktopHeader(page, prefix + '/examples/');
+}
+
+async function checkJumps(page) {
   for (const id of ['example-result', 'example-code']) {
     const selector = 'a[href="#' + id + '"]';
     await checkLinks(page, selector);
-    await page.locator(selector).click();
+    await page.locator(selector).tap();
     await page.waitForURL('**/#' + id);
     assert(await page.locator('#' + id).isVisible());
   }
@@ -197,54 +245,26 @@ export async function checkDemo(page) {
   await demo.locator('[data-demo-tab="preview"]').click();
 }
 
-// Rendered evidence is separate from the static census. Repeated labels keep
-// their ordinal within a region. A remount must never inherit another check.
-export async function observe(page, state) {
-  if (!evidence) return;
-  const rows = await page.evaluate(state => {
-    const ordinals = new Map();
-    const controls = document.querySelectorAll('a[href],button,summary,input,select,textarea,[role="tab"],[role="option"],[role="menuitem"]');
-    return [...controls].flatMap(el => {
-      const owner = el.closest('.cm-editor') ? 'editor' :
-        el.closest('[data-demo-target],[data-example-target],.preview-target,[data-viewstem-ui]') ? 'product' : 'site';
-      const landmark = el.closest('#starlight__sidebar,nav,main,header,footer');
-      const region = landmark?.id === 'starlight__sidebar' ? 'sidebar' :
-        landmark?.localName === 'nav' ? 'navigation' : landmark?.localName ?? 'document';
-      const role = el.getAttribute('role') || ({ a: 'link', summary: 'disclosure', select: 'combobox', textarea: 'textbox' })[el.localName] || (el.localName === 'input' ? el.type : el.localName);
-      const label = (el.getAttribute('aria-label') || el.title || el.getAttribute('value') || el.textContent).trim().replace(/\s+/g, ' ');
-      const destination = el.getAttribute('href') ?? el.id;
-      const key = JSON.stringify([owner, region, role, label, destination]);
-      const ordinal = (ordinals.get(key) ?? 0) + 1;
-      ordinals.set(key, ordinal);
-      if (!el.checkVisibility()) return [];
-      const css = getComputedStyle(el);
-      return [{ route: location.pathname, locale: document.documentElement.lang.split('-')[0],
-        owner, region, role, label, destination, ordinal, state, source: 'rendered', width: innerWidth,
-        theme: document.documentElement.dataset.theme, decoration: css.textDecoration, weight: css.fontWeight,
-        selected: el.hasAttribute('data-selected') || el.getAttribute('aria-selected') === 'true',
-        disabled: el.matches(':disabled,[aria-disabled=true]') }];
-    });
-  }, state);
-  await appendFile(evidence + '/observed-' + (pathOf(page).startsWith('/ko/') ? 'ko' : 'en') + '.jsonl',
-    rows.map(row => JSON.stringify(row)).join('\n') + '\n');
-}
-
 async function checkTouch(browser, prefix) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: 'dark' });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     await page.goto(origin + prefix + '/docs/dsl/queries/');
-    await checkActions(page, 3);
+    const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: prefix ? 'QueryUse' : 'Query use', exact: true }) });
+    const names = prefix ? ['참조형', '입력이 있는 인라인', '실행 조건'] : ['Reference', 'Inline with inputs', 'Execution gate'];
+    const actions = names.map(name => row.getByRole('link', { name, exact: true }));
+    for (const action of actions) await checkActions(page, action, 1);
     await page.getByRole('button', { name: prefix ? '문서 메뉴' : 'Docs menu', exact: true }).tap();
     const sheet = page.getByRole('dialog');
     await sheet.locator('[aria-current="page"]').waitFor();
     await observe(page, 'mobile navigation');
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'hidden' });
-    await page.locator(prose + ' td a[href$="/examples/query-inputs/"]').tap();
+    await actions[1].tap();
     await page.waitForURL('**/examples/query-inputs/');
-    await checkExample(page, prefix);
+    await page.goto(origin + prefix + '/examples/set-state/');
+    await checkJumps(page);
   } finally { await context.close(); }
 }
 
@@ -289,11 +309,49 @@ async function checkNavigation(page, mobile) {
   }
 }
 
+// Disposable browser controls: a prose link can share an action's destination.
+// Neither a missing witness nor invisible paint may turn a broken page green.
+async function regressionControls(page, prefix) {
+  await page.goto(origin + prefix + '/docs/dsl/');
+  const cell = page.locator(prose + ' td').first();
+  await cell.evaluate((td, prefix) => {
+    td.insertAdjacentHTML('beforeend', ' See <a id="inline-example" href="' + prefix + '/examples/first-view/">First view</a>.');
+  }, prefix);
+  await checkSchemaIndex(page);
+  await checkLinks(page, '#inline-example');
+  await page.locator('#inline-example').evaluate(a => a.style.textDecorationColor = 'rgba(255,0,0,0)');
+  await assert.rejects(checkLinks(page, '#inline-example'), /First view/);
+  await page.goto(origin + prefix + '/docs/ui/');
+  if (page.viewportSize().width > 608) {
+    await page.locator('.masthead-links').evaluate(el => el.style.display = 'none');
+    await assert.rejects(checkHeader(page, prefix + '/docs/'), /missing desktop header/);
+  }
+  await page.addStyleTag({ content: '.sl-markdown-content a:focus-visible { outline: 2px solid transparent !important }' });
+  await assert.rejects(checkFocus(page), /missing visible keyboard focus/);
+  await page.locator(prose + ' p > code').evaluateAll(nodes => nodes.forEach(node => node.remove()));
+  await assert.rejects(checkReading(page, 'ui'), /plain code/);
+  const root = page.locator(prose);
+  await root.evaluate(root => root.insertAdjacentHTML('beforeend',
+    '<button id="probe">Probe</button><a href="/same">Same</a><a href="/same">Same</a>'));
+  const first = await observe(page, 'repeated links', { record: false });
+  const repeated = first.filter(item => item.destination === '/same');
+  assert.deepEqual(repeated.map(item => item.ordinal), [1, 2]);
+  assert(repeated.every(item => item.ambiguous));
+  await page.locator('#probe').evaluate(el => el.replaceWith(el.cloneNode(true)));
+  const next = await observe(page, 'remount', { record: false });
+  assert.equal(next.find(item => item.destination === 'probe')?.ambiguous, 'remounted identity');
+  await root.evaluate(root => root.insertAdjacentHTML('beforeend',
+    '<div role="future-control" tabindex="0">Unknown</div>'));
+  await assert.rejects(observe(page, 'unknown control', { record: false }), /future-control/);
+}
+
 async function controls(page, prefix) {
+  await regressionControls(page, prefix);
   await page.goto(origin + prefix + '/docs/reference/');
   await page.locator(prose + ' td').first().evaluate(cell => {
     cell.innerHTML = '<code>ordinary</code> <a id="new-link" href="/fresh/"><code>fresh</code></a>';
   });
+  await checkPlainCode(page, prose + ' td > code');
   await assert.rejects(checkLinks(page, '#absent'), /got 0/);
   await checkLinks(page, '#new-link');
   const rule = await page.evaluateHandle(() => [...document.styleSheets].flatMap(s => [...s.cssRules])

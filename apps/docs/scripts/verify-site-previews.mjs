@@ -3,7 +3,8 @@ import { readdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { resourceKinds, resourceSchema, resourceSchemaUrl } from '../src/lib/resource-schemas.mjs';
-import { checkIsolation, observe, checkLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
+import { observe } from './affordance-inventory.mjs';
+import { checkIsolation, checkLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
 
 const origin = process.env.DOCS_ORIGIN ?? 'http://localhost:4321';
 const ajv = new Ajv2020({ strict: false });
@@ -731,7 +732,9 @@ async function verify(locale) {
     await page.waitForURL(`${origin}${prefix}/docs/ui/components/`);
 
     const navigation = await componentPreview('navigation-menu');
-    await navigation.getByRole('button', { name: t('Components', '컴포넌트'), exact: true }).click();
+    const menuButton = navigation.getByRole('button', { name: t('Components', '컴포넌트'), exact: true });
+    await checkIsolation(menuButton);
+    await menuButton.click();
     const alertDialog = page.locator('[data-viewstem-ui]').getByRole('link', { name: 'Alert Dialog', exact: true });
     assert.equal(await alertDialog.getAttribute('href'), `${prefix}/docs/ui/components/alert-dialog/`);
     await checkIsolation(alertDialog);
