@@ -41,3 +41,29 @@ six page kinds × two languages × three widths × two themes (72 cases).
 `verify-shared-sidebar.mjs`, `verify-sidebar-scrollarea.mjs`,
 `verify-font-navigation.mjs`, `verify-scroll-regions.mjs`, and
 `verify-scroll-overlays.mjs` cover the affected interaction boundaries.
+
+## Recognizable links and controls
+
+Markdown links get a resting underline from `docs.css`. Use ordinary Markdown for
+prose, including linked code and table cells. Use a native anchor with
+`class="doc-example-action"` only for a standalone example action that needs an
+arrow and a larger touch target. Keep the class on the action when columns move.
+Home, examples, Playground, search and navigation own their local cues. Keep
+these rules out of runtime mounts, detached product overlays and editors.
+
+After building, run `node apps/docs/scripts/verify-docs-site.mjs` to inventory
+static controls and validate destinations. The inventory keeps inert templates
+separate. A static row alone carries no visual verdict. The preview suite checks
+representative rendered controls and keyboard and touch interactions using
+`DOCS_ORIGIN`. Use the commands in [the app guide](../../README.md) for the
+additional search, sidebar, inheritance and UI checks. Set `SITE_UI_ORIGIN` to
+the same preview URL for the UI matrix.
+
+For handoff, set `AFFORDANCE_DIR` to a fresh local evidence folder outside the
+served build before running the inventory, preview suite and
+`node apps/docs/scripts/verify-affordances.mjs`. The last command captures both
+themes and widths in each language and exercises temporary failures in isolated
+browser pages. Compare screenshots and the per-locale observation logs with the
+baseline. Match by route, owner, region, role, label and destination. Ordinals
+distinguish repeated occurrences within that group. Leave ambiguous remounts
+unverified. Review uncovered roles before extending the representative set.

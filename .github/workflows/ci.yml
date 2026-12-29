@@ -127,6 +127,7 @@ jobs:
       - name: Verify English and Korean examples and Playground
         run: |
           npm run build:docs
+          node apps/docs/scripts/verify-docs-site.mjs
           node_modules/.bin/vite preview --outDir apps/docs/dist --host 127.0.0.1 --port 4323 --strictPort &
           server=$!
           trap 'kill "$server"' EXIT
