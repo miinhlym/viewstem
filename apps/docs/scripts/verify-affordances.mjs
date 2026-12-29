@@ -533,10 +533,11 @@ async function regressionControls(page, prefix) {
   await assert.rejects(checkRequiredLinks(page, 'examples', [all], false), /ambiguous sample.*count=0/);
   await page.goto(origin + prefix + '/');
   const quickstart = page.locator(slot);
-  for (const [attr, value] of [['role', 'button'], ['data-viewstem-ui', 'true']]) {
+  for (const [attr, value] of [['role', 'button'], ['role', 'img'], ['data-viewstem-ui', 'true']]) {
     await quickstart.evaluate((el, args) => el.setAttribute(...args), [attr, value]);
     await assert.rejects(witness(), /expected a site link/);
     await quickstart.evaluate((el, attr) => el.removeAttribute(attr), attr);
+    await witness();
   }
   await quickstart.evaluate(el => el.textContent = ' ');
   await assert.rejects(witness(), /visible text/);

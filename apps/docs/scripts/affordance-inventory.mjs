@@ -85,6 +85,10 @@ export async function observe(page, state, { record = true, required = [] } = {}
   });
   // Inventory ordinals span broad landmarks. Only the named slot owns this
   // assertion and its replacement history, even when another section links here.
+  // A native anchor can lose its accessible link role. Match the same live
+  // nodes by identity, so another link to the same destination cannot mask it.
+  const linkIds = required.length ? await page.getByRole('link').evaluateAll(links =>
+    links.map(link => window.__affordanceNodeIds.get(link))) : [];
   for (const [index, selector] of required.entries()) {
     const matches = samples[index];
     const prior = snapshot.required.get(selector);
@@ -94,7 +98,7 @@ export async function observe(page, state, { record = true, required = [] } = {}
     const context = page.url() + ' ' + state;
     assert(unique, context + ' missing or ambiguous sample ' + selector + ' count=' + matches.length);
     const match = candidates.find(({ item }) => item.id === first.id);
-    assert(match?.item.owner === 'site' && match.role === 'link' && first.text,
+    assert(match?.item.owner === 'site' && match.role === 'link' && linkIds.includes(first.id) && first.text,
       context + ' expected a site link with visible text ' + selector);
   }
   const evidence = process.env.AFFORDANCE_DIR;
