@@ -237,14 +237,14 @@
             {/if}
             {#each matches?.results ?? [] as result (result.url)}
               <Command.Group value={result.url}>
-                <Command.LinkItem href={result.url} value={result.url} class="items-start py-3">
+                <Command.LinkItem href={result.url} value={result.url} class="items-start py-3 data-selected:inset-shadow-[3px_0_0_currentColor]">
                   <div class="min-w-0 flex-1">
                     <span class="font-medium">{result.title}</span>
                     {#if result.sections.length === 0}{@render excerpt(result.excerpt)}{/if}
                   </div>
                 </Command.LinkItem>
                 {#each result.sections as section (section.url)}
-                  <Command.LinkItem href={section.url} value={section.url} class="items-start py-3 ps-5">
+                  <Command.LinkItem href={section.url} value={section.url} class="items-start py-3 data-selected:inset-shadow-[3px_0_0_currentColor] ps-5">
                     <div class="min-w-0 flex-1"><span>{section.title}</span>{@render excerpt(section.excerpt)}</div>
                   </Command.LinkItem>
                 {/each}
@@ -252,7 +252,7 @@
             {/each}
             {#if matches && matches.results.length < matches.hits.length}
               <Command.Group>
-                <Command.Item value="__more" onSelect={showMore} disabled={matches.loadingMore}>
+                <Command.Item class="data-selected:inset-shadow-[3px_0_0_currentColor]" value="__more" onSelect={showMore} disabled={matches.loadingMore}>
                   {#if matches.loadingMore}<Spinner aria-hidden="true" />{/if}
                   {matches.loadingMore ? t.pending : t.more}
                 </Command.Item>

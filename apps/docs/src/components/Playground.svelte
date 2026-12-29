@@ -155,7 +155,7 @@
                     {labels.starter}
                   </Button>
                 {/if}
-                <Button variant="link" size="sm" href={`${locale === 'ko' ? '/ko' : ''}/docs/quickstart/`}>
+                <Button variant="link" class="underline" size="sm" href={`${locale === 'ko' ? '/ko' : ''}/docs/quickstart/`}>
                   {labels.quickstart}
                 </Button>
               </Empty.Content>

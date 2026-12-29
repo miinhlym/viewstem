@@ -11,12 +11,12 @@ Use these links to run a form or compare its JSON structure. The reference below
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Nested Query source | `queryRef` / `query`, parent `inputs` | [Run both source forms](/examples/query-sources/) |
-| HTTP source | `datasourceRef` / `datasource`, `request` | [Run a Datasource reference](/examples/http-datasource/) · [Compare both shapes](/docs/dsl/datasources/#reference-and-inline-use) |
-| Concat | `kind`, `with` | [Open example](/examples/query-concat/) |
-| Join | `kind`, `right`, `on`, `mode` | [Open example](/examples/query-join/) |
-| Query use | `queryRef` / `query`, `inputs`, `executeWhen` | [Reference](/examples/query-ref/) · [Inline with inputs](/examples/query-inputs/) · [Execution gate](/examples/query-gate/) |
-| Refresh | `refresh`, `intervalMs`, `autoRefreshWhen` | [Manual refresh](/examples/refresh-query/) · [Polling](/examples/query-polling/) |
+| Nested Query source | `queryRef` / `query`, parent `inputs` | <a class="doc-example-action" href="/examples/query-sources/">Run both source forms</a> |
+| HTTP source | `datasourceRef` / `datasource`, `request` | <a class="doc-example-action" href="/examples/http-datasource/">Run a Datasource reference</a> · [Compare both shapes](/docs/dsl/datasources/#reference-and-inline-use) |
+| Concat | `kind`, `with` | <a class="doc-example-action" href="/examples/query-concat/">Open example</a> |
+| Join | `kind`, `right`, `on`, `mode` | <a class="doc-example-action" href="/examples/query-join/">Open example</a> |
+| Query use | `queryRef` / `query`, `inputs`, `executeWhen` | <a class="doc-example-action" href="/examples/query-ref/">Reference</a> · <a class="doc-example-action" href="/examples/query-inputs/">Inline with inputs</a> · <a class="doc-example-action" href="/examples/query-gate/">Execution gate</a> |
+| Refresh | `refresh`, `intervalMs`, `autoRefreshWhen` | <a class="doc-example-action" href="/examples/refresh-query/">Manual refresh</a> · <a class="doc-example-action" href="/examples/query-polling/">Polling</a> |
 
 ## Standalone resource example
 

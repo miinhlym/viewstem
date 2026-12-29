@@ -11,13 +11,13 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| State | `kind`, `schema` / `typeRef`, `initial` | [Open example](/examples/state/) |
-| Derived | `kind`, `variableRef` / `variable`, `inputs` | [Open example](/examples/derived/) |
-| Value port | `kind`, `schema` / `typeRef`, `required`, `default` | [Open example](/examples/port-default/) |
-| State port | `kind`, `schema` / `typeRef`, `required` | [Open example](/examples/shared-state-port/) |
-| Query port | `kind`, `required` | [Open example](/examples/refresh-query/) |
-| Reaction | `watch`, `target`, `value` | [Open example](/examples/state-reaction/) |
-| Variable reference | `variableRef` | [Open example](/examples/variable-ref/) |
+| State | `kind`, `schema` / `typeRef`, `initial` | <a class="doc-example-action" href="/examples/state/">Open example</a> |
+| Derived | `kind`, `variableRef` / `variable`, `inputs` | <a class="doc-example-action" href="/examples/derived/">Open example</a> |
+| Value port | `kind`, `schema` / `typeRef`, `required`, `default` | <a class="doc-example-action" href="/examples/port-default/">Open example</a> |
+| State port | `kind`, `schema` / `typeRef`, `required` | <a class="doc-example-action" href="/examples/shared-state-port/">Open example</a> |
+| Query port | `kind`, `required` | <a class="doc-example-action" href="/examples/refresh-query/">Open example</a> |
+| Reaction | `watch`, `target`, `value` | <a class="doc-example-action" href="/examples/state-reaction/">Open example</a> |
+| Variable reference | `variableRef` | <a class="doc-example-action" href="/examples/variable-ref/">Open example</a> |
 
 ## Standalone resource example
 

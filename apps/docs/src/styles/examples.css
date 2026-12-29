@@ -189,6 +189,7 @@
   .example-editor .example-mobile-link { margin-inline-start: auto; }
   .example-mobile-link {
     display: inline;
+    text-decoration: underline;
     color: var(--viewstem-primary);
     font-size: .75rem;
     text-underline-offset: .2em;

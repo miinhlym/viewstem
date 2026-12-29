@@ -47,7 +47,7 @@
 }
 
 .masthead-mobile { display: none; }
-.masthead-links [aria-current="page"] { background: var(--accent); color: var(--accent-foreground); }
+.masthead-links [aria-current="page"] { text-decoration: underline; text-underline-offset: .25em; background: var(--accent); color: var(--accent-foreground); }
 @media (max-width: 38rem) {
   .masthead-links { display: none; }
   .masthead-mobile { display: block; }

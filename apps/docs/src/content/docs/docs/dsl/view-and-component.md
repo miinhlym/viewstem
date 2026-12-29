@@ -11,14 +11,14 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Node / inputs | `componentRef` / `component`, `inputs` | [Open example](/examples/component-inputs/) |
-| Inline Component | `component`, `ports` | [Open example](/examples/inline-component/) |
-| Registered Component | `componentRef` | [Open example](/examples/reusable-component/) |
-| Slots | `slots`, `@path` | [Open example](/examples/forward-slot/) |
-| Event / emit | `events`, `on`, `emit`, `payload` | [Open example](/examples/component-event/) |
-| Condition | `when` | [Open example](/examples/conditions/) |
-| Repeat | `items`, `as`, `key` | [Open example](/examples/repeat/) |
-| Component State | `states` | [Open example](/examples/component-state/) |
+| Node / inputs | `componentRef` / `component`, `inputs` | <a class="doc-example-action" href="/examples/component-inputs/">Open example</a> |
+| Inline Component | `component`, `ports` | <a class="doc-example-action" href="/examples/inline-component/">Open example</a> |
+| Registered Component | `componentRef` | <a class="doc-example-action" href="/examples/reusable-component/">Open example</a> |
+| Slots | `slots`, `@path` | <a class="doc-example-action" href="/examples/forward-slot/">Open example</a> |
+| Event / emit | `events`, `on`, `emit`, `payload` | <a class="doc-example-action" href="/examples/component-event/">Open example</a> |
+| Condition | `when` | <a class="doc-example-action" href="/examples/conditions/">Open example</a> |
+| Repeat | `items`, `as`, `key` | <a class="doc-example-action" href="/examples/repeat/">Open example</a> |
+| Component State | `states` | <a class="doc-example-action" href="/examples/component-state/">Open example</a> |
 
 ## Standalone resource example
 

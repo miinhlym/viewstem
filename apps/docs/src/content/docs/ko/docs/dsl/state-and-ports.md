@@ -11,13 +11,13 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| State | `kind`, `schema` / `typeRef`, `initial` | [예제 열기](/ko/examples/state/) |
-| Derived | `kind`, `variableRef` / `variable`, `inputs` | [예제 열기](/ko/examples/derived/) |
-| Value port | `kind`, `schema` / `typeRef`, `required`, `default` | [예제 열기](/ko/examples/port-default/) |
-| State port | `kind`, `schema` / `typeRef`, `required` | [예제 열기](/ko/examples/shared-state-port/) |
-| Query port | `kind`, `required` | [예제 열기](/ko/examples/refresh-query/) |
-| Reaction | `watch`, `target`, `value` | [예제 열기](/ko/examples/state-reaction/) |
-| Variable reference | `variableRef` | [예제 열기](/ko/examples/variable-ref/) |
+| State | `kind`, `schema` / `typeRef`, `initial` | <a class="doc-example-action" href="/ko/examples/state/">예제 열기</a> |
+| Derived | `kind`, `variableRef` / `variable`, `inputs` | <a class="doc-example-action" href="/ko/examples/derived/">예제 열기</a> |
+| Value port | `kind`, `schema` / `typeRef`, `required`, `default` | <a class="doc-example-action" href="/ko/examples/port-default/">예제 열기</a> |
+| State port | `kind`, `schema` / `typeRef`, `required` | <a class="doc-example-action" href="/ko/examples/shared-state-port/">예제 열기</a> |
+| Query port | `kind`, `required` | <a class="doc-example-action" href="/ko/examples/refresh-query/">예제 열기</a> |
+| Reaction | `watch`, `target`, `value` | <a class="doc-example-action" href="/ko/examples/state-reaction/">예제 열기</a> |
+| Variable reference | `variableRef` | <a class="doc-example-action" href="/ko/examples/variable-ref/">예제 열기</a> |
 
 ## 독립 리소스 예제
 
