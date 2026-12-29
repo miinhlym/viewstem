@@ -255,9 +255,9 @@ async function checkJumps(page) {
   }
 }
 
-async function checkUsage(page, record = true) {
+async function checkUsage(page, state, record = true) {
   const prefix = pathOf(page).startsWith('/ko/') ? '/ko' : '';
-  await checkRequiredLinks(page, 'component usage', [
+  await checkRequiredLinks(page, state, [
     '.example-usage .usage-intro a[href="#component-json"]',
     '.example-usage > a[href="' + prefix + '/docs/ui/guides/mount-in-browser/"]',
   ], record);
@@ -274,17 +274,19 @@ async function checkTab(page, demo) {
     items.some(tab => getComputedStyle(tab).boxShadow === 'none')), page.url() + ' missing unmarked tab');
 }
 
-export async function checkDemo(page) {
-  await checkUsage(page);
+export async function checkDemo(page, record = true) {
+  await checkUsage(page, 'component usage', record);
   const demo = page.locator('[data-component-demo]').first();
   await demo.locator('[data-demo-tab="json"]').click();
   await demo.locator('[data-demo-tab="json"][aria-selected="true"]').waitFor();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await checkTab(page, demo);
-  await observe(page, 'JSON panel');
+  await checkUsage(page, 'JSON panel', record);
   await demo.locator('[data-demo-copy]').click();
   await demo.locator('[data-copy-status]').filter({ hasText: /copied|복사했습니다/ }).waitFor();
   await demo.locator('[data-demo-tab="preview"]').click();
+  await demo.locator('[data-demo-tab="preview"][aria-selected="true"]').waitFor();
+  await checkUsage(page, 'restored preview', record);
 }
 
 async function checkTouch(browser, prefix) {
@@ -392,9 +394,18 @@ async function regressionControls(page, prefix) {
   await assert.rejects(witness(), /visible text/);
 
   await page.goto(origin + prefix + '/docs/ui/components/breadcrumb/');
-  await checkUsage(page, false);
+  // A duplicate that exists only while JSON is selected must fail in that state.
+  await page.locator('[data-demo-tab="json"]').first().evaluate(tab => {
+    tab.addEventListener('click', () => {
+      const guide = document.querySelector('.example-usage > a');
+      guide.after(guide.cloneNode(true));
+    }, { once: true });
+  });
+  await assert.rejects(checkDemo(page, false), /JSON panel.*ambiguous sample.*count=2/);
+  await page.reload();
+  await checkUsage(page, 'component usage', false);
   await page.locator('.example-usage > a').evaluate(el => el.href = '/');
-  await assert.rejects(checkUsage(page, false), /mount-in-browser/);
+  await assert.rejects(checkUsage(page, 'component usage', false), /mount-in-browser/);
   const demo = page.locator('[data-component-demo]').first();
   await demo.locator('[data-demo-tab="json"]').click();
   await demo.locator('[data-demo-tab="json"][aria-selected="true"]').waitFor();
