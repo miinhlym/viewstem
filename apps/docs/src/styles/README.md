@@ -53,9 +53,18 @@ these rules out of runtime mounts, detached product overlays and editors.
 
 After building, run `node apps/docs/scripts/verify-docs-site.mjs` to inventory
 static controls and validate destinations. The inventory keeps inert templates
-separate. A static row alone carries no visual verdict. The preview suite checks
-representative rendered controls and keyboard and touch interactions using
-`DOCS_ORIGIN`. Use the commands in [the app guide](../../README.md) for the
+separate. A static row alone carries no visual verdict.
+
+Run `node apps/docs/scripts/verify-site-previews.mjs` with `DOCS_ORIGIN`
+serving that build. The desktop sweep discovers built English and Korean
+Markdown pages, loads their HTML and styles, and checks resting prose links
+and one visible copy button per Expressive Code block. Keep copy buttons
+visible before hover. Keep closed disclosure content out of the resting link
+count. The sweep skips external scripts, images and fonts. Separate hydrated
+checks cover representative controls, keyboard and touch, including a single
+tap after the mobile docs menu initializes.
+
+Use the commands in [the app guide](../../README.md) for the
 additional search, sidebar, inheritance and UI checks. Set `SITE_UI_ORIGIN` to
 the same preview URL for the UI matrix.
 
@@ -63,7 +72,9 @@ For handoff, set `AFFORDANCE_DIR` to a fresh local evidence folder outside the
 served build before running the inventory, preview suite and
 `node apps/docs/scripts/verify-affordances.mjs`. The last command captures both
 themes and widths in each language and exercises temporary failures in isolated
-browser pages. Compare screenshots and the per-locale observation logs with the
+browser pages. These controls remove underlines on the Core page, hide and
+remove Quickstart copy buttons, and delay the mobile menu script by 1.1 seconds.
+Compare screenshots and the per-locale observation logs with the
 baseline. Match by route, owner, region, role, label and destination. Ordinals
 distinguish repeated occurrences within that group. Leave ambiguous remounts
 unverified. Review uncovered roles before extending the representative set.

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { observe } from './affordance-inventory.mjs';
@@ -12,7 +12,7 @@ const pathOf = page => new URL(page.url()).pathname;
 
 // Select by content structure, independently of the styles being verified.
 async function checkCue(page, locator, cue, description, resting) {
-  const problems = await locator.evaluateAll((links, { cue, resting }) => {
+  const { failures: problems, count } = await locator.evaluateAll((links, { cue, resting }) => {
     const failures = [];
     // Computed colors can be rgba, oklch or color(). Let Chromium resolve alpha.
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -33,6 +33,7 @@ async function checkCue(page, locator, cue, description, resting) {
     function marked(el) {
       const css = getComputedStyle(el);
       if (!visible(el)) return false;
+      if (cue === 'copy') return true;
       if (cue === 'focus') return el.matches(':focus-visible') && css.outline !== resting &&
         parseFloat(css.outlineWidth) > 0 && painted(css.outlineColor);
       if (cue === 'selection' || cue === 'tab') {
@@ -55,14 +56,71 @@ async function checkCue(page, locator, cue, description, resting) {
       return css.textDecorationLine.includes('underline') && css.textDecorationThickness !== '0px' &&
         painted(css.textDecorationColor) && [...el.querySelectorAll('code')].every(visible);
     }
-    const samples = links.filter(link => link.getClientRects().length);
-    if (!samples.length) failures.push('got 0');
+    // A closed details panel can retain layout boxes for its unpainted content.
+    const samples = links.filter(link => link.getClientRects().length &&
+      (cue !== 'prose' || !link.closest('details:not([open]) > :not(summary)')));
+    if (!samples.length && cue !== 'prose') failures.push('got 0');
+    if (cue === 'copy' && samples.length !== links.length) failures.push('hidden copy button');
     for (const link of samples) {
-      if (!marked(link)) failures.push(link.textContent.trim() + ' ' + link.getAttribute('href'));
+      if (!marked(link)) failures.push(cue === 'copy' ? '.expressive-code .copy button #' + (links.indexOf(link) + 1)
+        : link.textContent.trim() + ' ' + link.getAttribute('href'));
     }
-    return failures;
+    return { failures, count: samples.length };
   }, { cue, resting });
   assert(!problems.length, pathOf(page) + ' ' + description + ': ' + problems.slice(0, 3).join(', '));
+  return count;
+}
+
+// Select the reading surface independently of the CSS rule under test.
+const readingLinks = prose + ' a[href]:not(:where(.sl-anchor-link, nav *, [role="button"], [data-slot="button"], ' +
+  '.expressive-code *, .cm-editor *, [data-component-demo] *, [data-demo-target] *, [data-example-target] *, ' +
+  '.preview-target *, [data-viewstem-ui] *))';
+const codeBlocks = prose + ' .expressive-code:not([data-component-demo] *, [data-viewstem-ui] *)';
+
+async function checkRestingPage(page) {
+  const links = await checkCue(page, page.locator(readingLinks), 'prose', 'missing prose underline');
+  const blocks = page.locator(codeBlocks);
+  const copies = await blocks.count();
+  if (copies || pathOf(page).endsWith('/docs/quickstart/')) {
+    assert(copies > 0, pathOf(page) + ' missing Quickstart code blocks');
+    const buttons = blocks.locator('.copy button');
+    assert.equal(await buttons.count(), copies, pathOf(page) + ' missing code copy button');
+    assert.equal(await blocks.filter({ hasNot: page.locator('.copy button') }).count(), 0,
+      pathOf(page) + ' code block without a copy button');
+    await checkCue(page, buttons, 'copy', 'invisible code copy button');
+  }
+  return { links, copies };
+}
+
+// Load only HTML and styles for the full sweep. Hydrated interactions run separately.
+export async function checkBuiltDocs(browser) {
+  const dist = new URL('../dist/', import.meta.url);
+  const files = (await readdir(dist, { recursive: true })).filter(file => /^(ko\/)?docs\/.*index\.html$/.test(file));
+  // Keep scripting enabled so Expressive Code does not hide its controls via noscript.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 850 } });
+  const totals = { pages: 0, links: 0, copies: 0 };
+  try {
+    await context.route('**/*', route => ['document', 'stylesheet'].includes(route.request().resourceType())
+      ? route.continue() : route.abort());
+    await Promise.all(Array.from({ length: 2 }, async () => {
+      const page = await context.newPage();
+      await page.mouse.move(1, 1);
+      while (files.length) {
+        const file = files.pop();
+        const html = await readFile(new URL(file, dist), 'utf8');
+        if (!html.includes('sl-markdown-content')) continue;
+        const path = '/' + file.slice(0, -'index.html'.length);
+        const response = await page.goto(origin + path);
+        assert(response.ok() && await page.locator(prose).count(), path + ' missing documentation body');
+        const { links, copies } = await checkRestingPage(page);
+        totals.pages++;
+        totals.links += links;
+        totals.copies += copies;
+      }
+    }));
+    assert(totals.links && totals.copies, 'empty documentation sweep');
+    return { restingDocs: totals };
+  } finally { await context.close(); }
 }
 
 export async function checkLinks(page, selector) {
@@ -123,6 +181,7 @@ async function capture(browser, locale, theme, mobile) {
       catch (error) { errors.push(id + ' ' + error.message); }
     }
     if (!errors.length) {
+      if (mobile && theme === 'light') await checkTouch(browser, prefix, true);
       await checkNavigation(page, mobile);
       await checkSite(page, prefix);
       await controls(page, prefix);
@@ -289,11 +348,19 @@ export async function checkDemo(page, record = true) {
   await checkUsage(page, 'restored preview', record);
 }
 
-async function checkTouch(browser, prefix) {
+async function checkTouch(browser, prefix, delayMenu = false) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: 'dark' });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
+    let delayed = false;
+    if (delayMenu) {
+      await page.route('**/MobileDocsMenu*.js', async route => {
+        delayed = true;
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        await route.continue();
+      });
+    }
     await page.goto(origin + prefix + '/docs/dsl/queries/');
     assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'expected coarse pointer');
     await observe(page, 'queries');
@@ -301,7 +368,11 @@ async function checkTouch(browser, prefix) {
     const names = prefix ? ['참조형', '입력이 있는 인라인', '실행 조건'] : ['Reference', 'Inline with inputs', 'Execution gate'];
     const actions = names.map(name => row.getByRole('link', { name, exact: true }));
     for (const action of actions) await checkActions(page, action, true);
-    await page.getByRole('button', { name: prefix ? '문서 메뉴' : 'Docs menu', exact: true }).tap();
+    const menu = page.getByRole('button', { name: prefix ? '문서 메뉴' : 'Docs menu', exact: true });
+    await page.locator('astro-island[component-url*="MobileDocsMenu"]:not([ssr])').filter({ has: menu })
+      .waitFor({ state: 'attached' });
+    if (delayMenu) assert(delayed, 'MobileDocsMenu delay did not run');
+    await menu.tap();
     const sheet = page.getByRole('dialog');
     await sheet.locator('[aria-current="page"]').waitFor();
     await observe(page, 'mobile navigation');
@@ -363,6 +434,19 @@ async function regressionControls(page, prefix) {
     try { await assert.rejects(check(), error); }
     finally { await style.evaluate(el => el.remove()); }
   }
+  await page.mouse.move(1, 1);
+  await page.goto(origin + prefix + '/docs/core/');
+  await checkRestingPage(page);
+  await rejectStyle(prose + ' a[href] { text-decoration: none !important }',
+    () => checkRestingPage(page), /docs\/core\/ missing prose underline/);
+
+  await page.goto(origin + prefix + '/docs/quickstart/');
+  await checkRestingPage(page);
+  await rejectStyle('.expressive-code .copy button { opacity: 0 !important; transition: none !important }',
+    () => checkRestingPage(page), /invisible code copy button/);
+  await page.locator(codeBlocks + ' .copy button').first().evaluate(button => button.remove());
+  await assert.rejects(checkRestingPage(page), /missing code copy button/);
+
   await page.goto(origin + prefix + '/');
   const slot = '.integration-actions a[href="' + prefix + '/docs/quickstart/"]';
   const witness = () => checkRequiredLinks(page, 'integration', [slot], false);

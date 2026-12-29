@@ -50,6 +50,13 @@
 .sl-markdown-content th { white-space: nowrap; color: var(--viewstem-foreground); }
 .sl-markdown-content td code { overflow-wrap: anywhere; }
 
+/* Keep the touch layout's resting cue on hover-capable devices too. */
+@media (hover: hover) {
+  .sl-markdown-content .expressive-code .copy button:where(:not(:hover, :focus-visible, :active)):not(:where([data-component-demo] *, [data-viewstem-ui] *)) {
+    opacity: .75;
+  }
+}
+
 /* Only reading content owns this cue. Runtime mounts and controls style themselves. */
 .sl-markdown-content a[href]:not(:where(
   .sl-anchor-link, [data-slot="button"], [role="button"], nav *, .expressive-code *,

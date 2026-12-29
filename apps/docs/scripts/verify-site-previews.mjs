@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { resourceKinds, resourceSchema, resourceSchemaUrl } from '../src/lib/resource-schemas.mjs';
 import { observe } from './affordance-inventory.mjs';
-import { checkIsolation, checkRequiredLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
+import { checkBuiltDocs, checkIsolation, checkRequiredLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
 
 const origin = process.env.DOCS_ORIGIN ?? 'http://localhost:4321';
 const ajv = new Ajv2020({ strict: false });
@@ -748,7 +748,7 @@ async function verify(locale) {
 }
 
 try {
-  const results = await Promise.allSettled(['en', 'ko'].map(verify));
+  const results = await Promise.allSettled([verify('en'), verify('ko'), checkBuiltDocs(browser)]);
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Preview checks failed');
   console.log(JSON.stringify(results.map(result => result.value), null, 2));
