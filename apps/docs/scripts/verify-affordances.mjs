@@ -35,11 +35,14 @@ async function checkCue(page, locator, cue, description, resting) {
       if (!visible(el)) return false;
       if (cue === 'focus') return el.matches(':focus-visible') && css.outline !== resting &&
         parseFloat(css.outlineWidth) > 0 && painted(css.outlineColor);
-      if (cue === 'selection') {
-        // Chromium serializes the computed shadow color before the offsets.
-        const color = css.boxShadow.match(/^([a-z-]+\([^)]*\))/)?.[1];
-        return color && painted(color) && css.boxShadow.includes('inset') &&
-          /-?[1-9][0-9.]*px/.test(css.boxShadow);
+      if (cue === 'selection' || cue === 'tab') {
+        // Chromium puts the color first. Split layers only before another color,
+        // keeping commas inside rgb() intact and ignoring transparent utility rings.
+        return css.boxShadow.split(/,\s*(?=[a-z-]+\()/).some(layer => {
+          const color = layer.match(/^([a-z-]+\([^)]*\))/)?.[1];
+          return color && painted(color) && layer.includes('inset') === (cue === 'selection') &&
+            /[1-9][0-9.]*px/.test(layer);
+        });
       }
       if (cue === 'action') {
         const arrow = getComputedStyle(el, '::after');
@@ -78,11 +81,14 @@ async function checkPlainCode(page, selector) {
 async function checkReading(page, slug, record = true) {
   if (slug === 'ui') {
     await checkLinks(page, prose + ' li a[href]');
+    const heading = pathOf(page).startsWith('/ko/') ? '#가이드' : '#guides';
+    const guides = prose + ' > div:has(> h2' + heading + ') + ul';
+    const intro = prose + ' > p:first-of-type';
     await checkRequiredLinks(page, slug, [
-      prose + ' li a[href="guides/mount-in-browser/"]',
-      prose + ' li a[href="components/"]',
-      prose + ' p a[href="../core/"]:has(code)',
-      prose + ' p a[href="../dom/"]:has(code)',
+      guides + ' li a[href="guides/mount-in-browser/"]',
+      guides + ' li a[href="components/"]',
+      intro + ' a[href="../core/"]:has(code)',
+      intro + ' a[href="../dom/"]:has(code)',
     ], record);
     await checkPlainCode(page, prose + ' p > code');
     await checkLinks(page, prose + ' p a:has(code)');
@@ -249,20 +255,32 @@ async function checkJumps(page) {
   }
 }
 
+async function checkUsage(page, record = true) {
+  const prefix = pathOf(page).startsWith('/ko/') ? '/ko' : '';
+  await checkRequiredLinks(page, 'component usage', [
+    '.example-usage .usage-intro a[href="#component-json"]',
+    '.example-usage > a[href="' + prefix + '/docs/ui/guides/mount-in-browser/"]',
+  ], record);
+}
+
+async function checkTab(page, demo) {
+  const tabs = demo.getByRole('tab');
+  await tabs.evaluateAll(items => Promise.all(items.flatMap(tab =>
+    tab.getAnimations().map(animation => animation.finished))));
+  const selected = demo.getByRole('tab', { selected: true });
+  assert.equal(await selected.count(), 1, page.url() + ' expected one selected tab');
+  await checkCue(page, selected, 'tab', 'missing visible tab shadow');
+  assert(await demo.getByRole('tab', { selected: false }).evaluateAll(items =>
+    items.some(tab => getComputedStyle(tab).boxShadow === 'none')), page.url() + ' missing unmarked tab');
+}
+
 export async function checkDemo(page) {
-  await checkLinks(page, '.usage-intro a');
-  await checkLinks(page, '.usage-guide');
+  await checkUsage(page);
   const demo = page.locator('[data-component-demo]').first();
   await demo.locator('[data-demo-tab="json"]').click();
   await demo.locator('[data-demo-tab="json"][aria-selected="true"]').waitFor();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-  const tabCues = await demo.getByRole('tab').evaluateAll(async tabs => {
-    await Promise.all(tabs.flatMap(tab => tab.getAnimations().map(animation => animation.finished)));
-    return tabs.map(tab => [tab.getAttribute('aria-selected'), getComputedStyle(tab).boxShadow]);
-  });
-  assert(tabCues.some(([selected, shadow]) => selected === 'true' && shadow !== 'none') &&
-    tabCues.some(([selected, shadow]) => selected === 'false' && shadow === 'none'),
-    page.url() + ' active tab must have a distinct shadow');
+  await checkTab(page, demo);
   await observe(page, 'JSON panel');
   await demo.locator('[data-demo-copy]').click();
   await demo.locator('[data-copy-status]').filter({ hasText: /copied|복사했습니다/ }).waitFor();
@@ -352,8 +370,39 @@ async function regressionControls(page, prefix) {
   await page.locator(slot).first().evaluate(el => el.remove());
   await assert.rejects(witness(), /ambiguous sample.*count=1/);
   const all = '.examples-heading a[href="' + prefix + '/examples/"]';
-  await page.locator(all).evaluate(el => document.querySelector('main').append(el));
+  await page.locator(all).evaluate(el => {
+    document.querySelector('main').append(el.cloneNode(true));
+    for (const attr of ['hidden', 'inert']) {
+      const copy = el.cloneNode(true);
+      copy.setAttribute(attr, '');
+      el.after(copy);
+    }
+  });
+  await checkRequiredLinks(page, 'examples', [all], false);
+  await page.locator(all + ':visible').first().evaluate(el => document.querySelector('main').append(el));
   await assert.rejects(checkRequiredLinks(page, 'examples', [all], false), /ambiguous sample.*count=0/);
+  await page.goto(origin + prefix + '/');
+  const quickstart = page.locator(slot);
+  for (const [attr, value] of [['role', 'button'], ['data-viewstem-ui', 'true']]) {
+    await quickstart.evaluate((el, args) => el.setAttribute(...args), [attr, value]);
+    await assert.rejects(witness(), /expected a site link/);
+    await quickstart.evaluate((el, attr) => el.removeAttribute(attr), attr);
+  }
+  await quickstart.evaluate(el => el.textContent = ' ');
+  await assert.rejects(witness(), /visible text/);
+
+  await page.goto(origin + prefix + '/docs/ui/components/breadcrumb/');
+  await checkUsage(page, false);
+  await page.locator('.example-usage > a').evaluate(el => el.href = '/');
+  await assert.rejects(checkUsage(page, false), /mount-in-browser/);
+  const demo = page.locator('[data-component-demo]').first();
+  await demo.locator('[data-demo-tab="json"]').click();
+  await demo.locator('[data-demo-tab="json"][aria-selected="true"]').waitFor();
+  await checkTab(page, demo);
+  for (const shadow of ['0 1px 2px transparent', '0 0 0 0 black']) {
+    await rejectStyle('[data-demo-tab][aria-selected="true"] { box-shadow: ' + shadow + ' !important }',
+      () => checkTab(page, demo), /missing visible tab shadow/);
+  }
 
   await page.goto(origin + prefix + '/docs/dsl/');
   const cell = page.locator(prose + ' td').first();
@@ -386,9 +435,15 @@ async function regressionControls(page, prefix) {
   await assert.rejects(checkFocus(page), /missing visible keyboard focus/);
   await page.locator(prose + ' p > code').evaluateAll(nodes => nodes.forEach(node => node.remove()));
   await assert.rejects(checkReading(page, 'ui', false), /plain code/);
+  await page.goto(origin + prefix + '/docs/ui/');
   const root = page.locator(prose);
+  await root.evaluate(root => {
+    const [guides, reference] = root.querySelectorAll(':scope > ul');
+    reference.append(...guides.children);
+  });
+  await assert.rejects(reading(), /mount-in-browser/);
   await root.evaluate(root => root.insertAdjacentHTML('beforeend',
-    '<button id="probe">Probe</button><a href="/same">Same</a><a href="/same">Same</a>'));
+    '<a id="probe" href="probe">Probe</a><a href="/same">Same</a><a href="/same">Same</a>'));
   const probe = { record: false, required: ['#probe'] };
   const first = await observe(page, 'repeated links', probe);
   const repeated = first.filter(item => item.destination === '/same');

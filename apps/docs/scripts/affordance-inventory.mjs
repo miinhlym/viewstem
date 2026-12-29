@@ -53,7 +53,8 @@ export async function observe(page, state, { record = true, required = [] } = {}
         selected: el.hasAttribute('data-selected') || el.getAttribute('aria-selected') === 'true', disabled: el.matches(':disabled,[aria-disabled=true]') };
     });
     const samples = selectors.map(selector => [...document.querySelectorAll(selector)]
-      .filter(el => el.checkVisibility()).map(el => ids.get(el)));
+      .filter(el => !el.closest('[inert]') && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      .map(el => ({ id: ids.get(el), text: el.innerText.trim() })));
     return { documentId, raw, samples };
   }, required);
   const ordinals = new Map();
@@ -82,16 +83,19 @@ export async function observe(page, state, { record = true, required = [] } = {}
     const { route, locale, owner, region, label, destination, width, theme, decoration, weight, selected, disabled } = item;
     return { route, locale, owner, region, role, label, destination, ordinal, state, source: 'rendered', width, theme, decoration, weight, selected, disabled, ...(ambiguous && { ambiguous }) };
   });
-  // A named slot is narrower than an inventory region. The hero and integration
-  // section can legitimately share link text and a destination.
+  // Inventory ordinals span broad landmarks. Only the named slot owns this
+  // assertion and its replacement history, even when another section links here.
   for (const [index, selector] of required.entries()) {
-    const ids = samples[index];
+    const matches = samples[index];
     const prior = snapshot.required.get(selector);
-    const match = candidates.findIndex(({ item }) => item.id === ids[0]);
-    const valid = ids.length === 1 && match >= 0 && !rows[match].ambiguous &&
-      (prior === undefined || prior === ids[0]);
-    snapshot.required.set(selector, valid ? ids[0] : null);
-    assert(valid, page.url() + ' ' + state + ' missing or ambiguous sample ' + selector + ' count=' + ids.length);
+    const first = matches[0];
+    const unique = matches.length === 1 && (prior === undefined || prior === first.id);
+    snapshot.required.set(selector, unique ? first.id : null);
+    const context = page.url() + ' ' + state;
+    assert(unique, context + ' missing or ambiguous sample ' + selector + ' count=' + matches.length);
+    const match = candidates.find(({ item }) => item.id === first.id);
+    assert(match?.item.owner === 'site' && match.role === 'link' && first.text,
+      context + ' expected a site link with visible text ' + selector);
   }
   const evidence = process.env.AFFORDANCE_DIR;
   if (record && evidence) {
