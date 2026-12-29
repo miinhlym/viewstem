@@ -24,6 +24,53 @@ user's requested scope and response language.
   needed to inspect it. Resolve from the app's `package.json` with Node's
   `createRequire` when the current working directory differs.
 
+## Inspect and validate local JSON
+
+Use the bundled command in a trusted Node 22 or 24 project with ordinary
+`node_modules`. Set `skill` to the folder containing this loaded SKILL.md and
+`app` to the target app directory. File arguments resolve from that app.
+No installation step is needed for the command. Older skill copies without
+scripts can use the manual lookup above.
+
+```sh
+node "$skill/scripts/viewstem.mjs" ui --search Button --project "$app"
+node "$skill/scripts/viewstem.mjs" ui shadcn.Button --event click --project "$app"
+node "$skill/scripts/viewstem.mjs" ui shadcn.Button --input text --project "$app"
+node "$skill/scripts/viewstem.mjs" cel size --project "$app"
+node "$skill/scripts/viewstem.mjs" validate view.json --ui --project "$app"
+```
+
+Use `ui --family button` to filter IDs, an exact ID for member names and
+`--slot NAME` for a slot. CEL lists installed signatures, including methods.
+A miss only means the name is absent from this inventory.
+
+Validate named resources in one batch. Pass one or more JSON files containing
+an object or a nonempty array. Add `--ui` only when the app registers the default
+catalog. For host components use `--contracts contracts.json` with the same
+object or array convention. Supply referenced Types in the resource batch.
+Reuse host-owned JSON or a current build snapshot from
+`registry.exportResource('Component', id)`. Do not start the app to extract it.
+If contracts are missing, report the unresolved reference and ask for context.
+
+Read the JSON result and versions. Exit 0 means a match or static acceptance,
+1 a lookup miss or invalid input, 2 a usage, installation or tool failure.
+For Button text set to 12, expect `INVALID_DEFINITION` at
+`/spec/render/inputs/text`. Check the schema, change it to `"Save"` and rerun.
+For resources and `--contracts`, the CLI accepts JSON objects or nonempty
+arrays of objects. Malformed JSON, `[]` and `[null]` yield `INVALID_INPUT` (1)
+before registration, without `scope`, `contracts` or `unchecked`. Use
+`source.file` to locate the input. For an array containing a non-object,
+`source.index` gives the first such element's zero-based position.
+Core checks the contents of objects. For example, `{}` and `{"render":{}}`
+yield `INVALID_DEFINITION` (1) with `scope: "static"`.
+For a definition error (1), keep the first diagnostic. A null `source` means
+the origin is unknown, including collisions with built-in components.
+Unknown Core errors yield `INTERNAL_ERROR` (2) without exception details.
+Only a static verdict includes `scope: "static"`. Check `contracts` and
+`unchecked` before drawing conclusions. Validation loads installed Core code.
+It cannot confirm snapshot freshness, actual host registration, custom CEL
+functions, dynamic values, HTTP, Action execution or rendering.
+
 ## Rules that change implementation choices
 
 - Use public factories such as `createRegistry`, `createRuntime`, and
