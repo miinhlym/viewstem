@@ -137,6 +137,10 @@ async function checkPlainCode(page, selector) {
 }
 
 async function checkReading(page, slug, record = true) {
+  if (slug === 'reference') {
+    await checkCue(page, page.locator(prose + ' tr:has(td a[href]) td:not(:has(a))'),
+      'plain', 'plain table cell has a link cue');
+  }
   if (slug === 'ui') {
     await checkLinks(page, prose + ' li a[href]');
     const heading = pathOf(page).startsWith('/ko/') ? '#가이드' : '#guides';
@@ -481,6 +485,13 @@ async function regressionControls(page, prefix) {
   await rejectStyle('.expressive-code pre > code { padding-block-start: 0.75rem !important }',
     () => checkCopySpace(page), /copy button overlaps first line/);
   await checkCopySpace(page);
+
+  await page.goto(origin + prefix + '/docs/reference/');
+  const reference = () => checkReading(page, 'reference');
+  await reference();
+  await rejectStyle(prose + ' td:not(:has(a)) { text-decoration: underline !important }',
+    reference, /docs\/reference\/ plain table cell/);
+  await reference();
 
   await page.goto(origin + prefix + '/examples/set-state/');
   await checkJumpButton(page);
