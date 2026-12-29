@@ -50,6 +50,12 @@
 .sl-markdown-content th { white-space: nowrap; color: var(--viewstem-foreground); }
 .sl-markdown-content td code { overflow-wrap: anywhere; }
 
+/* The copy button stays fixed while the code scrolls horizontally. */
+.sl-markdown-content .expressive-code:not(:where([data-component-demo] *, [data-viewstem-ui] *))
+  .frame:has(.copy) pre > code {
+  padding-block-start: 2.75rem;
+}
+
 /* Keep the touch layout's resting cue on hover-capable devices too. */
 @media (hover: hover) {
   .sl-markdown-content .expressive-code .copy button:where(:not(:hover, :focus-visible, :active)):not(:where([data-component-demo] *, [data-viewstem-ui] *)) {

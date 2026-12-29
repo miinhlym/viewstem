@@ -253,6 +253,29 @@ async function checkSearch(page) {
   await page.waitForURL(new URL(href, origin).href);
 }
 
+async function checkCopySpace(page) {
+  const block = page.locator(codeBlocks).first();
+  await block.locator('[data-slot="scroll-area-viewport"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const result = await block.evaluate(el => {
+    const viewport = el.querySelector('[data-slot="scroll-area-viewport"]');
+    const button = el.querySelector('.copy button').getBoundingClientRect();
+    const end = viewport.scrollWidth - viewport.clientWidth;
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.ec-line .code'));
+    try {
+      for (const left of [0, end]) {
+        viewport.scrollLeft = left;
+        if ([...range.getClientRects()].some(r => r.top < button.bottom && r.bottom > button.top &&
+          r.left < button.right && r.right > button.left)) return { overlap: viewport.scrollLeft };
+      }
+    } finally { viewport.scrollLeft = 0; }
+    return { end };
+  });
+  assert(result.overlap === undefined, pathOf(page) + ' copy button overlaps first line at scrollLeft ' + result.overlap);
+  return result.end;
+}
+
 export async function checkSite(page, prefix) {
   await page.goto(origin + prefix + '/');
   await checkRequiredLinks(page, 'home', [
@@ -273,6 +296,16 @@ export async function checkSite(page, prefix) {
   await checkFocus(page);
   await checkSearch(page);
   await checkTouch(page.context().browser(), prefix);
+  const size = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 1280, height: 850 });
+    let maxScroll = 0;
+    for (const slug of ['react/types', 'core/guides/http-and-actions']) {
+      await page.goto(origin + prefix + '/docs/' + slug + '/');
+      maxScroll = Math.max(maxScroll, await checkCopySpace(page));
+    }
+    assert(maxScroll > 0, pathOf(page) + ' expected a horizontally scrolling code sample');
+  } finally { await page.setViewportSize(size); }
 }
 
 async function checkFocus(page) {
@@ -435,6 +468,12 @@ async function regressionControls(page, prefix) {
     finally { await style.evaluate(el => el.remove()); }
   }
   await page.mouse.move(1, 1);
+  await page.goto(origin + prefix + '/docs/core/guides/http-and-actions/');
+  await checkCopySpace(page);
+  await rejectStyle('.expressive-code pre > code { padding-block-start: 0.75rem !important }',
+    () => checkCopySpace(page), /copy button overlaps first line/);
+  await checkCopySpace(page);
+
   await page.goto(origin + prefix + '/docs/core/');
   await checkRestingPage(page);
   await rejectStyle(prose + ' a[href] { text-decoration: none !important }',
