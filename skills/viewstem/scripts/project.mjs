@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,9 +16,10 @@ export class Failure extends Error {
 
 export function readJSON(path, code = 'UNSUPPORTED_PACKAGE') {
   let raw;
-  try { raw = readFileSync(path, 'utf8'); }
+  try { raw = readFileSync(path); }
   catch { throw new Failure(code === 'INVALID_INPUT' ? 'FILE_ERROR' : 'BROKEN_PACKAGE', 'Cannot read JSON file.'); }
-  try { return JSON.parse(raw); }
+  if (code === 'INVALID_INPUT' && !isUtf8(raw)) throw new Failure(code, 'Invalid UTF-8.', 1);
+  try { return JSON.parse(raw.toString('utf8')); }
   catch { throw new Failure(code, 'Malformed JSON.', code === 'INVALID_INPUT' ? 1 : 2); }
 }
 

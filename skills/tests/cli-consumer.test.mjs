@@ -213,6 +213,29 @@ test('copied CLI checks installed tarballs and a separate Core-only consumer', {
     validate(app, ['dynamic.json', '--ui']);
   });
 
+  await t.test('invalid UTF-8 is rejected in resources and contracts while literal U+FFFD is valid', async () => {
+    const button = view('utf8', 'shadcn.Button', { text: '한글\uFFFD' });
+    const args = ['utf8.json', '--ui', '--contracts', 'utf8-contracts.json'];
+    await write(app, 'utf8.json', button);
+    await write(app, 'utf8-contracts.json', label);
+    validate(app, args);
+    for (const [file, value, marker] of [
+      ['utf8.json', button, '한글'],
+      ['utf8-contracts.json', label, 'Label'],
+    ]) {
+      const bytes = Buffer.from(JSON.stringify(value));
+      const offset = bytes.indexOf(marker);
+      assert.ok(offset >= 0);
+      bytes[offset] = 0xff;
+      await writeFile(join(app, file), bytes);
+      const output = run(app, ['validate', ...args], 1);
+      assert.equal(output.error.code, 'INVALID_INPUT');
+      assert.deepEqual(output.source, { file });
+      assert.equal(Object.hasOwn(output, 'scope'), false);
+      await write(app, file, value);
+    }
+  });
+
   await t.test('custom-only exported code contract round trip and unordered cross-file Type references', async () => {
     await write(coreOnly, 'label-source.json', label);
     const exported = JSON.parse(execute(process.execPath, ['--input-type=module', '-e', `
