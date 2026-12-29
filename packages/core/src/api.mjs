@@ -19,6 +19,7 @@ const unwrap = (map, value) => map.get(value) ?? fail('INVALID_DEFINITION');
 function registryHandle(implementation) {
   if (registryHandles.has(implementation)) return registryHandles.get(implementation);
   const result = handle({
+    fork: () => registryHandle(implementation.fork()),
     registerResources(resources) { implementation.registerResources(resources); return result; },
     registerResourceSet(set) { implementation.registerResourceSet(set); return result; },
     registerComponentContract(contract) { implementation.registerComponentContract(contract); return result; },

@@ -31,6 +31,40 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 
 Registration rejects malformed fields, unsupported schemas and invalid references. Validation errors are public diagnostics such as `INVALID_DEFINITION`, `REFERENCE_NOT_FOUND` or `TYPE_CONTRACT_MISMATCH`; inspect `code` rather than parsing `message`. A failed update preserves the previous registry. Definitions are copied at entry: mutating the original object later has no effect.
 
+<a id="registry-fork"></a>
+
+## Preview edits in a separate Registry
+
+`registry.fork(): Registry` synchronously copies the current registrations into a separate Registry. The copy includes set dependencies, code Component bindings, code Action handlers and their required capability declarations, and custom CEL functions. The registries share references to host implementations. Registration and replacement affect only the Registry receiving the call.
+
+For a new settings screen, call `candidate.registerResourceSet(settingsDraftSet)`. A different set object with an existing set ID still conflicts. To edit an already registered `SettingsView`, replace that resource explicitly:
+
+```ts
+import { createRuntime } from '@viewstem/core';
+
+const editingBase = appRegistry.fork();
+const candidate = editingBase.fork();
+candidate.replaceResource({ resource: editedSettingsView });
+candidate.replaceResource({ action: previewSaveSettings });
+
+const previewRuntime = createRuntime({ registry: candidate });
+const inputs = { account: selectedAccount };
+const previewView = await previewRuntime.createView({ ref: 'SettingsView' }, { inputs });
+
+// Apply another edit to the open preview.
+candidate.replaceResource({ resource: revisedSettingsView });
+await previewView.replace({ ref: 'SettingsView' }, { inputs });
+
+// Close the preview when the user is done.
+await previewRuntime.dispose();
+```
+
+Fork `editingBase` again to validate another draft against the same registrations. The preview starts with its own View State. This example takes the selected account from the live screen and supplies it as a required `account` input. Supply required inputs each time you call `createView()` or `replace()`. Configure authorization and request execution on the preview Runtime.
+
+Install `previewSaveSettings` with the existing Action contract before calling `createView()`. If the preview is already open when you replace the Action, await a successful `previewView.replace({ ref: 'SettingsView' }, { inputs })` before testing the button. The open View uses its previous handler until that replacement succeeds.
+
+When the user applies an edit, compare the starting definition with the current app definition if the editor handles concurrent edits. Apply only the approved changes to the app Registry with its regular registration or replacement methods.
+
 ## Read and export
 
 | Method | Result | Semantics |

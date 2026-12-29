@@ -112,6 +112,11 @@ const fixture: ComponentBinding<{ label: string }> = {
 };
 const fixtureSet: ResourceSet = defineResourceSet({ id: 'test', version: '1', components: [fixture] });
 registry.registerResourceSet(fixtureSet).replaceResource({ component: fixture });
+const candidateRegistry: Registry = registry.fork();
+const nestedRegistry: Registry = candidateRegistry.fork().registerResourceSet(fixtureSet);
+await createRuntime({ registry: nestedRegistry }).dispose();
+// @ts-expect-error Create the snapshot first and register a set separately.
+registry.fork({ resourceSet: fixtureSet });
 registry.registerResourceSet(defineResourceSet({ id: 'authored', version: '1', actions: [countAction, formatAction, {
   definition: { kind: 'Action', id: 'direct', spec: {
     ports: { text: { kind: 'Value', required: true, schema: { type: 'string' } } },
@@ -164,8 +169,6 @@ registry.registerAction({ kind: 'Action', id: 'inferred', spec: {
 const typed: ActionHandler<{ count: StateHandle<number> }> = ({ inputs }) => { inputs.count.reset(); };
 registry.registerAction<{ count: StateHandle<number> }>({ kind: 'Action', id: 'typed', spec: { ports: { count: { kind: 'State', schema: { type: 'number' }, required: true } } } }, typed);
 
-// @ts-expect-error Registry engine methods are absent.
-registry.fork();
 // @ts-expect-error Native implementation callbacks cannot be retrieved.
 registry.implementation('Action', 'typed');
 // @ts-expect-error Registry CEL implementation data is private.

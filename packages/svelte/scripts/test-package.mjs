@@ -37,7 +37,7 @@ try {
   assert.equal(installedManifest.dependencies['@viewstem/core'], core.version);
   assert.equal(installedManifest.dependencies['@viewstem/dom'], dom.version);
   await writeFile(join(directory, 'consumer.ts'), `import { createRenderer, svelteComponent, ViewstemView, type ComponentAdapter, type MountedView, type ComponentAdapterProps, type ComponentContract, type ViewSpec, type Runtime, type RequestExecutor } from '@viewstem/svelte';
-import { defineResourceSet } from '@viewstem/core';
+import { createRuntime, defineResourceSet, type Registry } from '@viewstem/core';
 import type { Component, ComponentProps, Snippet } from 'svelte';
 import type { ViewstemViewProps, ViewstemSourceProps } from '@viewstem/svelte';
 const renderer = createRenderer();
@@ -90,8 +90,10 @@ svelteComponent(contract, '<button>');
 renderer.mount({ target: 'body', source: { render: { id: 'x', componentRef: 'Explicit' } } });
 // @ts-expect-error inputs are read-only core snapshots
 props.inputs.changed = true;
-// @ts-expect-error renderer Registry does not expose the implementation engine
-renderer.runtime.registry.fork();
+const candidate: Registry = renderer.runtime.registry.fork();
+createRenderer({ runtime: createRuntime({ registry: candidate }) });
+// @ts-expect-error renderer Registry does not expose implementation functions
+renderer.runtime.registry.implementation('Action', 'set');
 // @ts-expect-error renderer Runtime does not expose the variable engine
 renderer.runtime.variable('private');
 // @ts-expect-error engine contracts are not forwarded through Svelte
@@ -198,7 +200,7 @@ assert.equal(runtimeCreations, 0);
     external: ['svelte', '@viewstem/core', '@viewstem/dom'], plugins: [compileSvelte('server')] });
   execute(process.execPath, ['server-built.mjs']);
   await writeFile(join(directory, 'consumer.mjs'), `import { createRenderer, svelteComponent } from '@viewstem/svelte';
-import { defineResourceSet } from '@viewstem/core';
+import { createRuntime, defineResourceSet } from '@viewstem/core';
 import * as publicApi from '@viewstem/svelte';
 import { mount, unmount } from 'svelte';
 import Button from './Button.svelte';
@@ -220,12 +222,21 @@ try {
   if (error.code !== 'EXECUTION_BLOCKED' || checks !== 1) throw error;
 } finally { await guarded.dispose(); }
 const renderer = createRenderer();
-if ('variable' in renderer.runtime || 'fork' in renderer.runtime.registry) throw new Error('implementation exposed');
+if ('variable' in renderer.runtime || 'implementation' in renderer.runtime.registry) throw new Error('implementation exposed');
 const { registry } = renderer.runtime;
 const contract = {kind:'Component',id:'Button',spec:{ports:{value:{kind:'Value',schema:{type:'number'},required:true}},events:{click:{schema:{type:'object',additionalProperties:false}}}}};
 registry.registerResources([{kind:'Action',id:'set',spec:{ports:{target:{kind:'State',schema:{type:'number'},required:true}},steps:[{kind:'SetState',target:{'@path':'/ports/target'},value:2}]}}]);
 const resources = defineResourceSet({ id: 'consumer', version: '1', components: [svelteComponent(contract, Button)] });
 registry.registerResourceSet(resources);
+const candidateRegistry = registry.fork();
+candidateRegistry.registerResources([{ kind: 'View', id: 'ForkedView',
+  spec: { render: { id: 'forked-button', componentRef: 'Button', inputs: { value: 17 } } },
+}]);
+if (registry.list('View').some(resource => resource.id === 'ForkedView')) throw new Error('fork changed the original Registry');
+const candidateRuntime = createRuntime({ registry: candidateRegistry });
+const candidateRenderer = createRenderer({ runtime: candidateRuntime });
+const candidateMount = candidateRenderer.mount({ target: document.querySelector('#forked'), source: { ref: 'ForkedView' } });
+await candidateMount.whenRendered();
 const handle = renderer.mount({target:document.querySelector('main'),source:{states:{count:{kind:'State',schema:{type:'number'},initial:0}},render:{id:'button',componentRef:'Button',inputs:{value:{'@path':'/states/count'}},on:{click:{actionRef:'set',inputs:{target:{'@path':'/states/count'}}}}}}});
 const view = await handle.ready;
 await handle.whenSettled(view.initial);
@@ -236,12 +247,17 @@ const standalone = mount(Standalone, { target: document.querySelector('aside'), 
   source: { render: { id: 'independent', componentRef: 'Button', inputs: { value: 42 } } }, resources,
 } });
 document.body.dataset.ready='true';
-window.disposeConsumer=async()=>{ await unmount(standalone); await renderer.dispose(); };
+window.disposeConsumer = async () => {
+  await unmount(standalone);
+  await renderer.dispose();
+  await candidateRenderer.dispose();
+  await candidateRuntime.dispose();
+};
 `);
   const bundle = await build({ absWorkingDir: directory, entryPoints: ['consumer.mjs'], bundle: true, write: false, platform: 'browser', format: 'esm', conditions: ['svelte', 'browser'], plugins: [compileSvelte('client')] });
   server = createServer((req, res) => {
     res.setHeader('Content-Type', req.url === '/consumer.js' ? 'text/javascript' : 'text/html');
-    res.end(req.url === '/consumer.js' ? bundle.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><main></main><aside></aside><script type="module" src="/consumer.js"></script>');
+    res.end(req.url === '/consumer.js' ? bundle.outputFiles[0].contents : '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><main></main><aside></aside><section id="forked"></section><script type="module" src="/consumer.js"></script>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless: true });
@@ -251,11 +267,14 @@ window.disposeConsumer=async()=>{ await unmount(standalone); await renderer.disp
   await page.waitForFunction(() => document.body.dataset.ready === 'true');
   assert.equal(await page.locator('main button').textContent(), '0');
   assert.equal(await page.locator('aside button').textContent(), '42');
+  assert.equal(await page.locator('#forked button').textContent(), '17');
   await page.locator('main button').click();
   await page.waitForFunction(() => document.querySelector('main button')?.textContent === '2');
+  assert.equal(await page.locator('#forked button').textContent(), '17');
   await page.evaluate(() => window.disposeConsumer());
   assert.equal(await page.locator('main button').count(), 0);
   assert.equal(await page.locator('aside button').count(), 0);
+  assert.equal(await page.locator('#forked button').count(), 0);
   assert.deepEqual(errors, []);
   const report = { nodeVersion: process.version, svelteVersion: '5.57.3', files: paths, integrity: svelte.integrity, bytes: svelte.size, unpackedBytes: svelte.unpackedSize, license: 'MIT; installed text verified', consumerDependencies: Object.keys(consumerManifest.dependencies).sort(), coreResolution: 'local Core and DOM tarballs', imports: '@viewstem/core and @viewstem/svelte public exports', types: 'passed', componentDeclarations: 'emitted and consumed', ssr: 'passed', browser: 'passed', errors };
   const results = resolve(root, process.env.VIEWSTEM_SVELTE_RESULTS_DIR ?? 'packages/svelte/test/results');
