@@ -11,8 +11,8 @@ const prose = '.sl-markdown-content';
 const pathOf = page => new URL(page.url()).pathname;
 
 // Select by content structure, independently of the styles being verified.
-export async function checkLinks(page, selector, minimum = 1) {
-  const problems = await page.locator(selector).evaluateAll((links, minimum) => {
+async function checkCue(page, locator, cue, description, resting) {
+  const problems = await locator.evaluateAll((links, { cue, resting }) => {
     const failures = [];
     // Computed colors can be rgba, oklch or color(). Let Chromium resolve alpha.
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -26,34 +26,64 @@ export async function checkLinks(page, selector, minimum = 1) {
       }
       return alpha.get(color) > 0;
     }
-    const visible = links.filter(link => link.getClientRects().length);
-    if (visible.length < minimum) failures.push('expected at least ' + minimum + ', got ' + visible.length);
-    for (const link of visible) {
-      const css = getComputedStyle(link);
-      if (!css.textDecorationLine.includes('underline') || css.textDecorationThickness === '0px'
-        || !painted(css.textDecorationColor) || !link.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
-        failures.push(link.textContent.trim() + ' ' + link.getAttribute('href') + ' ' + css.textDecoration);
+    function visible(el) {
+      return el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        el.getClientRects().length && painted(getComputedStyle(el).color);
+    }
+    function marked(el) {
+      const css = getComputedStyle(el);
+      if (!visible(el)) return false;
+      if (cue === 'focus') return el.matches(':focus-visible') && css.outline !== resting &&
+        parseFloat(css.outlineWidth) > 0 && painted(css.outlineColor);
+      if (cue === 'selection') {
+        // Chromium serializes the computed shadow color before the offsets.
+        const color = css.boxShadow.match(/^([a-z-]+\([^)]*\))/)?.[1];
+        return color && painted(color) && css.boxShadow.includes('inset') &&
+          /-?[1-9][0-9.]*px/.test(css.boxShadow);
       }
+      if (cue === 'action') {
+        const arrow = getComputedStyle(el, '::after');
+        const height = parseFloat(getComputedStyle(document.documentElement).fontSize) *
+          (matchMedia('(pointer: coarse)').matches ? 2.75 : 2);
+        return arrow.content.includes('→') && arrow.display !== 'none' && arrow.visibility === 'visible' &&
+          Number(arrow.opacity) > 0 && painted(arrow.color) && el.getBoundingClientRect().height + .5 >= height;
+      }
+      if (cue === 'plain') return !css.textDecorationLine.includes('underline');
+      return css.textDecorationLine.includes('underline') && css.textDecorationThickness !== '0px' &&
+        painted(css.textDecorationColor) && [...el.querySelectorAll('code')].every(visible);
+    }
+    const samples = links.filter(link => link.getClientRects().length);
+    if (!samples.length) failures.push('got 0');
+    for (const link of samples) {
+      if (!marked(link)) failures.push(link.textContent.trim() + ' ' + link.getAttribute('href'));
     }
     return failures;
-  }, minimum);
-  assert(!problems.length, pathOf(page) + ' ' + selector + ': ' + problems.slice(0, 3).join(', '));
+  }, { cue, resting });
+  assert(!problems.length, pathOf(page) + ' ' + description + ': ' + problems.slice(0, 3).join(', '));
+}
+
+export async function checkLinks(page, selector) {
+  await checkCue(page, page.locator(selector), 'link', selector);
+}
+
+export async function checkRequiredLinks(page, state, required, record = true) {
+  await observe(page, state, { required, record });
+  for (const selector of required) await checkLinks(page, selector);
 }
 
 async function checkPlainCode(page, selector) {
-  const plain = await page.locator(selector).evaluateAll(nodes => {
-    const samples = nodes.filter(el => el.checkVisibility());
-    return samples.length > 0 && samples.every(el => !getComputedStyle(el).textDecorationLine.includes('underline'));
-  });
-  assert(plain, pathOf(page) + ' missing or marked plain code: ' + selector);
+  await checkCue(page, page.locator(selector), 'plain', 'missing or marked plain code: ' + selector);
 }
 
-async function checkReading(page, slug) {
+async function checkReading(page, slug, record = true) {
   if (slug === 'ui') {
     await checkLinks(page, prose + ' li a[href]');
-    for (const target of ['guides/mount-in-browser/', 'components/']) {
-      await checkLinks(page, prose + ' li a[href="' + target + '"]');
-    }
+    await checkRequiredLinks(page, slug, [
+      prose + ' li a[href="guides/mount-in-browser/"]',
+      prose + ' li a[href="components/"]',
+      prose + ' p a[href="../core/"]:has(code)',
+      prose + ' p a[href="../dom/"]:has(code)',
+    ], record);
     await checkPlainCode(page, prose + ' p > code');
     await checkLinks(page, prose + ' p a:has(code)');
   } else {
@@ -79,7 +109,7 @@ async function capture(browser, locale, theme, mobile) {
       await page.evaluate(() => document.fonts.ready);
       const id = [locale, theme, width, slug.replace('/', '-')].join('-');
       if (evidence) await page.screenshot({ path: evidence + '/' + id + '.png' });
-      await observe(page, slug);
+      if (slug !== 'ui') await observe(page, slug);
       try {
         await checkReading(page, slug);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'page overflow');
@@ -111,20 +141,20 @@ async function handoff() {
 async function checkHeader(page, section) {
   assert(await page.locator('.masthead-links').isVisible(), pathOf(page) + ' missing desktop header');
   const links = page.locator('.masthead-links a:visible');
-  const marked = await links.evaluateAll(items => items.filter(item =>
-    getComputedStyle(item).textDecorationLine.includes('underline')).map(item => item.pathname));
-  assert.deepEqual(marked, [section], pathOf(page) + ' current header item');
+  const states = await links.evaluateAll(items => items.map(item => ({
+    path: item.pathname, current: item.getAttribute('aria-current') === 'page',
+    marked: getComputedStyle(item).textDecorationLine.includes('underline'),
+  })));
+  assert.deepEqual(states.filter(item => item.current || item.marked),
+    [{ path: section, current: true, marked: true }], pathOf(page) + ' current header item');
+  await checkLinks(page, '.masthead-links a[aria-current="page"]');
+  assert(states.some(item => item.path !== section), pathOf(page) + ' missing header peer');
+  await checkCue(page, page.locator('.masthead-links a:visible:not([aria-current="page"])'), 'plain', 'header peer');
 }
 
-async function checkActions(page, actions, minimum) {
-  const failures = await actions.evaluateAll(links => {
-    const height = parseFloat(getComputedStyle(document.documentElement).fontSize) *
-      (matchMedia('(pointer: coarse)').matches ? 2.75 : 2);
-    return links.filter(a => !getComputedStyle(a, '::after').content.includes('→')
-      || a.getBoundingClientRect().height + .5 < height).map(a => a.href);
-  });
-  assert(await actions.count() >= minimum, pathOf(page) + ' missing example actions');
-  assert.deepEqual(failures, [], pathOf(page) + ' missing arrow or short hit area');
+async function checkActions(page, actions, single = false) {
+  if (single) assert.equal(await actions.count(), 1, pathOf(page) + ' expected one action');
+  await checkCue(page, actions, 'action', 'missing arrow or short hit area');
 }
 
 async function checkSearch(page) {
@@ -148,6 +178,7 @@ async function checkSearch(page) {
       return !el.hasAttribute('href') ? 'more' : el.hash ? 'section' : 'page';
     });
     assert.notEqual(kind, 'unmarked', pathOf(page) + ' search selection ' + i);
+    await checkCue(page, selected, 'selection', 'invisible search selection');
     seen.add(kind);
     if (seen.size === 3 && kind !== 'more') break;
   }
@@ -159,20 +190,19 @@ async function checkSearch(page) {
 
 export async function checkSite(page, prefix) {
   await page.goto(origin + prefix + '/');
-  await observe(page, 'home');
-  for (const target of ['quickstart', 'reference']) {
-    await checkLinks(page, '.integration-actions a[href="' + prefix + '/docs/' + target + '/"]');
-  }
-  await checkLinks(page, 'main a[href="' + prefix + '/examples/"]');
-  for (const path of ['', '/blob/main/CONTRIBUTING.md', '/blob/main/LICENSE']) {
-    await checkLinks(page, 'footer nav a[href="https://github.com/miinhlym/viewstem' + path + '"]');
-  }
+  await checkRequiredLinks(page, 'home', [
+    '.integration-actions a[href="' + prefix + '/docs/quickstart/"]',
+    '.integration-actions a[href="' + prefix + '/docs/reference/"]',
+    '.examples-heading a[href="' + prefix + '/examples/"]',
+    ...['', '/blob/main/CONTRIBUTING.md', '/blob/main/LICENSE'].map(path =>
+      'footer nav a[href="https://github.com/miinhlym/viewstem' + path + '"]'),
+  ]);
   assert(await page.locator('.guide-link svg').first().isVisible(), 'guide arrow');
   for (const slug of indexes) {
     if (slug === 'dsl') continue; // Already visited in the schema suite.
     await page.goto(origin + prefix + '/docs/' + slug + '/');
     await checkReading(page, slug);
-    await observe(page, slug);
+    if (slug !== 'ui') await observe(page, slug);
   }
   await checkDesktopHeader(page, prefix + '/docs/');
   await checkFocus(page);
@@ -187,21 +217,15 @@ async function checkFocus(page) {
   await link.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
-  assert(await link.evaluate((el, resting) => {
-    const style = getComputedStyle(el);
-    const ctx = document.createElement('canvas').getContext('2d');
-    ctx.fillStyle = style.outlineColor;
-    ctx.fillRect(0, 0, 1, 1);
-    return el.matches(':focus-visible') && style.outline !== resting &&
-      parseFloat(style.outlineWidth) > 0 && ctx.getImageData(0, 0, 1, 1).data[3] > 0;
-  }, resting), pathOf(page) + ' missing visible keyboard focus');
+  await checkCue(page, link, 'focus', 'missing visible keyboard focus', resting);
 }
 
-export async function checkSchemaIndex(page) {
+export async function checkSchemaIndex(page, record = true) {
+  await observe(page, 'dsl', { record });
   await checkReading(page, 'dsl');
   const resourceRows = page.getByRole('row').filter({ has: page.locator('a[href$="-json-schema"]') });
   const actions = resourceRows.getByRole('link', { name: /^(Open example|예제 열기)$/ });
-  await checkActions(page, actions, 1);
+  await checkActions(page, actions);
 }
 
 async function checkDesktopHeader(page, section) {
@@ -216,9 +240,9 @@ export async function checkExample(page, prefix) {
 }
 
 async function checkJumps(page) {
+  await checkRequiredLinks(page, 'jumps', ['a[href="#example-result"]', 'a[href="#example-code"]']);
   for (const id of ['example-result', 'example-code']) {
     const selector = 'a[href="#' + id + '"]';
-    await checkLinks(page, selector);
     await page.locator(selector).tap();
     await page.waitForURL('**/#' + id);
     assert(await page.locator('#' + id).isVisible());
@@ -251,10 +275,12 @@ async function checkTouch(browser, prefix) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     await page.goto(origin + prefix + '/docs/dsl/queries/');
+    assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'expected coarse pointer');
+    await observe(page, 'queries');
     const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: prefix ? 'QueryUse' : 'Query use', exact: true }) });
     const names = prefix ? ['참조형', '입력이 있는 인라인', '실행 조건'] : ['Reference', 'Inline with inputs', 'Execution gate'];
     const actions = names.map(name => row.getByRole('link', { name, exact: true }));
-    for (const action of actions) await checkActions(page, action, 1);
+    for (const action of actions) await checkActions(page, action, true);
     await page.getByRole('button', { name: prefix ? '문서 메뉴' : 'Docs menu', exact: true }).tap();
     const sheet = page.getByRole('dialog');
     await sheet.locator('[aria-current="page"]').waitFor();
@@ -312,34 +338,71 @@ async function checkNavigation(page, mobile) {
 // Disposable browser controls: a prose link can share an action's destination.
 // Neither a missing witness nor invisible paint may turn a broken page green.
 async function regressionControls(page, prefix) {
+  async function rejectStyle(content, check, error) {
+    const style = await page.addStyleTag({ content });
+    try { await assert.rejects(check(), error); }
+    finally { await style.evaluate(el => el.remove()); }
+  }
+  await page.goto(origin + prefix + '/');
+  const slot = '.integration-actions a[href="' + prefix + '/docs/quickstart/"]';
+  const witness = () => checkRequiredLinks(page, 'integration', [slot], false);
+  await witness();
+  await page.locator(slot).evaluate(el => el.after(el.cloneNode(true)));
+  await assert.rejects(witness(), /ambiguous sample.*count=2/);
+  await page.locator(slot).first().evaluate(el => el.remove());
+  await assert.rejects(witness(), /ambiguous sample.*count=1/);
+  const all = '.examples-heading a[href="' + prefix + '/examples/"]';
+  await page.locator(all).evaluate(el => document.querySelector('main').append(el));
+  await assert.rejects(checkRequiredLinks(page, 'examples', [all], false), /ambiguous sample.*count=0/);
+
   await page.goto(origin + prefix + '/docs/dsl/');
   const cell = page.locator(prose + ' td').first();
   await cell.evaluate((td, prefix) => {
     td.insertAdjacentHTML('beforeend', ' See <a id="inline-example" href="' + prefix + '/examples/first-view/">First view</a>.');
   }, prefix);
-  await checkSchemaIndex(page);
+  await checkSchemaIndex(page, false);
+  await rejectStyle('.doc-example-action::after { color: transparent !important }',
+    () => checkSchemaIndex(page, false), /missing arrow/);
+  await cell.evaluate(td => td.insertAdjacentHTML('beforeend',
+    '<div aria-hidden="true"><div role="future-control" tabindex="0">Unknown</div></div>'));
+  await assert.rejects(checkSchemaIndex(page, false), /future-control/);
   await checkLinks(page, '#inline-example');
   await page.locator('#inline-example').evaluate(a => a.style.textDecorationColor = 'rgba(255,0,0,0)');
   await assert.rejects(checkLinks(page, '#inline-example'), /First view/);
   await page.goto(origin + prefix + '/docs/ui/');
   if (page.viewportSize().width > 608) {
+    const header = () => checkHeader(page, prefix + '/docs/');
+    await rejectStyle('.masthead-links a { text-decoration-color: transparent !important }', header, /aria-current/);
+    await rejectStyle('.masthead-links a:not([aria-current="page"]) { display:none !important }', header, /missing header peer/);
     await page.locator('.masthead-links').evaluate(el => el.style.display = 'none');
     await assert.rejects(checkHeader(page, prefix + '/docs/'), /missing desktop header/);
   }
+  const reading = () => checkReading(page, 'ui', false);
+  await rejectStyle(prose + ' p > code { opacity:0 }', reading, /plain code/);
+  await rejectStyle(prose + ' p a code { visibility:hidden }', reading, /core/);
+  await rejectStyle(prose + ' a:focus-visible { opacity:0 !important }',
+    () => checkFocus(page), /missing visible keyboard focus/);
   await page.addStyleTag({ content: '.sl-markdown-content a:focus-visible { outline: 2px solid transparent !important }' });
   await assert.rejects(checkFocus(page), /missing visible keyboard focus/);
   await page.locator(prose + ' p > code').evaluateAll(nodes => nodes.forEach(node => node.remove()));
-  await assert.rejects(checkReading(page, 'ui'), /plain code/);
+  await assert.rejects(checkReading(page, 'ui', false), /plain code/);
   const root = page.locator(prose);
   await root.evaluate(root => root.insertAdjacentHTML('beforeend',
     '<button id="probe">Probe</button><a href="/same">Same</a><a href="/same">Same</a>'));
-  const first = await observe(page, 'repeated links', { record: false });
+  const probe = { record: false, required: ['#probe'] };
+  const first = await observe(page, 'repeated links', probe);
   const repeated = first.filter(item => item.destination === '/same');
   assert.deepEqual(repeated.map(item => item.ordinal), [1, 2]);
   assert(repeated.every(item => item.ambiguous));
   await page.locator('#probe').evaluate(el => el.replaceWith(el.cloneNode(true)));
-  const next = await observe(page, 'remount', { record: false });
+  await assert.rejects(observe(page, 'remount', probe), /ambiguous sample/);
+  await page.locator('a[href="/same"]').first().evaluate(el => el.remove());
+  const next = await observe(page, 'after remount', { record: false });
+  assert.equal(next.find(item => item.destination === '/same')?.ambiguous, 'repeated identity');
+  await assert.rejects(observe(page, 'still ambiguous', probe), /ambiguous sample/);
   assert.equal(next.find(item => item.destination === 'probe')?.ambiguous, 'remounted identity');
+  await page.locator('#probe').evaluate(el => el.style.boxShadow = 'inset 2px 0 transparent');
+  await assert.rejects(checkCue(page, page.locator('#probe'), 'selection', 'selection'), /selection/);
   await root.evaluate(root => root.insertAdjacentHTML('beforeend',
     '<div role="future-control" tabindex="0">Unknown</div>'));
   await assert.rejects(observe(page, 'unknown control', { record: false }), /future-control/);

@@ -45,8 +45,10 @@ function collectInventory(document, relative) {
     const classes = attrs.class ?? '';
     const owner = attrs['data-demo-target'] !== undefined || attrs['data-example-target'] !== undefined || hasClass(attrs, 'preview-target') || attrs['data-viewstem-ui'] !== undefined ? 'product' : context.owner ?? 'site';
     const editor = context.editor || /(?:^|\s)(?:cm-editor|monaco-editor)(?:\s|$)/.test(classes);
-    const hidden = context.hidden || attrs.hidden !== undefined || attrs.inert !== undefined || attrs['aria-hidden'] === 'true';
-    const region = attrs.id === 'starlight__sidebar' ? 'sidebar' : regions.get(node.tagName) ?? context.region ?? 'document';
+    const hidden = context.hidden || attrs.hidden !== undefined || attrs.inert !== undefined;
+    const region = hasClass(attrs, 'integration-actions') ? 'integration'
+      : node.tagName === 'nav' && context.region === 'footer' ? 'footer-navigation'
+      : attrs.id === 'starlight__sidebar' ? 'sidebar' : regions.get(node.tagName) ?? context.region ?? 'document';
     const classification = classify(node.tagName, attrs, { template: context.template, hidden, editor });
     if (classification) {
       const { role, excluded, unknown } = classification;
@@ -76,12 +78,13 @@ function collectInventory(document, relative) {
   return { ids, links, browserInstall };
 }
 // Exercise inert duplicates and unknown controls without changing built pages.
-const fixture = collectInventory(parse('<a id="duplicate" href="/x">same</a><a href="/x">same</a><template><a id="duplicate" href="/missing">inert</a></template><div role="future-control" tabindex="0"></div>'), 'fixture/index.html');
+const fixture = collectInventory(parse('<a id="duplicate" href="/x">same</a><a href="/x">same</a><template><a id="duplicate" href="/missing">inert</a></template><div aria-hidden="true"><div role="future-control" tabindex="0"></div></div><div inert><div role="ignored"></div></div>'), 'fixture/index.html');
 assert.deepEqual([...fixture.ids], ['duplicate']);
 assert.deepEqual(fixture.links.map(link => link.href), ['/x', '/x']);
 assert.deepEqual(inventory.filter(row => row.label === 'same').map(row => row.ordinal), [1, 2]);
 assert.ok(inventory.some(row => row.state === 'inert-template' && row.reason === 'inert template content'));
-assert.ok(errors.some(error => error.includes('future-control')));
+assert.equal(errors.length, 1);
+assert.match(errors[0], /future-control/);
 inventory.length = 0;
 errors.length = 0;
 for (const file of walk(dist).filter(file => file.endsWith('.html'))) {

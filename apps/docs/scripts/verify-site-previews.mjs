@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { resourceKinds, resourceSchema, resourceSchemaUrl } from '../src/lib/resource-schemas.mjs';
 import { observe } from './affordance-inventory.mjs';
-import { checkIsolation, checkLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
+import { checkIsolation, checkRequiredLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
 
 const origin = process.env.DOCS_ORIGIN ?? 'http://localhost:4321';
 const ajv = new Ajv2020({ strict: false });
@@ -684,8 +684,8 @@ async function verify(locale) {
     await page.goto(`${origin}${prefix}/playground/`);
     const editor = page.locator('.cm-content');
     const run = page.getByRole('button', { name: t('Run', '실행'), exact: true });
-    await observe(page, 'empty playground');
-    await checkLinks(page, '.result-content a[href="' + prefix + '/docs/quickstart/"]');
+    await editor.waitFor();
+    await checkRequiredLinks(page, 'empty playground', ['.result-content a[href="' + prefix + '/docs/quickstart/"]']);
     await editor.fill('');
     assert(await run.isDisabled(), page.url() + ' empty editor must disable Run');
     assert(await run.evaluate(button => {

@@ -80,3 +80,15 @@ interaction checks in that combination run only when the reading checks pass.
 The observation logs flag repeated or remounted identities as ambiguous.
 Compare only unique matches with the same ordinal. Keep observations from
 temporary failure controls out of the inventory.
+
+For a required link, scope the selector to its purpose (for example, the
+integration section or the examples heading). Require exactly one live match
+and keep repeated or replaced identities ambiguous for the document lifetime.
+Bulk prose checks still accept multiple links. Inspect the DSL index and
+Queries page before opening overlays. An `aria-hidden` ancestor alone does
+not prevent a visible control from receiving input.
+
+In the browser, verify the current header link against an unmarked peer.
+Check the paint of the cue itself as well as the visibility of its host,
+including inline code, focus outlines, search selection and action arrows.
+Touch checks use Chromium with touch enabled and a coarse primary pointer.
