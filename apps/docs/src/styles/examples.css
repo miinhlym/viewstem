@@ -115,6 +115,10 @@
 }
 
 .example-instructions > h2, .example-experiment { margin-block-start: 1.5rem; }
+.example-experiment [data-example-jump]:enabled {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 .example-instructions h2 { font-size: var(--site-text-h3); }
 .example-instructions h2 + p { margin-block-start: .5rem; }
 

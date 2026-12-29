@@ -333,11 +333,19 @@ async function checkDesktopHeader(page, section) {
   if (viewport.width <= 608) await page.setViewportSize(viewport);
 }
 
+async function checkJumpButton(page) {
+  const jump = page.locator('[data-example-jump]:enabled');
+  await jump.waitFor();
+  await checkCue(page, jump, 'link', 'missing code jump underline');
+}
+
 export async function checkExample(page, prefix) {
+  await checkJumpButton(page);
   await checkDesktopHeader(page, prefix + '/examples/');
 }
 
 async function checkJumps(page) {
+  await checkJumpButton(page);
   await checkRequiredLinks(page, 'jumps', ['a[href="#example-result"]', 'a[href="#example-code"]']);
   for (const id of ['example-result', 'example-code']) {
     const selector = 'a[href="#' + id + '"]';
@@ -473,6 +481,12 @@ async function regressionControls(page, prefix) {
   await rejectStyle('.expressive-code pre > code { padding-block-start: 0.75rem !important }',
     () => checkCopySpace(page), /copy button overlaps first line/);
   await checkCopySpace(page);
+
+  await page.goto(origin + prefix + '/examples/set-state/');
+  await checkJumpButton(page);
+  await rejectStyle('[data-example-jump] { text-decoration: none !important }',
+    () => checkJumpButton(page), /missing code jump underline/);
+  await checkJumpButton(page);
 
   await page.goto(origin + prefix + '/docs/core/');
   await checkRestingPage(page);
