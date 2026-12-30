@@ -28,9 +28,10 @@ function directPath(schemaPointer, pathRoots) {
 
 function httpMapRules(field, schemaPointer, pathRoots, contextPointer) {
   const valuePointer = '/$defs/' + httpMapDefinitions[field] + '/anyOf/1/additionalProperties';
+  const mapRoots = pathRoots.filter(root => root !== 'secrets');
   return [
     // An entire header or parameter declaration must resolve to a record.
-    template(schemaPointer, pathRoots, { http: true, contextPointer, allowCalls: false }),
+    template(schemaPointer, mapRoots, { http: true, contextPointer, allowCalls: false }),
     template(valuePointer, pathRoots, { http: true, contextPointer: contextPointer ?? schemaPointer }),
   ];
 }

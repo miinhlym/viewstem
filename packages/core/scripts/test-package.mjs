@@ -9,12 +9,20 @@ const directory=await mkdtemp(join(tmpdir(),'viewstem-package-consumer-'));
 const execute=(command,args,cwd=directory)=>execFileSync(command,args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});
 
 function verifyAuthoringExample(result) {
+  const valueCalls = ['concat', 'formatString'];
+  const headers = {
+    whole: ['/ports/headerMap'], values: ['/ports/label', '/secrets/key'], valueCalls,
+  };
+  const params = {
+    whole: ['/ports/headerMap', '/ports/paramMap'], values: ['/ports/label', '/ports/limit', '/secrets/key'], valueCalls,
+  };
+  const withAuth = field => ({ ...field, whole: [...field.whole, '/auth'], values: [...field.values, '/auth/token'] });
   assert.deepEqual(result.paths, {
     topLevel: ['/ports/outerLabel', '/sources/outerItems', '/sources/nested'],
     inline: ['/ports/innerLabel', '/sources/innerItems'],
-    login: ['/ports/label', '/secrets/key'],
-    queryWithAuth: ['/ports/label', '/secrets/key', '/auth/token'],
-    queryWithoutAuth: ['/ports/label', '/secrets/key'],
+    login: { headers, params },
+    queryWithAuth: { headers: withAuth(headers), params: withAuth(params) },
+    queryWithoutAuth: { headers, params },
     loginAddress: ['/ports/label'],
     queryAddress: ['/ports/label', '/auth/token'],
   });
@@ -30,11 +38,12 @@ function verifyAuthoringExample(result) {
   assert.ok(Object.values(result.calls).every(count => count === 0));
 }
 
-async function verifyBrowserAuthoringExample(example) {
+async function verifyBrowserAuthoringExample() {
   const { build } = await import('esbuild');
   const { chromium } = await import('playwright');
   const bundle = await build({
-    absWorkingDir: directory, entryPoints: [example], bundle: true,
+    absWorkingDir: directory, bundle: true,
+    stdin: { contents: 'export * from "./authoring.mjs"; export * from "./authoring-execution.mjs";', resolveDir: directory },
     platform: 'browser', format: 'iife', globalName: 'InstalledAuthoring', write: false,
   });
   const browser = await chromium.launch({ headless: true });
@@ -43,11 +52,13 @@ async function verifyBrowserAuthoringExample(example) {
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    const { result, frozen } = await page.evaluate(() => {
+    const { result, frozen, execution } = await page.evaluate(async () => {
       const result = InstalledAuthoring.authoringExample();
-      return { result, frozen: Object.isFrozen(result.before.components[0].ports.text.schema) };
+      const execution = await InstalledAuthoring.verifySuggestionExecution(result);
+      return { result, execution, frozen: Object.isFrozen(result.before.components[0].ports.text.schema) };
     });
     verifyAuthoringExample(result);
+    assert.deepEqual(execution, { http: 43 });
     assert.equal(frozen, true);
     assert.deepEqual(pageErrors, []);
     return browser.version();
@@ -90,12 +101,17 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  execute(process.execPath,['consumer.mjs']);
  const example = join(directory, 'authoring.mjs');
  await writeFile(example, await readFile(join(pkg, 'examples/authoring.mjs')));
+ const probe = join(directory, 'authoring-execution.mjs');
+ await writeFile(probe, await readFile(join(pkg, 'test/fixtures/authoring-execution.mjs')));
  const { authoringExample } = await import(pathToFileURL(example).href);
+ const { verifySuggestionExecution } = await import(pathToFileURL(probe).href);
  const authoring = authoringExample();
  verifyAuthoringExample(authoring);
  assert.equal(authoring.before.coreVersion, packed.version);
  assert.ok(Object.isFrozen(authoring.before.components[0].ports.text.schema));
- const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample(example) : null;
+ const authoringExecution = await verifySuggestionExecution(authoring);
+ assert.deepEqual(authoringExecution, { http: 43 });
+ const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample() : null;
  // Run the package-boundary suite from the isolated installation as well: it
  // must resolve only shipped exports, never workspace source or an alias.
  await mkdir(join(directory,'fixtures'));
@@ -146,5 +162,5 @@ for (const entry of contracts.components) {
  execute(process.execPath,[...compiler,'--exactOptionalPropertyTypes','--declaration','--emitDeclarationOnly','--outDir','action-exports','code-action-authoring.ts']);
  await writeFile(join(directory,'action-exports/public-api.ts'),await readFile(join(directory,'public-api.ts')));
  execute(process.execPath,[...compiler,'--exactOptionalPropertyTypes','--noEmit','action-exports/public-api.ts']);
- console.log(JSON.stringify({nodeVersion:process.version,package:packed.name,version:packed.version,files:packed.files.map(file=>file.path),integrity:packed.integrity,bytes:packed.size,unpackedBytes:packed.unpackedSize,license:'MIT; installed text and vendored CEL notice verified',runtime:'passed',publicBoundaryTests,types:'passed',actionDeclarations:'emitted and consumed',authoringExample:'passed',authoringChromium},null,2));
+ console.log(JSON.stringify({nodeVersion:process.version,package:packed.name,version:packed.version,files:packed.files.map(file=>file.path),integrity:packed.integrity,bytes:packed.size,unpackedBytes:packed.unpackedSize,license:'MIT; installed text and vendored CEL notice verified',runtime:'passed',publicBoundaryTests,types:'passed',actionDeclarations:'emitted and consumed',authoringExample:'passed',authoringExecution,authoringChromium},null,2));
 }finally{await rm(directory,{recursive:true,force:true});}

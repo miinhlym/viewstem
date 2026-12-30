@@ -114,8 +114,8 @@ test('authoring expression roots agree with Registry context in nested Queries a
     && rule.contextPointer === '/$defs/Login/properties/request');
   const queryRule = rules.expressionRules.find(rule => rule.schemaPointer === headersPointer
     && rule.contextPointer === '/$defs/ReferencedHttpSource/properties/request');
-  assert.deepEqual(loginRule.pathRoots, ['ports', 'secrets']);
-  assert.deepEqual(queryRule.pathRoots, ['ports', 'secrets', 'auth']);
+  assert.deepEqual(loginRule.pathRoots, ['ports']);
+  assert.deepEqual(queryRule.pathRoots, ['ports', 'auth']);
   assert.deepEqual(queryRule.conditionalRoots, { auth: 'datasourceAuth' });
   assert.deepEqual(queryRule.calls, { builtIn: [], host: false });
 
@@ -196,8 +196,10 @@ test('HTTP authoring restricts secret paths until the executor has authorized th
   assert.equal(reads, 0);
   assert.equal(sends, 0);
 
-  for (const field of ['headers', 'params', 'body']) {
-    const pointer = '/$defs/HttpRequest/properties/' + field;
+  for (const pointer of [
+    '/$defs/HttpHeaders/anyOf/1/additionalProperties', '/$defs/HttpParams/anyOf/1/additionalProperties',
+    '/$defs/HttpRequest/properties/body',
+  ]) {
     assert.ok(find(pointer, loginContext).pathRoots.includes('secrets'));
     assert.ok(find(pointer, queryContext).pathRoots.includes('secrets'));
   }
@@ -253,11 +255,15 @@ test('HTTP authoring offers only paths for whole request objects and object-valu
       const member = expressionRules.find(rule => rule.schemaPointer === '/$defs/' + definition + '/anyOf/1/additionalProperties'
         && rule.contextPointer === (context ?? pointer));
       assert.deepEqual(whole.calls, { builtIn: [], host: false });
+      assert.deepEqual(whole.pathRoots, ['ports', 'auth']);
       assert.deepEqual(member.calls, { builtIn: ['concat', 'formatString'], host: false });
+      assert.deepEqual(member.pathRoots, ['ports', 'secrets', 'auth']);
+      const inputs = { map: { [key]: 'fixture' }, label: 'fixture' };
       const selectedPlan = value => owner === 'DatasourceSpec'
-        ? plan({ ...datasource, [field]: value }, request, { map: { [key]: 'fixture' } })
-        : plan(datasource, { ...request, [field]: value }, { map: { [key]: 'fixture' } });
+        ? plan({ ...datasource, [field]: value }, request, inputs)
+        : plan(datasource, { ...request, [field]: value }, inputs);
       await assert.rejects(execute(selectedPlan(call)), { code: 'INVALID_DEFINITION' });
+      await assert.rejects(execute(selectedPlan(path('/ports/label'))), { code: 'INVALID_DEFINITION' });
       await execute(selectedPlan({ [key]: call }));
       await execute(selectedPlan(path('/ports/map')));
     }

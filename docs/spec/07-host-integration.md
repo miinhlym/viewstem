@@ -45,7 +45,7 @@ DOM과 Svelte의 명령형 연결은 종료 호출 즉시 해당 연결에서 �
 
 ## 작성 규칙과 계약 조회
 
-- `getAuthoringRules(kind)`는 Registry 없이 7종 리소스의 기존 JSON Schema와 위치별 표현식 규칙을 돌려준다. 규칙은 스키마의 JSON Pointer를 사용하고 같은 위치의 규칙이 문맥에 따라 달라질 때만 문맥의 포인터를 제공한다. HTTP 후보는 기본 실행기를 따른다. Secret 경로는 목적지 승인 이후 평가되는 위치에서 제안한다. Login 요청 전체와 헤더·파라미터 전체의 표현식 후보는 객체를 참조하는 경로다. 헤더·파라미터의 개별 값에는 내장 호출도 허용된다. 정의 검증과 실행에는 기존 Core 규칙을 적용한다.
+- `getAuthoringRules(kind)`는 Registry 없이 7종 리소스의 기존 JSON Schema와 위치별 표현식 규칙을 돌려준다. 규칙은 스키마의 JSON Pointer를 사용하고 같은 위치의 규칙이 문맥에 따라 달라질 때만 문맥의 포인터를 제공한다. HTTP 후보는 기본 실행기를 따른다. Login 요청 전체와 헤더·파라미터 전체의 표현식 후보는 각 필드에 맞는 객체를 참조하는 경로다. 헤더·파라미터의 개별 값에는 타입에 맞는 경로와 내장 호출을 제안한다. Secret 경로는 목적지 승인 뒤 평가하는 헤더·파라미터의 개별 값과 본문에서 제안한다. 정의 검증과 실행에는 기존 Core 규칙을 적용한다.
 - `getAuthoringContracts(registry, { components, celFunctions })`는 호스트가 조회할 때 지정한 Component ID와 CEL 이름의 계약을 반환한다. 형식이 올바른 미등록 이름은 그 항목에 `notRegistered`로 표시한다. 지정 범위 밖의 이름에 관한 등록 정보는 응답에 포함되지 않는다.
 - Component는 ID·이름, 포트·슬롯·이벤트의 사용 계약을 제공한다. 포트의 등록 기본값은 `hasDefault`로 표시한다. `typeRef`는 같은 Registry에서 해석해 주석을 보존한 `schema`로 반환한다. CEL 계약은 `builtIn`과 `host`로 나눈다. 내장 오버로드는 인자·반환 타입과 수신자·매크로를 표시하고, 호스트 계약은 등록된 입력·반환 스키마를 제공한다.
 - 두 응답은 `coreVersion`과 중첩 데이터까지 읽기 전용인 JSON을 반환한다. Registry 변경은 다음 조회에 반영된다. 구현 함수, 렌더 트리와 런타임 값은 호스트에 속한다. 조회 중 호스트 실행과 외부 요청·Secret 조회가 없어야 한다. 잘못된 인자는 위치를 포함한 `INVALID_DEFINITION`으로 실패한다.

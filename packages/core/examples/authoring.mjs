@@ -4,10 +4,14 @@ import {
 
 // An editor supplies the schema nodes matched at the cursor and the names
 // available in the current declaration, such as ports declared in an inline Query.
-function suggestPaths(rules, pointer, ancestors, paths, datasourceHasAuth = false) {
+function ruleAt(rules, pointer, ancestors = []) {
   const atPointer = rules.expressionRules.filter(rule => rule.schemaPointer === pointer);
-  const rule = ancestors.map(context => atPointer.find(entry => entry.contextPointer === context)).find(Boolean)
+  return ancestors.map(context => atPointer.find(entry => entry.contextPointer === context)).find(Boolean)
     ?? atPointer.find(entry => entry.contextPointer === undefined);
+}
+
+function suggestPaths(rules, pointer, ancestors, paths, datasourceHasAuth = false) {
+  const rule = ruleAt(rules, pointer, ancestors);
   if (!rule || rule.syntax === 'cel') return [];
   return paths.filter(path => {
     const root = path.split('/')[1];
@@ -19,6 +23,40 @@ function suggestPaths(rules, pointer, ancestors, paths, datasourceHasAuth = fals
 function queryPaths(query) {
   return ['ports', 'sources'].flatMap(root => Object.keys(query[root] ?? {}).map(name =>
     '/' + root + '/' + name.replaceAll('~', '~0').replaceAll('/', '~1')));
+}
+
+function httpSuggestions(rules) {
+  // The sample host knows each path's type from its ports and HTTP scope.
+  const paths = [
+    ['/ports/headerMap', 'headerMap'], ['/ports/paramMap', 'paramMap'], ['/ports/label', 'string'],
+    ['/ports/limit', 'integer'], ['/secrets/key', 'string'], ['/auth', 'headerMap'], ['/auth/token', 'string'],
+  ];
+  const suggest = (pointer, context, types, hasAuth) => suggestPaths(rules, pointer, [context],
+    paths.filter(([, type]) => types.includes(type)).map(([path]) => path), hasAuth);
+  const request = '/$defs/HttpRequest/properties/';
+  const login = '/$defs/Login/properties/request';
+  const query = '/$defs/ReferencedHttpSource/properties/request';
+  function field(name, definition, mapTypes, valueTypes, context, hasAuth) {
+    const member = '/$defs/' + definition + '/anyOf/1/additionalProperties';
+    return {
+      whole: suggest(request + name, context, mapTypes, hasAuth),
+      values: suggest(member, context, valueTypes, hasAuth),
+      valueCalls: ruleAt(rules, member, [context]).calls.builtIn,
+    };
+  }
+  function maps(context, hasAuth) {
+    return {
+      headers: field('headers', 'HttpHeaders', ['headerMap'], ['string'], context, hasAuth),
+      params: field('params', 'HttpParams', ['headerMap', 'paramMap'], ['string', 'integer'], context, hasAuth),
+    };
+  }
+  return {
+    login: maps(login, false),
+    queryWithAuth: maps(query, true),
+    queryWithoutAuth: maps(query, false),
+    loginAddress: suggest(request + 'path', login, ['string'], false),
+    queryAddress: suggest(request + 'path', query, ['string'], true),
+  };
 }
 
 const component = (id, type) => ({
@@ -79,12 +117,6 @@ export function authoringExample() {
       },
       transform: { input: { '@path': '/sources/nested' } },
     };
-    const httpHeaders = '/$defs/HttpRequest/properties/headers';
-    const httpAddress = '/$defs/HttpRequest/properties/path';
-    const loginContext = '/$defs/Login/properties/request';
-    const queryContext = '/$defs/ReferencedHttpSource/properties/request';
-    const httpPaths = ['/ports/label', '/secrets/key', '/auth/token'];
-
     const selection = { components: ['app.Button', 'app.Chart'], celFunctions: ['formatLabel'] };
     const before = getAuthoringContracts(first.registry, selection);
     const otherHost = getAuthoringContracts(second.registry, selection);
@@ -95,11 +127,7 @@ export function authoringExample() {
       paths: {
         topLevel: suggestPaths(rules, queryInput(topQuery), [], queryPaths(declaration)),
         inline: suggestPaths(rules, queryInput(inlineQuery), [], queryPaths(declaration.sources.nested.query)),
-        login: suggestPaths(rules, httpHeaders, [loginContext], httpPaths, true),
-        queryWithAuth: suggestPaths(rules, httpHeaders, [queryContext], httpPaths, true),
-        queryWithoutAuth: suggestPaths(rules, httpHeaders, [queryContext], httpPaths),
-        loginAddress: suggestPaths(rules, httpAddress, [loginContext], httpPaths),
-        queryAddress: suggestPaths(rules, httpAddress, [queryContext], httpPaths, true),
+        ...httpSuggestions(rules),
       },
       before, otherHost, after, calls,
     };
