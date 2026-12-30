@@ -13,13 +13,13 @@ Choose a resource to see its complete, downloadable JSON Schema or a minimal run
 
 | Resource | Complete schema | Minimal example |
 | --- | --- | --- |
-| View | [JSON Schema](/docs/dsl/view-and-component/#view-json-schema) | [Open example](/docs/dsl/view-and-component/#view-json-example) |
-| Component | [JSON Schema](/docs/dsl/view-and-component/#component-json-schema) | [Open example](/docs/dsl/view-and-component/#component-json-example) |
-| Variable | [JSON Schema](/docs/dsl/state-and-ports/#variable-json-schema) | [Open example](/docs/dsl/state-and-ports/#standalone-resource-example) |
-| Query | [JSON Schema](/docs/dsl/queries/#query-json-schema) | [Open example](/docs/dsl/queries/#standalone-resource-example) |
-| Datasource | [JSON Schema](/docs/dsl/datasources/#datasource-json-schema) | [Open example](/docs/dsl/datasources/#standalone-resource-example) |
-| Action | [JSON Schema](/docs/dsl/actions/#action-json-schema) | [Open example](/docs/dsl/actions/#standalone-resource-example) |
-| Type | [JSON Schema](/docs/dsl/types/#type-json-schema) | [Open example](/docs/dsl/types/#standalone-resource-example) |
+| View | [JSON Schema](/docs/dsl/view-and-component/#view-json-schema) | <a class="doc-example-action" href="/docs/dsl/view-and-component/#view-json-example">Open example</a> |
+| Component | [JSON Schema](/docs/dsl/view-and-component/#component-json-schema) | <a class="doc-example-action" href="/docs/dsl/view-and-component/#component-json-example">Open example</a> |
+| Variable | [JSON Schema](/docs/dsl/state-and-ports/#variable-json-schema) | <a class="doc-example-action" href="/docs/dsl/state-and-ports/#standalone-resource-example">Open example</a> |
+| Query | [JSON Schema](/docs/dsl/queries/#query-json-schema) | <a class="doc-example-action" href="/docs/dsl/queries/#standalone-resource-example">Open example</a> |
+| Datasource | [JSON Schema](/docs/dsl/datasources/#datasource-json-schema) | <a class="doc-example-action" href="/docs/dsl/datasources/#standalone-resource-example">Open example</a> |
+| Action | [JSON Schema](/docs/dsl/actions/#action-json-schema) | <a class="doc-example-action" href="/docs/dsl/actions/#standalone-resource-example">Open example</a> |
+| Type | [JSON Schema](/docs/dsl/types/#type-json-schema) | <a class="doc-example-action" href="/docs/dsl/types/#standalone-resource-example">Open example</a> |
 
 | To look up | Reference |
 | --- | --- |

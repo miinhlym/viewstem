@@ -11,10 +11,10 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| Literal / path / call | `@path`, `@call`, `args` | [예제 열기](/ko/examples/value-call/) |
-| 입력 객체 전체 | `inputs: {"@path": "/ports/notice"}` | [예제 열기](/ko/examples/input-object/) |
-| 함수가 반환한 입력 객체 전체 | `inputs: {"@call": "makeNotice", "args": [...]}` | [함수 예제 실행](/ko/examples/input-object-call/) |
-| Event payload | `/event` | [예제 열기](/ko/examples/event-payload/) |
+| Literal / path / call | `@path`, `@call`, `args` | <a class="doc-example-action" href="/ko/examples/value-call/">예제 열기</a> |
+| 입력 객체 전체 | `inputs: {"@path": "/ports/notice"}` | <a class="doc-example-action" href="/ko/examples/input-object/">예제 열기</a> |
+| 함수가 반환한 입력 객체 전체 | `inputs: {"@call": "makeNotice", "args": [...]}` | <a class="doc-example-action" href="/ko/examples/input-object-call/">함수 예제 실행</a> |
+| Event payload | `/event` | <a class="doc-example-action" href="/ko/examples/event-payload/">예제 열기</a> |
 
 ## ValueExpression과 PathExpression
 

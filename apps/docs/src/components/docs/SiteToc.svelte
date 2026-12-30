@@ -52,7 +52,7 @@
       <DropdownMenu.Content align="start" class="w-72 max-w-[calc(100vw-2rem)] overflow-hidden">
         <ScrollRegion orientation="vertical" class="max-h-[65vh]" {label}><DropdownMenu.Group>
           {#each links as link (link.slug)}
-            <DropdownMenu.Item>
+            <DropdownMenu.Item class="aria-[current=location]:font-semibold focus-visible:underline">
               {#snippet child({ props })}
                 <a
                   {...props}
@@ -83,7 +83,7 @@
             size="sm"
             data-variant={variant}
             data-size="sm"
-            class="h-auto w-full justify-start py-1 text-left font-normal whitespace-normal"
+            class="h-auto w-full justify-start py-1 text-left font-normal aria-[current=location]:font-semibold whitespace-normal"
             aria-current={active === link.slug ? 'location' : undefined}
           >
             {link.text}
