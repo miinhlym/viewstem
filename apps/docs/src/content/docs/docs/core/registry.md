@@ -75,6 +75,46 @@ console.log(ruleAt(definition + '/anyOf/1/additionalProperties')?.pathRoots.join
 
 Registration rejects malformed fields, unsupported schemas and invalid references. Validation errors are public diagnostics such as `INVALID_DEFINITION`, `REFERENCE_NOT_FOUND` or `TYPE_CONTRACT_MISMATCH`; inspect `code` rather than parsing `message`. A failed update preserves the previous registry. Definitions are copied at entry: mutating the original object later has no effect.
 
+<a id="registry-fork"></a>
+
+## Preview edits in a separate Registry
+
+`registry.fork(): Registry` synchronously copies the current registrations into a separate Registry. The copy includes set dependencies, code Component bindings, code Action handlers and their required capability declarations, and custom CEL functions. The registries share references to host implementations. Registration and replacement affect only the Registry receiving the call.
+
+For a new settings screen, call `candidate.registerResourceSet(settingsDraftSet)`. A different set object with an existing set ID still conflicts. This example edits an already registered `SettingsView` with a Save button at its root. Its `saveSettings` Action requires `settingsStorage`, so the preview Runtime supplies the editor's preview-only `previewStorage`. The Save button's `click` event takes an empty object as its payload.
+
+```js title="settings-registry-preview.mjs"
+import { createRuntime } from '@viewstem/core';
+
+const editingBase = appRegistry.fork();
+const candidate = editingBase.fork();
+candidate.replaceResource({ action: previewSaveSettings });
+
+const previewRuntime = createRuntime({
+  registry: candidate,
+  hostCapabilities: { settingsStorage: previewStorage },
+});
+
+try {
+  const inputs = { account: selectedAccount };
+  const previewView = await previewRuntime.createView({ ref: 'SettingsView' }, { inputs });
+
+  // Apply another edit and test the Save button.
+  candidate.replaceResource({ resource: revisedSettingsView });
+  await previewView.replace({ ref: 'SettingsView' }, { inputs });
+  const saveButton = previewView.getSnapshot().roots[0];
+  await previewView.emit(saveButton, 'click', {});
+} finally {
+  await previewRuntime.dispose();
+}
+```
+
+Fork `editingBase` again to validate another draft against the same registrations. The preview starts with its own View State. This example takes the selected account from the live screen and supplies it as a required `account` input. Supply required inputs each time you call `createView()` or `replace()`. A fork copies the Action's capability requirements. Supply their values through `hostCapabilities` on the preview Runtime and configure its authorization and request execution there.
+
+Install `previewSaveSettings` with the existing Action contract before calling `createView()`. If the preview is already open when you replace the Action, await a successful `previewView.replace({ ref: 'SettingsView' }, { inputs })` before testing the button. The open View uses its previous handler until that replacement succeeds.
+
+When the user applies an edit, compare the starting definition with the current app definition if the editor handles concurrent edits. Apply only the approved changes to the app Registry with its regular registration or replacement methods.
+
 ## Read and export
 
 | Method | Result | Semantics |
