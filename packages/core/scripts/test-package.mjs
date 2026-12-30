@@ -18,8 +18,8 @@ function verifyAuthoringRun({ example: result, execution }, version) {
   };
   const withAuth = field => ({ ...field, whole: [...field.whole, '/auth'], values: [...field.values, '/auth/token'] });
   assert.deepEqual(result.paths, {
-    topLevel: ['/ports/outerLabel', '/sources/outerItems', '/sources/nested'],
-    inline: ['/ports/innerLabel', '/sources/innerItems'],
+    topLevel: ['/ports/outerLabel', '/ports/a~01b', '/sources/outerItems', '/sources/nested'],
+    inline: ['/ports/innerLabel', '/ports/group~1label~0v', '/sources/innerItems'],
     login: { headers, params },
     queryWithAuth: { headers: withAuth(headers), params: withAuth(params) },
     queryWithoutAuth: { headers, params },
@@ -30,7 +30,9 @@ function verifyAuthoringRun({ example: result, execution }, version) {
     topLevel: { paths: ['/ports/ready'], builtIn: [], host: ['isReady', 'isEnabled'] },
     stringArgument: { paths: [], builtIn: valueCalls, host: ['formatLabel'] },
   });
-  const text = { paths: ['/ports/label'], builtIn: valueCalls, host: ['formatLabel'] };
+  const text = { paths: ['/ports/label', '/ports/a~01b', '/ports/a~1b', '/ports/group~1label~0v'],
+    builtIn: valueCalls, host: ['formatLabel'],
+  };
   const array = { paths: ['/ports/rows', '/ports/labels'], builtIn: [], host: ['makeRows', 'makeLabels'] };
   const inputs = { whole: { paths: ['/ports/bindings'], builtIn: [], host: ['makeInputs'] }, value: text };
   assert.deepEqual(result.collections, {
@@ -53,7 +55,7 @@ function verifyAuthoringRun({ example: result, execution }, version) {
   assert.ok(Object.values(result.calls).every(count => count === 0));
   assert.equal(result.before.coreVersion, version);
   assert.equal(result.frozen, true);
-  assert.deepEqual(execution, { http: 43, conditions: 6, collections: { query: 21, view: 18 } });
+  assert.deepEqual(execution, { http: 43, conditions: 6, collections: { query: 30, view: 27 } });
 }
 
 async function verifyBrowserAuthoringExample(version) {

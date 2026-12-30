@@ -1,6 +1,7 @@
 import { getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
 
 const templateOutputs = { concat: { type: 'string' }, formatString: { type: 'string' } };
+const jsonPointer = (...tokens) => '/' + tokens.map(token => token.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
 
 // An editor supplies the schema nodes matched at the cursor and the names
 // available in the current declaration, such as ports declared in an inline Query.
@@ -32,7 +33,7 @@ function suggest(rules, pointer, {
 
 function queryPaths(query) {
   return ['ports', 'sources'].flatMap(root => Object.keys(query[root] ?? {}).map(name =>
-    ['/' + root + '/' + name.replaceAll('~', '~0').replaceAll('/', '~1'), true]));
+    [jsonPointer(root, name), true]));
 }
 
 function httpSuggestions(rules) {
@@ -91,7 +92,7 @@ function conditionSuggestions(functions) {
 function collectionSuggestions(functions, inputPort, ports) {
   const query = getAuthoringRules('Query');
   const view = getAuthoringRules('View');
-  const paths = Object.entries(ports).map(([name, port]) => ['/ports/' + name, port.schema]);
+  const paths = Object.entries(ports).map(([name, port]) => [jsonPointer('ports', name), port.schema]);
   const isArray = schema => schema.type === 'array';
   const hasField = (schema, name, type) => schema.type === 'object'
     && schema.required?.includes(name) && schema.properties?.[name]?.type === type;

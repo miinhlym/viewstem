@@ -16,8 +16,20 @@ const labels = { type: 'array', items: text };
 const bindings = { type: 'object', properties: { text }, required: ['text'] };
 const port = schema => ({ kind: 'Value', required: true, schema });
 const component = (id, spec) => ({ kind: 'Component', id, spec });
-const collectionPorts = { rows: port(rows), labels: port(labels), row: port(row), bindings: port(bindings), label: port(text) };
-const collectionInputs = { rows: [{ id: 1 }], labels: ['label'], row: { id: 1 }, bindings: { text: 'label' }, label: 'label' };
+// Each expected pointer is independent of the encoder in the example.
+const escapedPorts = [
+  ['a~1b', '/ports/a~01b', 'first'], ['a/b', '/ports/a~1b', 'second'], ['group/label~v', '/ports/group~1label~0v', 'third'],
+];
+const ordinaryPorts = { rows: port(rows), labels: port(labels), row: port(row), bindings: port(bindings), label: port(text) };
+const collectionPorts = { ...ordinaryPorts, ...Object.fromEntries(escapedPorts.map(([name]) => [name, port(text)])) };
+const collectionInputs = {
+  rows: [{ id: 1 }], labels: ['label'], row: { id: 1 }, bindings: { text: 'label' }, label: 'label',
+  ...Object.fromEntries(escapedPorts.map(([name, , value]) => [name, value])),
+};
+const collectionPaths = new Map([
+  ...Object.keys(ordinaryPorts).map(name => ['/ports/' + name, name]),
+  ...escapedPorts.map(([name, pointer]) => [pointer, name]),
+]);
 const emptyQuery = { sources: {}, transform: { input: [] } };
 const panel = { id: 'panel', componentRef: 'Panel' };
 const functions = [
@@ -148,7 +160,7 @@ async function executeCollections(runtime, suggestions) {
   });
   const inspect = (spec, read) => withView(runtime, { ports, ...spec }, inputs, read);
   const queryResult = spec => inspect({ render: panel, queries: { probe: {
-    query: spec, inputs: Object.fromEntries(Object.keys(ports).map(name => [name, path('/ports/' + name)])),
+    query: spec, inputs: Object.fromEntries([...collectionPaths].map(([pointer, name]) => [name, path(pointer)])),
   } } }, (view, report) => report.queryErrors.length
     ? { error: report.queryErrors[0].error.code } : { data: view.getQuery('probe').getSnapshot().data });
   const renderRoot = render => inspect({ render }, view => view.getSnapshot().roots[0]);
@@ -158,9 +170,13 @@ async function executeCollections(runtime, suggestions) {
     return root.slots.default.map(child => child.inputs.value);
   };
   const returned = { formatLabel: 'label', makeRows: inputs.rows, makeLabels: inputs.labels, makeInputs: inputs.bindings };
-  function examples({ paths, builtIn, host }) {
+  function examples({ paths, builtIn, host }, expectedNames) {
     return [
-      ...paths.map(pointer => [path(pointer), inputs[pointer.split('/').at(-1)]]),
+      ...paths.map((pointer, index) => {
+        const name = expectedNames?.[index] ?? collectionPaths.get(pointer);
+        if (name === undefined) throw new Error(`Unexpected port path ${pointer}`);
+        return [path(pointer), inputs[name]];
+      }),
       ...builtIn.map(name => [stringCalls[name]('label'), 'label']),
       ...host.map(name => [call(name, ['formatLabel', 'makeInputs'].includes(name) ? ['label'] : []), returned[name]]),
     ];
@@ -181,8 +197,8 @@ async function executeCollections(runtime, suggestions) {
   };
   async function verify(cases, read, expected = value => value) {
     let count = 0;
-    for (const [site, candidates, place] of cases) {
-      for (const [expr, output] of examples(candidates)) {
+    for (const [site, candidates, place, expectedNames] of cases) {
+      for (const [expr, output] of examples(candidates, expectedNames)) {
         const [spec, value] = place(expr, output);
         equal(await read(spec), expected(value), site);
         count++;
@@ -198,7 +214,9 @@ async function executeCollections(runtime, suggestions) {
   ], item);
   const renderCount = await verify([
     ['renderInputs.whole', suggestions.renderInputs.whole, (expr, data) => [textNode(expr), data.text]],
-    ['renderInputs.value', suggestions.renderInputs.value, (expr, data) => [textNode({ text: expr }), data]],
+    // Compare the actual View values with the source port names, even if two emitted paths collide.
+    ['renderInputs.value', suggestions.renderInputs.value, (expr, data) => [textNode({ text: expr }), data],
+      ['label', ...escapedPorts.map(([name]) => name)]],
   ], async node => (await renderRoot(node)).inputs.text);
 
   for (const makeString of Object.values(stringCalls)) {
@@ -216,11 +234,11 @@ async function executeCollections(runtime, suggestions) {
 }
 
 const inlineQuery = {
-  ports: { outerLabel: port(text) }, transform: { input: path('/sources/nested') },
+  ports: { outerLabel: port(text), 'a~1b': port(text) }, transform: { input: path('/sources/nested') },
   sources: {
     outerItems: { query: emptyQuery },
     nested: {
-      query: { ports: { innerLabel: port(text) }, sources: { innerItems: { query: emptyQuery } },
+      query: { ports: { innerLabel: port(text), 'group/label~v': port(text) }, sources: { innerItems: { query: emptyQuery } },
         transform: { input: path('/sources/innerItems') } },
       inputs: { innerLabel: path('/ports/outerLabel') },
     },
