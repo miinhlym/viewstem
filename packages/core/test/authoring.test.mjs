@@ -306,6 +306,61 @@ test('Boolean condition rules distinguish the result from arguments of a host ca
   }
 });
 
+test('collection rules distinguish arrays, records, and expressions inside those values', () => {
+  const withArray = '/$defs/Concat/properties/with';
+  const joinRight = '/$defs/Join/properties/right';
+  const joinRow = joinRight + '/anyOf/0/items';
+  const repeatItems = '/$defs/Repeat/properties/items';
+  const strings = ['concat', 'formatString'];
+  const argument = '/$defs/ValueCall/oneOf/2/properties/args/items';
+  const query = getAuthoringRules('Query').expressionRules;
+  const view = getAuthoringRules('View').expressionRules;
+  const find = (rules, pointer, context) =>
+    rules.find(rule => rule.schemaPointer === pointer && rule.contextPointer === context);
+  assert.equal(find(query, withArray), undefined, 'The outer list is literal syntax');
+  for (const [rules, pointer] of [[query, withArray + '/items'], [query, joinRight], [query, joinRow], [view, repeatItems]]) {
+    const whole = find(rules, pointer);
+    const parameter = find(rules, argument, pointer);
+    assert.deepEqual(whole.calls, { builtIn: [], host: true }, pointer);
+    assert.deepEqual(parameter.calls, { builtIn: strings, host: true }, pointer);
+    assert.deepEqual(parameter.pathRoots, whole.pathRoots, pointer);
+  }
+  for (const [rules, pointer, context] of [
+    [query, withArray + '/items/anyOf/0/items'], [query, '/$defs/ValueExpression/anyOf/2/additionalProperties', joinRow],
+    [view, repeatItems + '/anyOf/0/items'], [view, '/$defs/Repeat/properties/key'],
+  ]) {
+    assert.deepEqual(find(rules, pointer, context).calls, { builtIn: strings, host: true }, pointer);
+  }
+});
+
+test('each Inputs reference has a distinct rule for the input object and the value of a port', () => {
+  const expected = {
+    ReferencedQuerySource: ['ports'], InlineQuerySource: ['ports'],
+    ActionInvoke: ['ports', 'steps'], ActionQuery: ['ports', 'steps'], ActionVariable: ['ports', 'steps'],
+    Derived: ['ports', 'states'], QueryUse: ['ports', 'states', 'queries'],
+    RenderRoot: ['ports', 'states', 'queries', 'repeat', 'actions'],
+    ComponentNode: ['ports', 'states', 'queries', 'repeat', 'actions'],
+    ActionCall: ['ports', 'states', 'queries', 'repeat', 'actions', 'event'],
+  };
+  const found = new Set();
+  for (const kind of resourceKinds) {
+    const { schema, expressionRules } = getAuthoringRules(kind);
+    for (const [definition, node] of Object.entries(schema.$defs)) {
+      if (node.properties?.inputs?.$ref !== '#/$defs/Inputs') continue;
+      found.add(definition);
+      const context = '/$defs/' + definition + '/properties/inputs';
+      const whole = expressionRules.find(rule => rule.schemaPointer === context && !rule.contextPointer);
+      const value = expressionRules.find(rule => rule.schemaPointer === '/$defs/Inputs/anyOf/0/additionalProperties'
+        && rule.contextPointer === context);
+      assert.deepEqual(whole.calls, { builtIn: [], host: true }, context);
+      assert.deepEqual(value.calls, { builtIn: ['concat', 'formatString'], host: true }, context);
+      assert.deepEqual(whole.pathRoots, expected[definition], context);
+      assert.deepEqual(value.pathRoots, expected[definition], context);
+    }
+  }
+  assert.deepEqual([...found].sort(), Object.keys(expected).sort());
+});
+
 test('authoring contracts project only selected interfaces and are detached snapshots', () => {
   const schema = { enum: ['open', 'closed'], description: 'Ticket state', default: 'closed', examples: ['open'] };
   const registry = createRegistry({
