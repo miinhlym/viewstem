@@ -26,6 +26,10 @@ function verifyAuthoringExample(result) {
     loginAddress: ['/ports/label'],
     queryAddress: ['/ports/label', '/auth/token'],
   });
+  assert.deepEqual(result.conditions, {
+    topLevel: { paths: ['/ports/ready'], builtIn: [], host: ['isReady', 'isEnabled'] },
+    stringArgument: { builtIn: valueCalls, host: ['formatLabel'] },
+  });
   assert.deepEqual(result.before.components.map(({id}) => id), ['app.Button', 'app.Chart']);
   assert.equal(result.before.components[0].ports.text.schema.type, 'string');
   assert.equal(result.before.components[0].events.click.schema.type, 'string');
@@ -54,11 +58,11 @@ async function verifyBrowserAuthoringExample() {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     const { result, frozen, execution } = await page.evaluate(async () => {
       const result = InstalledAuthoring.authoringExample();
-      const execution = await InstalledAuthoring.verifySuggestionExecution(result);
+      const execution = await InstalledAuthoring.verifySuggestionExecution(result, InstalledAuthoring.conditionFunctions);
       return { result, execution, frozen: Object.isFrozen(result.before.components[0].ports.text.schema) };
     });
     verifyAuthoringExample(result);
-    assert.deepEqual(execution, { http: 43 });
+    assert.deepEqual(execution, { http: 43, conditions: 6 });
     assert.equal(frozen, true);
     assert.deepEqual(pageErrors, []);
     return browser.version();
@@ -103,14 +107,14 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  await writeFile(example, await readFile(join(pkg, 'examples/authoring.mjs')));
  const probe = join(directory, 'authoring-execution.mjs');
  await writeFile(probe, await readFile(join(pkg, 'test/fixtures/authoring-execution.mjs')));
- const { authoringExample } = await import(pathToFileURL(example).href);
+ const { authoringExample, conditionFunctions } = await import(pathToFileURL(example).href);
  const { verifySuggestionExecution } = await import(pathToFileURL(probe).href);
  const authoring = authoringExample();
  verifyAuthoringExample(authoring);
  assert.equal(authoring.before.coreVersion, packed.version);
  assert.ok(Object.isFrozen(authoring.before.components[0].ports.text.schema));
- const authoringExecution = await verifySuggestionExecution(authoring);
- assert.deepEqual(authoringExecution, { http: 43 });
+ const authoringExecution = await verifySuggestionExecution(authoring, conditionFunctions);
+ assert.deepEqual(authoringExecution, { http: 43, conditions: 6 });
  const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample() : null;
  // Run the package-boundary suite from the isolated installation as well: it
  // must resolve only shipped exports, never workspace source or an alias.

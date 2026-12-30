@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { createRegistry, getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
+import { createRegistry, createRuntime, getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
 import support from '@viewstem/core/cel-support.json' with { type: 'json' };
 import { resourceKinds, resourceSchema } from '../../../schemas/resource-schemas.mjs';
 import { createHttpExecutor } from '@viewstem/core/http';
@@ -267,6 +267,42 @@ test('HTTP authoring offers only paths for whole request objects and object-valu
       await execute(selectedPlan({ [key]: call }));
       await execute(selectedPlan(path('/ports/map')));
     }
+  }
+});
+
+test('Boolean condition rules distinguish the result from arguments of a host call', async () => {
+  const fields = {
+    Action: ['If/properties/condition', 'Assert/properties/condition'],
+    View: ['QueryUse/properties/executeWhen', 'QueryUse/properties/autoRefreshWhen', 'RenderRoot/properties/when', 'ComponentNode/properties/when'],
+  };
+  for (const [kind, locations] of Object.entries({ ...fields, Component: fields.View })) {
+    const { schema, expressionRules } = getAuthoringRules(kind);
+    for (const location of locations) {
+      const pointer = '/$defs/' + location;
+      assert.equal(schemaAt(schema, pointer).$ref, '#/$defs/BooleanExpression');
+      const condition = expressionRules.find(rule => rule.schemaPointer === pointer && !rule.contextPointer);
+      const argument = expressionRules.find(rule => rule.schemaPointer === '/$defs/ValueCall/oneOf/2/properties/args/items'
+        && rule.contextPointer === pointer);
+      assert.deepEqual(condition.calls, { builtIn: [], host: true });
+      assert.deepEqual(argument.calls, { builtIn: ['concat', 'formatString'], host: true });
+      assert.deepEqual(argument.pathRoots, condition.pathRoots);
+    }
+  }
+  const { expressionRules } = getAuthoringRules('Action');
+  const message = expressionRules.find(rule => rule.schemaPointer === '/$defs/Assert/properties/message');
+  assert.deepEqual(message.calls.builtIn, ['concat', 'formatString']);
+
+  const runtime = createRuntime({ registry: createRegistry() });
+  try {
+    for (const condition of [
+      { '@call': 'concat', args: ['ready'] }, { '@call': 'formatString', args: { value: 'ready' } },
+    ]) {
+      for (const step of [{ kind: 'If', condition, then: [] }, { kind: 'Assert', condition }]) {
+        await assert.rejects(runtime.invokeAction({ action: { steps: [step] } }), { code: 'TYPE_MISMATCH' });
+      }
+    }
+  } finally {
+    await runtime.dispose();
   }
 });
 

@@ -1,3 +1,4 @@
+import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
 import { createHttpExecutor } from '@viewstem/core/http';
 
 const path = value => ({ '@path': value });
@@ -74,6 +75,65 @@ async function executeHttpSuggestions(paths) {
   return count;
 }
 
-export async function verifySuggestionExecution(example) {
-  return { http: await executeHttpSuggestions(example.paths) };
+async function executeConditions(suggestions, functions) {
+  const registry = createRegistry({ functions: [
+    ...functions,
+    { name: 'formatLabel', inputs: [{ type: 'string' }], output: { type: 'string' }, run: value => value },
+  ] });
+  registry.registerResourceSet(defineResourceSet({
+    id: 'test-components', version: '1',
+    components: [{
+      contract: { kind: 'Component', id: 'Leaf', spec: { slots: { default: {} } } },
+      connectorId: 'test', implementation: {},
+    }],
+  }));
+  const selected = [
+    ...suggestions.topLevel.paths.map(path),
+    ...suggestions.topLevel.host.map(name => call(name, name === 'isReady' ? ['ready'] : [])),
+    ...suggestions.stringArgument.builtIn.map(name => call('isReady', [stringCalls[name]('ready')])),
+    ...suggestions.stringArgument.host.map(name => call('isReady', [call(name, ['ready'])])),
+  ];
+  const ports = { ready: { kind: 'Value', schema: { type: 'boolean' }, required: true } };
+  const inputs = { ready: true };
+  const query = { sources: {}, transform: { input: [] } };
+  const runtime = createRuntime({ registry });
+  try {
+    for (const condition of selected) {
+      const assertion = { kind: 'Assert', condition };
+      try {
+        await runtime.invokeAction({ inputs, action: { ports, steps: [
+          { kind: 'If', condition, then: [], else: [{ kind: 'Assert', condition: false }] },
+          assertion,
+        ] } });
+      } catch (error) {
+        throw new Error(`Action failed for ${JSON.stringify(condition)}: ${error.code ?? error.message}`, { cause: error });
+      }
+      const view = await runtime.createView({
+        ports, queries: { auto: { query, autoRefreshWhen: condition }, gate: { query, executeWhen: condition } },
+        render: { id: 'root', componentRef: 'Leaf', when: condition, slots: { default: [
+          { id: 'child', componentRef: 'Leaf', when: condition },
+        ] } },
+      }, { inputs });
+      try {
+        const report = await view.whenSettled(view.initial);
+        const [root] = view.getSnapshot().roots;
+        if (report.queryErrors.length || view.getQuery('auto').getSnapshot().status !== 'success'
+          || view.getQuery('gate').getSnapshot().status !== 'success'
+          || root?.status !== 'ready' || root.slots.default[0]?.status !== 'ready') {
+          throw new Error(`Condition did not run at every site: ${JSON.stringify(condition)}`);
+        }
+      } finally {
+        await view.dispose();
+      }
+    }
+  } finally {
+    await runtime.dispose();
+  }
+  return selected.length;
+}
+
+export async function verifySuggestionExecution(example, functions) {
+  const http = await executeHttpSuggestions(example.paths);
+  const conditions = await executeConditions(example.conditions, functions);
+  return { http, conditions };
 }

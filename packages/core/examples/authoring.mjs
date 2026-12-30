@@ -59,6 +59,37 @@ function httpSuggestions(rules) {
   };
 }
 
+// This editor is filling an If condition and the string argument of a host call.
+// The condition field uses BooleanExpression. The host contract supplies argument and result types.
+function conditionSuggestions(registry) {
+  const rules = getAuthoringRules('Action');
+  const pointer = '/$defs/If/properties/condition';
+  const condition = ruleAt(rules, pointer);
+  const argument = ruleAt(rules, '/$defs/ValueCall/oneOf/2/properties/args/items', [pointer]);
+  const functions = getAuthoringContracts(registry, { celFunctions: ['formatLabel', 'isReady', 'isEnabled'] });
+  const available = functions.celFunctions.host.filter(entry => entry.status === 'available');
+  const stringArgument = available.find(entry => entry.name === 'isReady')?.inputs[0];
+  const ports = { ready: { type: 'boolean' }, label: { type: 'string' } };
+  return {
+    topLevel: {
+      paths: suggestPaths(rules, pointer, [], Object.keys(ports).filter(name => ports[name].type === 'boolean')
+        .map(name => '/ports/' + name)),
+      builtIn: condition.calls.builtIn,
+      host: condition.calls.host ? available.filter(entry => entry.output.type === 'boolean').map(entry => entry.name) : [],
+    },
+    stringArgument: {
+      builtIn: stringArgument?.type === 'string' ? argument.calls.builtIn : [],
+      host: argument.calls.host && stringArgument?.type === 'string'
+        ? available.filter(entry => entry.output.type === 'string').map(entry => entry.name) : [],
+    },
+  };
+}
+
+export const conditionFunctions = [
+  { name: 'isReady', inputs: [{ type: 'string' }], output: { type: 'boolean' }, run: value => value === 'ready' },
+  { name: 'isEnabled', inputs: [], output: { type: 'boolean' }, run: () => true },
+];
+
 const component = (id, type) => ({
   kind: 'Component', id,
   spec: {
@@ -76,7 +107,10 @@ export function authoringExample() {
   };
   const host = type => {
     const registry = createRegistry({
-      functions: [{ name: 'formatLabel', inputs: [{ type }], output: { type: 'string' }, run: unexpected('cel') }],
+      functions: [
+        { name: 'formatLabel', inputs: [{ type }], output: { type: 'string' }, run: unexpected('cel') },
+        ...conditionFunctions.map(fn => ({ ...fn, run: unexpected('cel') })),
+      ],
     });
     registry.registerResourceSet(defineResourceSet({
       id: 'editor-components', version: '1',
@@ -129,6 +163,7 @@ export function authoringExample() {
         inline: suggestPaths(rules, queryInput(inlineQuery), [], queryPaths(declaration.sources.nested.query)),
         ...httpSuggestions(rules),
       },
+      conditions: conditionSuggestions(first.registry),
       before, otherHost, after, calls,
     };
   } finally {
