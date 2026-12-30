@@ -44,7 +44,6 @@ import { createRuntime } from '@viewstem/core';
 
 const editingBase = appRegistry.fork();
 const candidate = editingBase.fork();
-candidate.replaceResource({ resource: editedSettingsView });
 candidate.replaceResource({ action: previewSaveSettings });
 
 const previewRuntime = createRuntime({

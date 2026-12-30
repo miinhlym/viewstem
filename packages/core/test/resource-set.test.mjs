@@ -43,7 +43,11 @@ test('a diamond of explicitly declared sets publishes definitions and trusted im
 });
 
 test('a rejected dependency, code binding collision or invalid reference leaves no part of the candidate in the Registry', () => {
-  const registry = createRegistry().registerResourceSet(set('existing', { components: [binding('Bound')] }));
+  const view = componentRef => ({ kind: 'View', id: 'Settings', spec: { render: { id: 'root', componentRef } } });
+  const source = createRegistry().registerResourceSet(set('existing', {
+    components: [binding('Bound')], resources: [view('Bound')],
+  }));
+  const registry = source.fork();
   const cleanDependency = set('dep', { resources: [type('Unpublished')] });
   const code = { definition: action('Unpublished'), implementation() {} };
   const before = registry.list();
@@ -60,8 +64,119 @@ test('a rejected dependency, code binding collision or invalid reference leaves 
   assert.throws(() => registry.registerResourceSet(set('existing', { version: '2' })), error =>
     error.code === 'INVALID_DEFINITION' && error.message.includes('(1, 2)'));
   throwsCode(() => registry.registerResourceSet(set('existing')));
+  for (const [draft, expected] of [
+    [view('Bound'), 'INVALID_DEFINITION'],
+    [{ ...view('Missing'), id: 'Draft' }, 'REFERENCE_NOT_FOUND'],
+  ]) {
+    throwsCode(() => registry.registerResourceSet(set('draft', { resources: [type('Unpublished'), draft] })), expected);
+    assert.deepEqual(registry.list(), before);
+  }
   registry.registerResourceSet(set('root', { dependencies: [cleanDependency], actions: [code] }));
   assert.equal(registry.isCode('Action', 'Unpublished'), true);
+  assert.deepEqual(source.list(), before);
+});
+
+test('forks isolate new sets and preserve the registrations at the time of each fork', () => {
+  const base = set('app', { components: [binding('Panel')] });
+  const original = createRegistry().registerResourceSet(base);
+  const editingBase = original.fork();
+  const first = editingBase.fork();
+  const second = editingBase.fork();
+  assert.equal(new Set([original, editingBase, first, second]).size, 4);
+  const draft = version => set('draft', { version, dependencies: [base], resources: [{
+    kind: 'View', id: 'NewSettings', name: version, spec: { render: { id: 'root', componentRef: 'Panel' } },
+  }] });
+  const firstDraft = draft('First');
+  assert.equal(first.registerResourceSet(firstDraft).registerResourceSet(firstDraft), first);
+  second.registerResourceSet(draft('Second'));
+
+  original.registerResources([type('Later')]);
+  throwsCode(() => first.registerResourceSet(draft('Conflict')));
+  const registries = [original, editingBase, first, second, first.fork()];
+  assert.deepEqual(registries.map(registry => registry.list('View').map(view => view.name)),
+    [[], [], ['First'], ['Second'], ['First']]);
+  assert.deepEqual(registries.map(registry => registry.list('Type').map(type => type.id)),
+    [['Later'], [], [], [], []]);
+});
+
+test('discarding a settings preview preserves the production View and both other Action registrations', async t => {
+  const text = { type: 'string' };
+  const format = t.mock.fn(label => label.toUpperCase());
+  const originalSave = t.mock.fn(({ capabilities }) => capabilities.settingsStorage);
+  const previewSave = t.mock.fn(() => 'preview only');
+  const save = defineCodeAction({ definition: action('saveSettings', { output: { schema: text } }), requires: ['settingsStorage'] });
+  const settings = label => ({
+    kind: 'View', id: 'SettingsView',
+    spec: {
+      states: {
+        notifications: { kind: 'State', schema: { type: 'boolean' }, initial: true },
+        status: { kind: 'Derived', schema: text, variableRef: 'Status' },
+      },
+      render: { id: 'save', componentRef: 'Button', inputs: { label, enabled: { '@path': '/states/notifications' } } },
+    },
+  });
+  const button = binding('Button');
+  button.contract.spec.ports = {
+    label: { kind: 'Value', schema: text, required: true },
+    enabled: { kind: 'Value', schema: { type: 'boolean' }, required: true },
+  };
+  const original = settings('Save settings');
+  const source = createRegistry({ functions: [{ name: 'formatSettings', inputs: [text], output: text, run: format }] });
+  const status = { kind: 'Variable', id: 'Status', spec: { expression: 'formatSettings("ready")' } };
+  source.registerResourceSet(set('settings', {
+    resources: [original, status], actions: [save.implement(originalSave)], components: [button],
+  }));
+  const runtime = (registry, settingsStorage) => {
+    const instance = createRuntime({ registry, hostCapabilities: { settingsStorage } });
+    t.after(() => instance.dispose());
+    return instance;
+  };
+  const viewSource = { ref: 'SettingsView' };
+  const request = { actionRef: 'saveSettings' };
+  const productionRuntime = runtime(source, 'production');
+  const production = await productionRuntime.createView(viewSource);
+  production.getState('notifications').write(false);
+  const productionBefore = production.getSnapshot();
+  const formatCalls = format.mock.callCount();
+
+  const candidate = source.fork();
+  const siblingRuntime = runtime(source.fork(), 'sibling');
+  assert.equal(candidate.isCode('Component', 'Button'), true);
+  assert.equal(candidate.isCode('Action', 'saveSettings'), true);
+  assert.throws(() => candidate.replaceResource({ action: { ...save.implement(previewSave), requires: [] } }),
+    { code: 'TYPE_CONTRACT_MISMATCH', location: '/requires' });
+  candidate.replaceResource({ resource: settings('Save preview') });
+  assert.equal(format.mock.callCount(), formatCalls);
+  assert.equal(originalSave.mock.callCount(), 0);
+  assert.equal(previewSave.mock.callCount(), 0);
+
+  const previewRuntime = runtime(candidate, 'preview');
+  assert.equal(previewRuntime.registry, candidate);
+  const preview = await previewRuntime.createView(viewSource);
+  const label = () => preview.getSnapshot().roots[0].inputs.label;
+  assert.equal(label(), 'Save preview');
+  assert.equal(preview.getState('notifications').read(), true);
+  assert.equal(preview.getState('status').read(), 'READY');
+  assert.equal(await preview.invokeAction(request), 'preview');
+  assert.equal(originalSave.mock.callCount(), 1);
+  preview.getState('notifications').write(false);
+  candidate.replaceResource({ action: save.implement(previewSave) });
+  candidate.replaceResource({ resource: settings('Save revised preview') });
+  assert.equal(label(), 'Save preview');
+  await preview.replace(viewSource);
+  assert.equal(label(), 'Save revised preview');
+  assert.equal(preview.getState('notifications').read(), true);
+  assert.equal(await preview.invokeAction(request), 'preview only');
+  assert.equal(originalSave.mock.callCount(), 1);
+
+  await previewRuntime.dispose();
+  assert.deepEqual(source.get('View', 'SettingsView'), original);
+  assert.deepEqual(production.getSnapshot(), productionBefore);
+  assert.equal(production.getState('notifications').read(), false);
+  assert.equal(await production.invokeAction(request), 'production');
+  assert.equal(await productionRuntime.invokeAction(request), 'production');
+  assert.equal(await siblingRuntime.invokeAction(request), 'sibling');
+  assert.equal(previewSave.mock.callCount(), 1);
 });
 
 test('the declaration boundary requires branded dependencies and rejects wrappers with invalid implementations', () => {
