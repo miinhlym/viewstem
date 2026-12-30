@@ -13,8 +13,8 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| Datasource reference | `datasourceRef`, `request` | [예제 열기](/ko/examples/http-datasource/) |
-| HTTP POST | `method`, `path`, `body` | [예제 열기](/ko/examples/query-on-click/) |
+| Datasource reference | `datasourceRef`, `request` | <a class="doc-example-action" href="/ko/examples/http-datasource/">예제 열기</a> |
+| HTTP POST | `method`, `path`, `body` | <a class="doc-example-action" href="/ko/examples/query-on-click/">예제 열기</a> |
 
 ## 독립 리소스 예제
 

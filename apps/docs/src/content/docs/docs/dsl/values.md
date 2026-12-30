@@ -11,10 +11,10 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Literal / path / call | `@path`, `@call`, `args` | [Open example](/examples/value-call/) |
-| Whole input object | `inputs: {"@path": "/ports/notice"}` | [Open example](/examples/input-object/) |
-| Whole input object from a function | `inputs: {"@call": "makeNotice", "args": [...]}` | [Run the function example](/examples/input-object-call/) |
-| Event payload | `/event` | [Open example](/examples/event-payload/) |
+| Literal / path / call | `@path`, `@call`, `args` | <a class="doc-example-action" href="/examples/value-call/">Open example</a> |
+| Whole input object | `inputs: {"@path": "/ports/notice"}` | <a class="doc-example-action" href="/examples/input-object/">Open example</a> |
+| Whole input object from a function | `inputs: {"@call": "makeNotice", "args": [...]}` | <a class="doc-example-action" href="/examples/input-object-call/">Run the function example</a> |
+| Event payload | `/event` | <a class="doc-example-action" href="/examples/event-payload/">Open example</a> |
 
 ## ValueExpression and PathExpression
 

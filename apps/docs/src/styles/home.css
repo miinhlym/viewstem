@@ -129,8 +129,8 @@
 .home-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; padding-block: 1rem; border-block-start: 1px solid var(--viewstem-border); }
 .home-footer p { font-weight: 700; }
 .home-footer nav { flex-wrap: wrap; gap: 1.25rem; }
-.home-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--viewstem-muted-foreground); font-size: .875rem; text-decoration: none; }
-.home-footer a:hover { color: var(--viewstem-primary); text-decoration: underline; text-underline-offset: .2em; }
+.home-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--viewstem-muted-foreground); font-size: .875rem; text-decoration: underline; text-underline-offset: .2em; }
+.home-footer a:hover { color: var(--viewstem-primary); text-decoration-thickness: 2px; text-underline-offset: .2em; }
 
 @media (max-width: 49rem) {
   .flow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }

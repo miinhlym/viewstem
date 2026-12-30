@@ -13,8 +13,8 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Datasource reference | `datasourceRef`, `request` | [Open example](/examples/http-datasource/) |
-| HTTP POST | `method`, `path`, `body` | [Open example](/examples/query-on-click/) |
+| Datasource reference | `datasourceRef`, `request` | <a class="doc-example-action" href="/examples/http-datasource/">Open example</a> |
+| HTTP POST | `method`, `path`, `body` | <a class="doc-example-action" href="/examples/query-on-click/">Open example</a> |
 
 ## Standalone resource example
 

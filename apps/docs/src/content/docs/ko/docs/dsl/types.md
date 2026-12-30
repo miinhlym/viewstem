@@ -11,7 +11,7 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| Type reference | `typeRef`, `schema`, `enum` | [예제 열기](/ko/examples/shared-type/) |
+| Type reference | `typeRef`, `schema`, `enum` | <a class="doc-example-action" href="/ko/examples/shared-type/">예제 열기</a> |
 
 ## 독립 리소스 예제
 

@@ -3,6 +3,8 @@ import { readdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { resourceKinds, resourceSchema, resourceSchemaUrl } from '../src/lib/resource-schemas.mjs';
+import { observe } from './affordance-inventory.mjs';
+import { checkBuiltDocs, checkIsolation, checkRequiredLinks, checkSite, checkExample, checkDemo, checkSchemaIndex } from './verify-affordances.mjs';
 
 const origin = process.env.DOCS_ORIGIN ?? 'http://localhost:4321';
 const ajv = new Ajv2020({ strict: false });
@@ -12,6 +14,7 @@ const browser = await chromium.launch({ channel: process.env.DEMO_BROWSER_CHANNE
 async function verifySchemaPages(page, prefix) {
   const indexUrl = origin + prefix + '/docs/dsl/';
   await page.goto(indexUrl);
+  await checkSchemaIndex(page);
   const links = await page.locator('a[href$="-json-schema"]').evaluateAll(items => items.map(link => link.href));
   assert.equal(links.length, resourceKinds.length);
   for (const [index, kind] of resourceKinds.entries()) {
@@ -35,7 +38,7 @@ async function verifySchemaPages(page, prefix) {
     await page.goto(indexUrl);
     const schemaTable = page.getByRole('table').filter({ has: page.locator('a[href$="-json-schema"]') });
     const row = schemaTable.getByRole('row').filter({ has: page.getByRole('cell', { name: kind, exact: true }) });
-    const example = row.locator('td:last-child a');
+    const example = row.getByRole('link', { name: prefix ? '예제 열기' : 'Open example', exact: true });
     const expectedUrl = await example.evaluate(link => link.href);
     await example.click();
     await page.waitForURL(expectedUrl);
@@ -652,6 +655,7 @@ async function verify(locale) {
       return preview;
     };
     const entries = await readdir(new URL(`../dist${prefix}/examples/`, import.meta.url), { withFileTypes: true });
+    await checkSite(page, prefix);
     await verifySchemaPages(page, prefix);
     await page.goto(`${origin}${prefix}/docs/dsl/values/`);
     await page.locator(`a[href="${prefix}/examples/input-object-call/"]`).first().click();
@@ -674,10 +678,24 @@ async function verify(locale) {
     assert.deepEqual(failures, [], 'Example outcome or edit checks failed');
 
     await open('set-state');
+    await observe(page, 'example');
+    await checkExample(page, prefix);
     const source = await page.locator('#source-view [data-source-original]').inputValue();
     await page.goto(`${origin}${prefix}/playground/`);
     const editor = page.locator('.cm-content');
     const run = page.getByRole('button', { name: t('Run', '실행'), exact: true });
+    await editor.waitFor();
+    await checkRequiredLinks(page, 'empty playground', ['.result-content a[href="' + prefix + '/docs/quickstart/"]']);
+    await editor.fill('');
+    assert(await run.isDisabled(), page.url() + ' empty editor must disable Run');
+    assert(await run.evaluate(button => {
+      let activated = false;
+      const onClick = () => { activated = true; };
+      button.addEventListener('click', onClick);
+      button.click();
+      button.removeEventListener('click', onClick);
+      return !activated && Number(getComputedStyle(button).opacity) < 1;
+    }), page.url() + ' disabled Run must be muted and inert');
     const draft = JSON.stringify(JSON.parse(source));
     await editor.fill(draft);
     await run.click();
@@ -685,6 +703,7 @@ async function verify(locale) {
     const initial = result.getByText(t('250 mL in the bottle', '물병에 250mL'), { exact: true });
     const full = result.getByText(t('750 mL in the bottle', '물병에 750mL'), { exact: true });
     await initial.waitFor();
+    await observe(page, 'mounted playground');
     await result.getByRole('button', { name: t('Refill bottle', '물병 채우기'), exact: true }).click();
     await full.waitFor();
     await editor.fill('{"render":{"id":"bad","componentRef":"unknown"}}');
@@ -705,15 +724,21 @@ async function verify(locale) {
     };
 
     const breadcrumb = await componentPreview('breadcrumb');
+    await checkDemo(page);
     const components = breadcrumb.getByRole('link', { name: t('Components', '컴포넌트'), exact: true });
     assert.equal(await components.getAttribute('href'), `${prefix}/docs/ui/components/`);
+    await checkIsolation(components);
     await components.click();
     await page.waitForURL(`${origin}${prefix}/docs/ui/components/`);
 
     const navigation = await componentPreview('navigation-menu');
-    await navigation.getByRole('button', { name: t('Components', '컴포넌트'), exact: true }).click();
+    const menuButton = navigation.getByRole('button', { name: t('Components', '컴포넌트'), exact: true });
+    await checkIsolation(menuButton);
+    await menuButton.click();
     const alertDialog = page.locator('[data-viewstem-ui]').getByRole('link', { name: 'Alert Dialog', exact: true });
     assert.equal(await alertDialog.getAttribute('href'), `${prefix}/docs/ui/components/alert-dialog/`);
+    await checkIsolation(alertDialog);
+    await observe(page, 'product menu');
     await alertDialog.click();
     await page.waitForURL(`${origin}${prefix}/docs/ui/components/alert-dialog/`);
     assert.deepEqual(errors, []);
@@ -723,7 +748,7 @@ async function verify(locale) {
 }
 
 try {
-  const results = await Promise.allSettled(['en', 'ko'].map(verify));
+  const results = await Promise.allSettled([verify('en'), verify('ko'), checkBuiltDocs(browser)]);
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Preview checks failed');
   console.log(JSON.stringify(results.map(result => result.value), null, 2));
