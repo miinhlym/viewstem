@@ -43,6 +43,24 @@ function verifyAuthoringRun({ example: result, execution }, version) {
     repeatItems: array, repeatValue: text, repeatKey: text,
     queryInputs: inputs, renderInputs: inputs,
   });
+  const empty = { paths: [], builtIn: [], host: [] };
+  for (const [name, status] of [['functionExcluded', 'notSelected'], ['functionUnregistered', 'notRegistered']]) {
+    assert.deepEqual(result.partial[name], {
+      readyStatus: status, buttonStatus: 'available', paths: result.paths, collections: result.collections,
+      conditions: { topLevel: { paths: ['/ports/ready'], builtIn: [], host: ['isEnabled'] }, stringArgument: empty },
+    }, name);
+  }
+  for (const [name, status] of [['componentExcluded', 'notSelected'], ['componentUnregistered', 'notRegistered'],
+    ['textPortAbsent', 'available']]) {
+    assert.deepEqual(result.partial[name], {
+      readyStatus: 'available', buttonStatus: status, paths: result.paths, conditions: result.conditions,
+      collections: { ...result.collections, renderInputs: { whole: empty, value: empty } },
+    }, name);
+  }
+  assert.deepEqual(result.partial.sourceSchemasAbsent, {
+    readyStatus: 'available', buttonStatus: 'available', paths: result.paths, conditions: result.conditions,
+    collections: result.collections,
+  });
   assert.deepEqual(result.before.components.map(({id}) => id), ['app.Button', 'app.Chart']);
   assert.equal(result.before.components[0].ports.text.schema.type, 'string');
   assert.equal(result.before.components[0].events.click.schema.type, 'string');

@@ -251,10 +251,11 @@ export async function runAuthoringChecks(authoringExample) {
   const button = (id, schema) => component(id, {
     ports: { text: port(schema) }, slots: { icon: {} }, events: { click: { schema } },
   });
-  const registry = createRegistry({ functions: functions.map(fn => ({ ...fn, run: (...args) => {
+  const trackedFunctions = functions.map(fn => ({ ...fn, run: (...args) => {
     calls.cel++;
     return fn.run(...args);
-  } })) });
+  } }));
+  const registry = createRegistry({ functions: trackedFunctions });
   bindTestComponents(registry, [button('app.Button', text), button('app.Internal', text),
     component('Panel', { slots: { default: {} } }), component('Item', { ports: { value: port(true) } }),
     component('Text', { ports: { text: port(text) } })], set => defineResourceSet({
@@ -272,9 +273,28 @@ export async function runAuthoringChecks(authoringExample) {
       functions: [{ ...functions[0], inputs: [number], run: unexpected('cel') }],
     });
     const otherHost = getAuthoringContracts(other, selection);
+    const probe = (host, options = selection, ports = collectionPorts) => {
+      const { contracts, ...result } = authoringExample(host, inlineQuery, ports, options);
+      return {
+        ...result,
+        readyStatus: contracts.celFunctions.host.find(entry => entry.name === 'isReady')?.status ?? 'notSelected',
+        buttonStatus: contracts.components.find(entry => entry.id === 'app.Button')?.status ?? 'notSelected',
+      };
+    };
+    const partial = {
+      functionExcluded: probe(registry, { ...selection, celFunctions: selection.celFunctions.filter(name => name !== 'isReady') }),
+      functionUnregistered: probe(createRegistry({ componentContracts: [button('app.Button', text)],
+        functions: trackedFunctions.filter(fn => fn.name !== 'isReady') })),
+      componentExcluded: probe(registry, { ...selection, components: ['app.Internal'] }),
+      componentUnregistered: probe(createRegistry({ functions: trackedFunctions, componentContracts: [button('app.Chart', text)] })),
+      textPortAbsent: probe(createRegistry({ functions: trackedFunctions, componentContracts: [component('app.Button', {})] })),
+      sourceSchemasAbsent: probe(registry, selection, {
+        ...collectionPorts, handle: { kind: 'Query' }, unresolved: { kind: 'Value', typeRef: 'HostType' },
+      }),
+    };
     registry.registerComponentContract(button('app.Chart', text));
     const example = { ...suggestions, before, otherHost, after: getAuthoringContracts(registry, selection), calls: { ...calls },
-      frozen: Object.isFrozen(before.components[0].ports.text.schema),
+      frozen: Object.isFrozen(before.components[0].ports.text.schema), partial,
     };
     const http = await executeHttpSuggestions(example.paths);
     const conditions = await executeConditions(runtime, example.conditions);

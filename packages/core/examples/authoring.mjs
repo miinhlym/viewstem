@@ -79,12 +79,12 @@ function httpSuggestions(rules) {
 function conditionSuggestions(functions) {
   const rules = getAuthoringRules('Action');
   const pointer = '/$defs/If/properties/condition';
-  const stringArgument = functions.find(entry => entry.name === 'isReady').inputs[0];
+  const argumentType = functions.find(entry => entry.name === 'isReady')?.inputs[0]?.type;
   return {
     topLevel: suggest(rules, pointer, { functions, accepts: schema => schema.type === 'boolean',
       paths: [['/ports/ready', { type: 'boolean' }], ['/ports/label', { type: 'string' }]] }),
     stringArgument: suggest(rules, '/$defs/ValueCall/oneOf/2/properties/args/items', {
-      ancestors: [pointer], functions, accepts: schema => schema.type === stringArgument.type,
+      ancestors: [pointer], functions, accepts: schema => argumentType !== undefined && schema.type === argumentType,
     }),
   };
 }
@@ -92,7 +92,8 @@ function conditionSuggestions(functions) {
 function collectionSuggestions(functions, inputPort, ports) {
   const query = getAuthoringRules('Query');
   const view = getAuthoringRules('View');
-  const paths = Object.entries(ports).map(([name, port]) => [jsonPointer('ports', name), port.schema]);
+  const paths = Object.entries(ports).filter(([, port]) => port.schema !== undefined)
+    .map(([name, port]) => [jsonPointer('ports', name), port.schema]);
   const isArray = schema => schema.type === 'array';
   const hasField = (schema, name, type) => schema.type === 'object'
     && schema.required?.includes(name) && schema.properties?.[name]?.type === type;
@@ -103,11 +104,11 @@ function collectionSuggestions(functions, inputPort, ports) {
   const joinRow = joinRight + '/anyOf/0/items';
   const concatArray = '/$defs/Concat/properties/with/items';
   const repeatItems = '/$defs/Repeat/properties/items';
-  const inputs = (rules, owner, port) => {
+  const inputs = (rules, owner, type) => {
     const whole = '/$defs/' + owner + '/properties/inputs';
     return {
-      whole: candidates(rules, whole, schema => hasField(schema, 'text', port.type)),
-      value: candidates(rules, '/$defs/Inputs/anyOf/0/additionalProperties', schema => schema.type === port.type, [whole]),
+      whole: candidates(rules, whole, schema => type !== undefined && hasField(schema, 'text', type)),
+      value: candidates(rules, '/$defs/Inputs/anyOf/0/additionalProperties', schema => type !== undefined && schema.type === type, [whole]),
     };
   };
   // The example fills the label property in a Join row and a string item in each other array.
@@ -120,8 +121,8 @@ function collectionSuggestions(functions, inputPort, ports) {
     repeatItems: candidates(view, repeatItems, isArray),
     repeatValue: candidates(view, repeatItems + '/anyOf/0/items', isText),
     repeatKey: candidates(view, '/$defs/Repeat/properties/key', isText),
-    queryInputs: inputs(query, 'InlineQuerySource', ports.label.schema),
-    renderInputs: inputs(view, 'RenderRoot', inputPort),
+    queryInputs: inputs(query, 'InlineQuerySource', ports.label?.schema?.type),
+    renderInputs: inputs(view, 'RenderRoot', inputPort?.type),
   };
 }
 
@@ -133,6 +134,7 @@ export function authoringExample(registry, query, collectionPorts, selection) {
   const contracts = getAuthoringContracts(registry, selection);
   const functions = contracts.celFunctions.host.filter(entry => entry.status === 'available');
   const button = contracts.components.find(entry => entry.id === 'app.Button' && entry.status === 'available');
+  const textPort = button?.ports.text;
   return {
     paths: {
       topLevel: suggest(rules, queryInput(defs.Query.properties.spec.$ref), { paths: queryPaths(query) }).paths,
@@ -141,7 +143,7 @@ export function authoringExample(registry, query, collectionPorts, selection) {
       ...httpSuggestions(rules),
     },
     conditions: conditionSuggestions(functions),
-    collections: collectionSuggestions(functions, button.ports.text.schema, collectionPorts),
+    collections: collectionSuggestions(functions, textPort?.kind === 'Value' ? textPort.schema : undefined, collectionPorts),
     contracts,
   };
 }
