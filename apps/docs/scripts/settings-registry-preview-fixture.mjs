@@ -29,7 +29,13 @@ export const appRegistry = createRegistry().registerResourceSet(defineResourceSe
   resources: [settings('Save settings', 'production')],
   actions: [save.implement(() => { result.productionCalls++; })],
   components: [{
-    contract: { kind: 'Component', id: 'SaveButton', spec: { ports: { label: text }, events: { click: { schema: true } } } },
+    contract: {
+      kind: 'Component', id: 'SaveButton',
+      spec: {
+        ports: { label: text },
+        events: { click: { schema: { type: 'object', additionalProperties: false } } },
+      },
+    },
     connectorId: 'docs-fixture', implementation: {},
   }],
 }));

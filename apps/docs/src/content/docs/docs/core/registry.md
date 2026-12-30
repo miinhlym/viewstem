@@ -37,7 +37,7 @@ Registration rejects malformed fields, unsupported schemas and invalid reference
 
 `registry.fork(): Registry` synchronously copies the current registrations into a separate Registry. The copy includes set dependencies, code Component bindings, code Action handlers and their required capability declarations, and custom CEL functions. The registries share references to host implementations. Registration and replacement affect only the Registry receiving the call.
 
-For a new settings screen, call `candidate.registerResourceSet(settingsDraftSet)`. A different set object with an existing set ID still conflicts. This example edits an already registered `SettingsView` with a Save button at its root. Its `saveSettings` Action requires `settingsStorage`, so the preview Runtime supplies the editor's preview-only `previewStorage`.
+For a new settings screen, call `candidate.registerResourceSet(settingsDraftSet)`. A different set object with an existing set ID still conflicts. This example edits an already registered `SettingsView` with a Save button at its root. Its `saveSettings` Action requires `settingsStorage`, so the preview Runtime supplies the editor's preview-only `previewStorage`. The Save button's `click` event takes an empty object as its payload.
 
 ```js title="settings-registry-preview.mjs"
 import { createRuntime } from '@viewstem/core';
@@ -59,7 +59,7 @@ try {
   candidate.replaceResource({ resource: revisedSettingsView });
   await previewView.replace({ ref: 'SettingsView' }, { inputs });
   const saveButton = previewView.getSnapshot().roots[0];
-  await previewView.emit(saveButton, 'click', null);
+  await previewView.emit(saveButton, 'click', {});
 } finally {
   await previewRuntime.dispose();
 }

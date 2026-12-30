@@ -14,7 +14,7 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 
 ## createRuntime(options)
 
-Returns a `Runtime`. `options.registry`, when provided, must be a Registry issued by `createRegistry`. Alternatively supply registry creation options such as `resources` and `componentContracts`.
+Returns a `Runtime`. Pass a Registry returned by `createRegistry()` or [`registry.fork()`](../registry/#registry-fork) in `options.registry`. Alternatively supply registry creation options such as `resources` and `componentContracts`.
 
 | RuntimeOptions field | Type / default | Meaning |
 |---|---|---|

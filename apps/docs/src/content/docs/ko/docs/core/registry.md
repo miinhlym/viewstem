@@ -37,7 +37,7 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 
 `registry.fork(): Registry`는 호출 시점의 등록 구성을 별도 Registry로 동기 복사합니다. 셋 의존성, 코드 Component 바인딩, 코드 Action 핸들러와 필수 호스트 기능 선언, 사용자 CEL 함수도 이어받습니다. 두 Registry는 호스트 구현을 참조로 공유합니다. 등록과 교체는 호출한 Registry에만 반영됩니다.
 
-새 설정 화면은 `candidate.registerResourceSet(settingsDraftSet)`으로 추가합니다. 같은 셋 ID의 다른 객체는 충돌합니다. 이 예제는 루트에 저장 버튼이 있는 기존 `SettingsView`를 편집합니다. `saveSettings` Action이 `settingsStorage`를 요구하므로 미리보기 Runtime에 편집기 전용 `previewStorage`를 전달합니다.
+새 설정 화면은 `candidate.registerResourceSet(settingsDraftSet)`으로 추가합니다. 같은 셋 ID의 다른 객체는 충돌합니다. 이 예제는 루트에 저장 버튼이 있는 기존 `SettingsView`를 편집합니다. `saveSettings` Action이 `settingsStorage`를 요구하므로 미리보기 Runtime에 편집기 전용 `previewStorage`를 전달합니다. 저장 버튼의 `click` 이벤트에는 빈 객체를 전달합니다.
 
 ```js title="settings-registry-preview.mjs"
 import { createRuntime } from '@viewstem/core';
@@ -59,7 +59,7 @@ try {
   candidate.replaceResource({ resource: revisedSettingsView });
   await previewView.replace({ ref: 'SettingsView' }, { inputs });
   const saveButton = previewView.getSnapshot().roots[0];
-  await previewView.emit(saveButton, 'click', null);
+  await previewView.emit(saveButton, 'click', {});
 } finally {
   await previewRuntime.dispose();
 }

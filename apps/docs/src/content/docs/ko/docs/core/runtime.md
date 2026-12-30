@@ -15,7 +15,7 @@ import type { Runtime, RuntimeOptions, ViewSource, ViewOptions, InitialReport } 
 
 ## createRuntime(options)
 
-`Runtime`을 반환합니다. `options.registry`를 전달하려면 `createRegistry`로 만든 `Registry`를 사용하세요. `registry`를 생략하면 `resources`, `componentContracts` 등 [Registry 생성 옵션](../registry/#createregistry)을 직접 전달할 수 있습니다.
+`Runtime`을 반환합니다. `options.registry`에는 `createRegistry()` 또는 [`registry.fork()`](../registry/#registry-fork)가 반환한 `Registry`를 전달할 수 있습니다. `registry`를 생략하면 `resources`, `componentContracts` 등 [Registry 생성 옵션](../registry/#createregistry)을 직접 전달할 수 있습니다.
 
 | RuntimeOptions 필드 | 타입 / 기본값 | 의미 |
 |---|---|---|
