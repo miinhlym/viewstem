@@ -107,22 +107,20 @@ export async function checkBuiltDocs(browser) {
   try {
     await context.route('**/*', route => ['document', 'stylesheet'].includes(route.request().resourceType())
       ? route.continue() : route.abort());
-    await Promise.all(Array.from({ length: 2 }, async () => {
-      const page = await context.newPage();
-      await page.mouse.move(1, 1);
-      while (files.length) {
-        const file = files.pop();
-        const html = await readFile(new URL(file, dist), 'utf8');
-        if (!html.includes('sl-markdown-content')) continue;
-        const path = '/' + file.slice(0, -'index.html'.length);
-        const response = await page.goto(origin + path);
-        assert(response.ok() && await page.locator(prose).count(), path + ' missing documentation body');
-        const { links, copies } = await checkRestingPage(page);
-        totals.pages++;
-        totals.links += links;
-        totals.copies += copies;
-      }
-    }));
+    // Share Chromium with both hydrated locale checks without adding competing sweep tabs.
+    const page = await context.newPage();
+    await page.mouse.move(1, 1);
+    for (const file of files) {
+      const html = await readFile(new URL(file, dist), 'utf8');
+      if (!html.includes('sl-markdown-content')) continue;
+      const path = '/' + file.slice(0, -'index.html'.length);
+      const response = await page.goto(origin + path);
+      assert(response.ok() && await page.locator(prose).count(), path + ' missing documentation body');
+      const { links, copies } = await checkRestingPage(page);
+      totals.pages++;
+      totals.links += links;
+      totals.copies += copies;
+    }
     assert(totals.links && totals.copies, 'empty documentation sweep');
     return { restingDocs: totals };
   } finally { await context.close(); }
