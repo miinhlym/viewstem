@@ -11,13 +11,13 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| Query | `queryRef` 또는 `spec`, `inputs` | [예제 열기](/ko/examples/query-on-click/) |
-| Variable | `variableRef` 또는 `spec`, `inputs` | [예제 열기](/ko/examples/action-variable/) |
-| Action | `actionRef` 또는 `spec`, `inputs` | [예제 열기](/ko/examples/action-output/) |
-| SetState | `target`, `value` | [예제 열기](/ko/examples/set-state/) |
-| RefreshQuery | `target` | [예제 열기](/ko/examples/refresh-query/) |
-| If | `condition`, `then`, `else` | [예제 열기](/ko/examples/action-branch/) |
-| Assert | `condition`, `message` | [예제 열기](/ko/examples/action-assert/) |
+| Query | `queryRef` 또는 `spec`, `inputs` | <a class="doc-example-action" href="/ko/examples/query-on-click/">예제 열기</a> |
+| Variable | `variableRef` 또는 `spec`, `inputs` | <a class="doc-example-action" href="/ko/examples/action-variable/">예제 열기</a> |
+| Action | `actionRef` 또는 `spec`, `inputs` | <a class="doc-example-action" href="/ko/examples/action-output/">예제 열기</a> |
+| SetState | `target`, `value` | <a class="doc-example-action" href="/ko/examples/set-state/">예제 열기</a> |
+| RefreshQuery | `target` | <a class="doc-example-action" href="/ko/examples/refresh-query/">예제 열기</a> |
+| If | `condition`, `then`, `else` | <a class="doc-example-action" href="/ko/examples/action-branch/">예제 열기</a> |
+| Assert | `condition`, `message` | <a class="doc-example-action" href="/ko/examples/action-assert/">예제 열기</a> |
 
 ## 독립 리소스 예제
 

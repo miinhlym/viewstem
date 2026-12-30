@@ -11,12 +11,12 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| 중첩 Query 소스 | `queryRef` / `query`, 부모 `inputs` | [두 형태 실행하기](/ko/examples/query-sources/) |
-| HTTP 소스 | `datasourceRef` / `datasource`, `request` | [Datasource 참조 실행](/ko/examples/http-datasource/) · [두 구조 비교](/ko/docs/dsl/datasources/#참조와-인라인-사용) |
-| Concat | `kind`, `with` | [예제 열기](/ko/examples/query-concat/) |
-| Join | `kind`, `right`, `on`, `mode` | [예제 열기](/ko/examples/query-join/) |
-| `QueryUse` | `queryRef` / `query`, `inputs`, `executeWhen` | [참조형](/ko/examples/query-ref/) · [입력이 있는 인라인](/ko/examples/query-inputs/) · [실행 조건](/ko/examples/query-gate/) |
-| 갱신 | `refresh`, `intervalMs`, `autoRefreshWhen` | [수동 갱신](/ko/examples/refresh-query/) · [주기 갱신](/ko/examples/query-polling/) |
+| 중첩 Query 소스 | `queryRef` / `query`, 부모 `inputs` | <a class="doc-example-action" href="/ko/examples/query-sources/">두 형태 실행하기</a> |
+| HTTP 소스 | `datasourceRef` / `datasource`, `request` | <a class="doc-example-action" href="/ko/examples/http-datasource/">Datasource 참조 실행</a> · [두 구조 비교](/ko/docs/dsl/datasources/#참조와-인라인-사용) |
+| Concat | `kind`, `with` | <a class="doc-example-action" href="/ko/examples/query-concat/">예제 열기</a> |
+| Join | `kind`, `right`, `on`, `mode` | <a class="doc-example-action" href="/ko/examples/query-join/">예제 열기</a> |
+| `QueryUse` | `queryRef` / `query`, `inputs`, `executeWhen` | <a class="doc-example-action" href="/ko/examples/query-ref/">참조형</a> · <a class="doc-example-action" href="/ko/examples/query-inputs/">입력이 있는 인라인</a> · <a class="doc-example-action" href="/ko/examples/query-gate/">실행 조건</a> |
+| 갱신 | `refresh`, `intervalMs`, `autoRefreshWhen` | <a class="doc-example-action" href="/ko/examples/refresh-query/">수동 갱신</a> · <a class="doc-example-action" href="/ko/examples/query-polling/">주기 갱신</a> |
 
 ## 독립 리소스 예제
 

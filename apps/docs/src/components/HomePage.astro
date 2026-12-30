@@ -141,8 +141,8 @@ await screen.ready;`;
             <h2 id="integration-title">{text.integration.title}</h2>
             <p>{text.integration.description}</p>
             <div class="integration-actions">
-              <Button variant="link" href={`${docs}quickstart/`}>{text.start}</Button>
-              <Button variant="link" href={`${docs}reference/`}>{text.reference}</Button>
+              <Button variant="link" class="underline" href={`${docs}quickstart/`}>{text.start}</Button>
+              <Button variant="link" class="underline" href={`${docs}reference/`}>{text.reference}</Button>
             </div>
           </div>
           <figure class="integration-code" data-motion-enter>
@@ -160,7 +160,7 @@ await screen.ready;`;
       <section class="home-shell section-pad examples" id="examples" aria-labelledby="examples-title" tabindex="-1">
         <div class="examples-heading">
           <h2 id="examples-title">{text.examples.title}</h2>
-          <Button variant="link" href={`${home}examples/`}>{text.examples.all(lessons.length)}</Button>
+          <Button variant="link" class="underline" href={`${home}examples/`}>{text.examples.all(lessons.length)}</Button>
         </div>
         <ul role="list">
           {text.examples.featured.map(([id, title, description]) => (

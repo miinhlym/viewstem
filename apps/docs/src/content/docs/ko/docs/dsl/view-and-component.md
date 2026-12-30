@@ -11,14 +11,14 @@ sidebar:
 
 | 구성 | 주요 필드 | 실행 예제 |
 | --- | --- | --- |
-| Node / inputs | `componentRef` / `component`, `inputs` | [예제 열기](/ko/examples/component-inputs/) |
-| Inline Component | `component`, `ports` | [예제 열기](/ko/examples/inline-component/) |
-| Registered Component | `componentRef` | [예제 열기](/ko/examples/reusable-component/) |
-| Slots | `slots`, `@path` | [예제 열기](/ko/examples/forward-slot/) |
-| Event / emit | `events`, `on`, `emit`, `payload` | [예제 열기](/ko/examples/component-event/) |
-| Condition | `when` | [예제 열기](/ko/examples/conditions/) |
-| Repeat | `items`, `as`, `key` | [예제 열기](/ko/examples/repeat/) |
-| Component State | `states` | [예제 열기](/ko/examples/component-state/) |
+| Node / inputs | `componentRef` / `component`, `inputs` | <a class="doc-example-action" href="/ko/examples/component-inputs/">예제 열기</a> |
+| Inline Component | `component`, `ports` | <a class="doc-example-action" href="/ko/examples/inline-component/">예제 열기</a> |
+| Registered Component | `componentRef` | <a class="doc-example-action" href="/ko/examples/reusable-component/">예제 열기</a> |
+| Slots | `slots`, `@path` | <a class="doc-example-action" href="/ko/examples/forward-slot/">예제 열기</a> |
+| Event / emit | `events`, `on`, `emit`, `payload` | <a class="doc-example-action" href="/ko/examples/component-event/">예제 열기</a> |
+| Condition | `when` | <a class="doc-example-action" href="/ko/examples/conditions/">예제 열기</a> |
+| Repeat | `items`, `as`, `key` | <a class="doc-example-action" href="/ko/examples/repeat/">예제 열기</a> |
+| Component State | `states` | <a class="doc-example-action" href="/ko/examples/component-state/">예제 열기</a> |
 
 ## 독립 리소스 예제
 

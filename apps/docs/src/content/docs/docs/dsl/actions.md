@@ -11,13 +11,13 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Query | `queryRef` or `spec`, `inputs` | [Open example](/examples/query-on-click/) |
-| Variable | `variableRef` or `spec`, `inputs` | [Open example](/examples/action-variable/) |
-| Action | `actionRef` or `spec`, `inputs` | [Open example](/examples/action-output/) |
-| SetState | `target`, `value` | [Open example](/examples/set-state/) |
-| RefreshQuery | `target` | [Open example](/examples/refresh-query/) |
-| If | `condition`, `then`, `else` | [Open example](/examples/action-branch/) |
-| Assert | `condition`, `message` | [Open example](/examples/action-assert/) |
+| Query | `queryRef` or `spec`, `inputs` | <a class="doc-example-action" href="/examples/query-on-click/">Open example</a> |
+| Variable | `variableRef` or `spec`, `inputs` | <a class="doc-example-action" href="/examples/action-variable/">Open example</a> |
+| Action | `actionRef` or `spec`, `inputs` | <a class="doc-example-action" href="/examples/action-output/">Open example</a> |
+| SetState | `target`, `value` | <a class="doc-example-action" href="/examples/set-state/">Open example</a> |
+| RefreshQuery | `target` | <a class="doc-example-action" href="/examples/refresh-query/">Open example</a> |
+| If | `condition`, `then`, `else` | <a class="doc-example-action" href="/examples/action-branch/">Open example</a> |
+| Assert | `condition`, `message` | <a class="doc-example-action" href="/examples/action-assert/">Open example</a> |
 
 ## Standalone resource example
 

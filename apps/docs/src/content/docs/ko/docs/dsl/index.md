@@ -13,13 +13,13 @@ Viewstem JSON을 작성하거나 검토할 때 이 레퍼런스를 사용하세�
 
 | 리소스 | 전체 스키마 | 최소 예제 |
 | --- | --- | --- |
-| View | [JSON Schema](/ko/docs/dsl/view-and-component/#view-json-schema) | [예제 열기](/ko/docs/dsl/view-and-component/#view-json-example) |
-| Component | [JSON Schema](/ko/docs/dsl/view-and-component/#component-json-schema) | [예제 열기](/ko/docs/dsl/view-and-component/#component-json-example) |
-| Variable | [JSON Schema](/ko/docs/dsl/state-and-ports/#variable-json-schema) | [예제 열기](/ko/docs/dsl/state-and-ports/#독립-리소스-예제) |
-| Query | [JSON Schema](/ko/docs/dsl/queries/#query-json-schema) | [예제 열기](/ko/docs/dsl/queries/#독립-리소스-예제) |
-| Datasource | [JSON Schema](/ko/docs/dsl/datasources/#datasource-json-schema) | [예제 열기](/ko/docs/dsl/datasources/#독립-리소스-예제) |
-| Action | [JSON Schema](/ko/docs/dsl/actions/#action-json-schema) | [예제 열기](/ko/docs/dsl/actions/#독립-리소스-예제) |
-| Type | [JSON Schema](/ko/docs/dsl/types/#type-json-schema) | [예제 열기](/ko/docs/dsl/types/#독립-리소스-예제) |
+| View | [JSON Schema](/ko/docs/dsl/view-and-component/#view-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/view-and-component/#view-json-example">예제 열기</a> |
+| Component | [JSON Schema](/ko/docs/dsl/view-and-component/#component-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/view-and-component/#component-json-example">예제 열기</a> |
+| Variable | [JSON Schema](/ko/docs/dsl/state-and-ports/#variable-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/state-and-ports/#독립-리소스-예제">예제 열기</a> |
+| Query | [JSON Schema](/ko/docs/dsl/queries/#query-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/queries/#독립-리소스-예제">예제 열기</a> |
+| Datasource | [JSON Schema](/ko/docs/dsl/datasources/#datasource-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/datasources/#독립-리소스-예제">예제 열기</a> |
+| Action | [JSON Schema](/ko/docs/dsl/actions/#action-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/actions/#독립-리소스-예제">예제 열기</a> |
+| Type | [JSON Schema](/ko/docs/dsl/types/#type-json-schema) | <a class="doc-example-action" href="/ko/docs/dsl/types/#독립-리소스-예제">예제 열기</a> |
 
 | 찾아볼 항목 | 레퍼런스 |
 | --- | --- |

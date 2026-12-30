@@ -11,7 +11,7 @@ Each link opens runnable JSON with its required resources, inputs, and expected 
 
 | Form | Key fields | Runnable example |
 | --- | --- | --- |
-| Type reference | `typeRef`, `schema`, `enum` | [Open example](/examples/shared-type/) |
+| Type reference | `typeRef`, `schema`, `enum` | <a class="doc-example-action" href="/examples/shared-type/">Open example</a> |
 
 ## Standalone resource example
 
