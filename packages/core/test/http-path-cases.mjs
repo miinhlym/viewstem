@@ -68,8 +68,62 @@ add('base-missing-is-not-fallback', p => { p.inputs.config = {}; p.request.baseU
 add('base-cross-origin-denied', p => { p.inputs.url = 'http://denied.invalid/v1'; p.datasource.baseUrl = ref('/ports/url'); }, null, 'EXECUTION_BLOCKED');
 add('login-base-override', p => { login(p); p.inputs.url = base + '/auth'; p.datasource.auth.request.baseUrl = ref('/ports/url'); }, f => equal(f.calls[0].path, '/v1/auth/login'));
 add('login-base-fallback', p => { login(p); p.inputs.url = base; p.datasource.baseUrl = ref('/ports/url'); }, f => equal(f.calls.map(c => c.path), ['/v1/login', '/v1/data']));
-for (const field of ['baseUrl', 'method', 'path']) {
-  add(`address-secret-denial/${field}`, p => { p.datasource.secrets = { x: 'ref' }; p.request[field] = ref('/secrets/x'); }, null, 'REFERENCE_NOT_FOUND');
+const secret = ref('/secrets/x');
+const noSecretReads = f => equal(f.secrets.length, 0);
+for (const location of ['request.baseUrl', 'request.method', 'request.path', 'datasource.baseUrl',
+  'datasource.auth.request', 'datasource.auth.request.baseUrl', 'datasource.auth.request.method', 'datasource.auth.request.path']) {
+  const field = location.split('.');
+  // Preserve the original case IDs for normal request addresses.
+  add('address-secret-denial/' + location.replace(/^request\./, ''), p => {
+    if (field[1] === 'auth') login(p);
+    p.datasource.secrets = { x: 'ref' };
+    set(p, field, secret);
+  }, noSecretReads, 'REFERENCE_NOT_FOUND');
+}
+const loginWithTokenBase = p => { login(p); p.datasource.baseUrl = ref('/auth/token'); };
+add('login-base-no-token', loginWithTokenBase, noSecretReads, 'REFERENCE_NOT_FOUND');
+add('login-base-token-with-override', p => {
+  loginWithTokenBase(p);
+  p.datasource.auth.request.baseUrl = base;
+  p.datasource.auth.token = base + '/authenticated';
+}, f => {
+  equal(f.calls.map(c => c.path), ['/v1/login', '/v1/authenticated/data']);
+  noSecretReads(f);
+});
+add('authorized-data-address-uses-token', p => {
+  login(p);
+  p.datasource.auth.token = '/data';
+  p.request.path = ref('/auth/token');
+}, f => {
+  equal(f.calls.map(c => c.path), ['/v1/login', '/v1/data']);
+  noSecretReads(f);
+});
+for (const stage of ['request', 'login']) {
+  add(`authorized-${stage}-header-secret`, p => {
+    if (stage === 'login') login(p);
+    p.datasource.secrets = { x: 'ref' };
+    (stage === 'login' ? p.datasource.auth.request : p.request).headers = { 'X-Probe': secret };
+  }, f => {
+    equal(f.calls[0].headers['x-probe'], 'fixture-secret');
+    equal(f.calls.length, stage === 'login' ? 2 : 1);
+    equal(f.secrets.map(entry => entry.destination), [base + (stage === 'login' ? '/login' : '/data')]);
+  });
+}
+const concat = value => ({ '@call': 'concat', args: [value] });
+add('address-built-in-call', p => { p.request.path = concat('/data'); }, f => equal(f.calls[0].path, '/v1/data'));
+add('address-host-call', p => { p.request.path = { '@call': 'customPath', args: [] }; }, null, 'INVALID_EXPRESSION');
+for (const call of [concat('/login'), { '@call': 'formatString', args: { value: '/login' } }]) {
+  add(`login-request-call/${call['@call']}`, p => { login(p); p.datasource.auth.request = call; }, null, 'INVALID_DEFINITION');
+}
+for (const owner of ['datasource', 'request']) for (const field of ['headers', 'params']) {
+  const location = `${owner}.${field}`;
+  for (const [kind, value] of [['call', concat('fixture')], ['scalar', ref('/ports/label')]]) {
+    add(`whole-map/${location}/${kind}`, p => { p.inputs.label = 'fixture'; p[owner][field] = value; }, null, 'INVALID_DEFINITION');
+  }
+  const header = field === 'headers';
+  add(`map-member-call/${location}`, p => { p[owner][field] = { probe: concat('fixture') }; }, f => {
+    equal(header ? f.calls[0].headers.probe : f.calls[0].query, header ? 'fixture' : [['probe', 'fixture']]);
+  });
 }
 const keys = ['', 'a/b', '~', '~1', '~~/', '01', 'length', '__proto__', 'constructor', 'toString', '한글', '😀'];
 for (const [i, key] of keys.entries()) {
@@ -157,7 +211,8 @@ export async function runPathAudit(createHttpProbe) {
       if (test.error) {
         equal(error?.code, test.error); equal(calls.length, test.requests);
         equal(Object.keys(error).sort(), ['code', 'message']);
-      } else { equal(error, undefined); await test.verify?.({ calls, secrets, authorities, result }); }
+      } else equal(error, undefined);
+      await test.verify?.({ calls, secrets, authorities, result });
     } catch (caught) { failure = caught.message ?? String(caught); }
     results.push({ id: test.id, passed: !failure, requests: calls.length, secretReads: secrets.length, ...(failure ? { failure, actualCode: error?.code } : {}) });
   }

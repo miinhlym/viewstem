@@ -55,6 +55,8 @@ import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 
 정확한 타입·필드는 패키지의 `dist/index.d.ts`, `dist/http.d.ts`, `dist/cel.d.ts`를 따릅니다. Registry/Store/View 및 State/Query 핸들은 라이브러리가 발급한 객체입니다. JSON 값으로 직렬화하거나 일반 객체로 모사하지 않습니다. Value는 원본을 격리하고 읽기 전용으로 전달합니다. Set/Map은 native 정체성·동등성 계약을 유지하며 HTTP 계획 입력에서만 배열/엔트리 쌍으로 변환합니다.
 
+편집기는 `getAuthoringRules(kind)`로 리소스 스키마와 표현식 규칙을 조회하고, `getAuthoringContracts(registry, options)`로 호스트가 공개한 Component·CEL 계약을 조회할 수 있습니다. [작성 규칙과 계약 조회](https://viewstem.miinhlym.workers.dev/ko/docs/core/registry/#authoring)를 참고하세요.
+
 ## 호스트 연결
 
 React 19에서 기존 View를 연결하거나 JSX로 새 View를 만들려면 [React 어댑터](https://viewstem.miinhlym.workers.dev/ko/docs/react/)를 사용하세요. 연결자 작성자는 `@viewstem/core/renderer`의 `equalComponentInputs(contract, a, b)`로 준비된 입력을 비교할 수 있습니다. Value는 Core의 값 동등성으로, State와 Query는 연결 대상으로 비교합니다.

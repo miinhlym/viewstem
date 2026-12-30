@@ -263,6 +263,73 @@ export interface Registry {
 }
 export interface RegistryOptions { readonly resources?: readonly AnyResource[]; readonly componentContracts?: readonly ComponentContract[]; readonly functions?: readonly CelFunction[] }
 export function createRegistry(options?: readonly AnyResource[] | RegistryOptions): Registry;
+
+export type AuthoringExpressionRule = {
+  readonly schemaPointer: string;
+  readonly contextPointer?: string;
+} & (
+  | { readonly syntax: 'cel' }
+  | { readonly syntax: 'path'; readonly pathRoots: readonly string[] }
+  | {
+      readonly syntax: 'template';
+      readonly pathRoots: readonly string[];
+      readonly calls: { readonly builtIn: readonly string[]; readonly host: boolean };
+      readonly conditionalRoots?: { readonly auth: 'datasourceAuth' };
+    }
+);
+export interface AuthoringRules {
+  readonly coreVersion: string;
+  readonly schema: Readonly<Record<string, JsonValue>>;
+  readonly expressionRules: readonly AuthoringExpressionRule[];
+}
+export function getAuthoringRules(kind: ResourceKind): AuthoringRules;
+
+export interface AuthoringContractSelection {
+  readonly components?: readonly string[];
+  readonly celFunctions?: readonly string[];
+}
+export type AuthoringComponentPort = {
+  readonly required: boolean;
+  readonly hasDefault: boolean;
+} & (
+  | { readonly kind: 'Value' | 'State'; readonly schema: Schema }
+  | { readonly kind: 'Query'; readonly schema?: never }
+);
+export type AuthoringComponent = {
+  readonly id: string;
+} & (
+  | { readonly status: 'notRegistered' }
+  | {
+      readonly status: 'available';
+      readonly name?: string;
+      readonly ports: Readonly<Record<string, AuthoringComponentPort>>;
+      readonly slots: Readonly<Record<string, { readonly required: boolean }>>;
+      readonly events: Readonly<Record<string, { readonly schema: Schema }>>;
+    }
+);
+export interface AuthoringBuiltInCelFunction {
+  readonly name: string;
+  readonly kind: 'function' | 'macro';
+  readonly receiver?: string;
+  readonly inputs: readonly string[];
+  readonly output: string;
+}
+export type AuthoringHostCelFunction = {
+  readonly name: string;
+} & (
+  | { readonly status: 'notRegistered' }
+  | { readonly status: 'available'; readonly inputs: readonly Schema[]; readonly output: Schema }
+);
+export interface AuthoringContracts {
+  readonly coreVersion: string;
+  readonly components: readonly AuthoringComponent[];
+  readonly celFunctions: {
+    readonly builtIn: readonly AuthoringBuiltInCelFunction[];
+    readonly host: readonly AuthoringHostCelFunction[];
+  };
+}
+export function getAuthoringContracts(registry: Registry, options?: AuthoringContractSelection): AuthoringContracts;
+
 export type ViewSource = (ViewSpec & { readonly ref?: never }) | { readonly ref: string; readonly render?: never };
 export interface ViewOptions {
   readonly inputs?: Readonly<Record<string, unknown>>;

@@ -21,6 +21,16 @@ type JsonValue = null | boolean | number | string
 
 | Public name | Detailed reference |
 |---|---|
+| <a id="getauthoringrules"></a>`getAuthoringRules` | [Registry](/docs/core/registry/#authoring) |
+| <a id="getauthoringcontracts"></a>`getAuthoringContracts` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringrules"></a>`AuthoringRules` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringexpressionrule"></a>`AuthoringExpressionRule` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringcontractselection"></a>`AuthoringContractSelection` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringcontracts"></a>`AuthoringContracts` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringcomponent"></a>`AuthoringComponent` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringcomponentport"></a>`AuthoringComponentPort` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringbuiltincelfunction"></a>`AuthoringBuiltInCelFunction` | [Registry](/docs/core/registry/#authoring) |
+| <a id="authoringhostcelfunction"></a>`AuthoringHostCelFunction` | [Registry](/docs/core/registry/#authoring) |
 | <a id="resourceset"></a>`ResourceSet` | [registry](/docs/core/registry/#resource-sets) |
 | <a id="defineresourceset"></a>`defineResourceSet` | [registry](/docs/core/registry/#resource-sets) |
 | <a id="definecodeaction"></a>`defineCodeAction` | [registry](/docs/core/registry/#code-actions) |

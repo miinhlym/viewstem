@@ -16,6 +16,50 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 
 `createRegistry(options?) → Registry` accepts either an `AnyResource[]` or `{ resources?: AnyResource[], componentContracts?: ComponentContract[], functions?: CelFunction[] }`. Both lists default to empty. Resources are JSON declarations; custom CEL functions are trusted synchronous functions registered separately. Resource identity is the pair `(kind, id)`, so different kinds can share an ID. IDs must be nonempty strings.
 
+<a id="authoring"></a>
+
+## Authoring lookups
+
+Use the same library release as the host when supplying rules, autocomplete, or contract details to an editor.
+
+```ts
+import { getAuthoringRules, getAuthoringContracts } from '@viewstem/core';
+
+const { schema, expressionRules } = getAuthoringRules('Query');
+const contracts = getAuthoringContracts(runtime.registry, {
+  components: ['app.Button'],
+  celFunctions: ['formatLabel'],
+});
+```
+
+During schema traversal, keep the original field location and the location reached through `$ref`. Match `schemaPointer` against the locations visited at the cursor. Match `contextPointer` against the enclosing locations, starting with the nearest. In a Query's referenced HTTP source, the rule for the whole headers object is attached to the original field. The rule for an individual header value is inside the referenced definition.
+
+```js title="authoring-schema-locations.mjs"
+import { getAuthoringRules } from '@viewstem/core';
+
+const { schema, expressionRules } = getAuthoringRules('Query');
+const field = '/$defs/HttpRequest/properties/headers';
+const definition = schema.$defs.HttpRequest.properties.headers.$ref.slice(1);
+const context = '/$defs/ReferencedHttpSource/properties/request';
+const ruleAt = schemaPointer => expressionRules.find(rule =>
+  rule.schemaPointer === schemaPointer && rule.contextPointer === context);
+
+console.log(ruleAt(field)?.pathRoots.join(', ')); // ports, auth
+console.log(ruleAt(definition)); // undefined
+console.log(ruleAt(definition + '/anyOf/1/additionalProperties')?.pathRoots.join(', ')); // ports, secrets, auth
+```
+
+- `getAuthoringRules(kind)` works independently of the Registry. `schema` is the same structural JSON Schema offered in the [DSL reference](../../dsl/).
+- `syntax` distinguishes a template, a direct path and a CEL expression. For example, `/$defs/Transform/properties/input` provides the `ports` and `sources` path roots. Combine these roots with the names in the current declaration. An inline Query has its own ports and sources.
+- HTTP rules follow the default executor. A Login request expression takes a path to a request object. For whole headers or params, suggest paths to objects whose entries fit the field. For individual values, suggest paths of the appropriate value type and the listed built-in calls. Secret paths are available in individual header or param values and in the body after destination approval. Include `auth` only where `conditionalRoots` allows it and the selected Datasource declares authentication. Login can use the shared Datasource `baseUrl` before a token exists, so its candidates use ports.
+- At a Boolean condition, suggest only paths and calls with a Boolean result. Use the declared output from the host function contract. Inside a host call's arguments, use the argument rule scoped to that condition and the declared input type. For example, a string argument can use `concat` or `formatString` inside a Boolean-returning call.
+- In templates, `concat` and `formatString` always refer to the string-returning built-ins, including when the host publishes a CEL function with the same name.
+- Suggest array-valued paths and calls for `Join.right`, each entry in `Concat.with`, and `Repeat.items`. `Join.right` needs records containing the join keys. A property inside a row or a value inside a `Concat` or `Repeat` array can use a string expression when it fits. `Repeat.key` takes a string or finite number.
+- For a whole [`inputs` mapping](../../dsl/values/#inputexpressions), suggest an object expression whose result includes every required input, contains only declared input names, and supplies values that match the receiving port schemas. For an individual value, use the contract of the receiving port being edited. Bind State and Query handles by name with direct paths.
+- `getAuthoringContracts(registry, options?)` returns the specified Component IDs and host CEL names plus the public built-in CEL inventory. The host sets the lists for each recipient. A selected but absent entry has `status: 'notRegistered'`. A name outside the selection has no published contract in that response.
+- Component entries describe their named ports, slots and events. Type references are resolved against that Registry. `hasDefault` reports whether the host registered a default for the port. The port default value stays with the host. Schema annotations such as `schema.default` and `schema.examples` remain visible in the response and serve as metadata. Built-in CEL entries describe each overload, including receiver types and macros. Host CEL entries provide input and output schemas as declared on registration.
+- Both results include `coreVersion` and are deeply read-only, serializable snapshots. Call again to see Registry updates. A malformed input fails with `INVALID_DEFINITION` and a location. Use the existing Registry to validate completed definitions.
+
 ## Registration methods
 
 | Method | Parameters and result | Behavior |

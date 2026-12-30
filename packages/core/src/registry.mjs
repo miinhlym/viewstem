@@ -1,6 +1,7 @@
 import { compileSchema, equal } from './schema.mjs';
 import { compilePorts, sameContract } from './ports.mjs';
 import { validateTemplate, pointerKeys, formatParts } from './expressions.mjs';
+import { expressionScopes as scopes } from './expression-scopes.mjs';
 import { compileCel } from './cel/index.mjs';
 import { prepareHeaders } from './http/headers.mjs';
 import { fail, safeError } from './errors.mjs';
@@ -137,7 +138,8 @@ export class Registry {
     if (resources.length || contracts.length) this.#register(resources, contracts);
   }
   get functions() { return this.#functions; }
-  get(kind, id) { return this.#definitions.get(key(kind, id)) ?? fail('REFERENCE_NOT_FOUND'); }
+  findDefinition(kind, id) { return this.#definitions.get(key(kind, id)); }
+  get(kind, id) { return this.findDefinition(kind, id) ?? fail('REFERENCE_NOT_FOUND'); }
   list(filter) {
     const matches = definition => filter === undefined || (typeof filter === 'string' ? definition.kind === filter
       : typeof filter === 'function' ? filter(definition) : Object.entries(object(filter)).every(([field, value]) => definition[field] === value));
@@ -499,7 +501,7 @@ export class Registry {
     if (spec.kind !== 'Http' || !own(spec, 'baseUrl')) invalid();
     const declarations = { secrets: map(spec.secrets), auth: spec.auth ? { token: true } : {} };
     for (const field of ['baseUrl', 'headers', 'params']) if (own(spec, field)) {
-      this.#expression(spec[field], ['ports', 'secrets', 'auth'], declarations, nestedAt(origin, field));
+      this.#expression(spec[field], scopes.http, declarations, nestedAt(origin, field));
     }
     if (!dynamic(spec.baseUrl) && typeof spec.baseUrl !== 'string') invalid();
     this.#httpMaps(spec);
@@ -507,8 +509,8 @@ export class Registry {
     if (own(spec, 'auth')) {
       fields(spec.auth, ['kind', 'request', 'token']);
       if (spec.auth.kind !== 'Login' || !own(spec.auth, 'token')) invalid();
-      this.#request(spec.auth.request, ['ports', 'secrets'], true, declarations, nestedAt(origin, 'auth', 'request'));
-      this.#expression(spec.auth.token, ['response'], undefined, nestedAt(origin, 'auth', 'token'));
+      this.#request(spec.auth.request, scopes.loginRequest, true, declarations, nestedAt(origin, 'auth', 'request'));
+      this.#expression(spec.auth.token, scopes.loginToken, undefined, nestedAt(origin, 'auth', 'token'));
     }
   }
   #query(spec, context, origin) {
@@ -521,11 +523,11 @@ export class Registry {
       const query = own(source, 'queryRef') || own(source, 'query');
       fields(source, query ? ['queryRef', 'query', 'inputs'] : ['datasourceRef', 'datasource', 'request']);
       const target = this.#pair(source, query ? 'Query' : 'Datasource', query ? 'queryRef' : 'datasourceRef', query ? 'query' : 'datasource', context, sourceAt);
-      if (query) this.#inputs(optional(source, 'inputs'), target, ['ports'], { ports: declarations.ports }, nestedAt(sourceAt, 'inputs'));
-      else this.#request(source.request, ['ports', 'secrets', 'auth'], false,
+      if (query) this.#inputs(optional(source, 'inputs'), target, scopes.portsOnly, { ports: declarations.ports }, nestedAt(sourceAt, 'inputs'));
+      else this.#request(source.request, scopes.http, false,
         { ports: declarations.ports, secrets: map(target.secrets), auth: target.auth ? { token: true } : {} }, nestedAt(sourceAt, 'request'));
     }
-    this.#expression(spec.transform.input, ['ports', 'sources'], declarations, nestedAt(origin, 'transform', 'input'));
+    this.#expression(spec.transform.input, scopes.queryTransform, declarations, nestedAt(origin, 'transform', 'input'));
     const steps = own(spec.transform, 'steps') ? spec.transform.steps : [];
     if (!Array.isArray(steps)) invalid();
     for (const [index, step] of steps.entries()) {
@@ -533,12 +535,12 @@ export class Registry {
       const stepAt = nestedAt(origin, 'transform', 'steps', index);
       if (step.kind === 'Concat') {
         fields(step, ['kind', 'with']); if (!Array.isArray(step.with)) invalid();
-        this.#expression(step.with, ['ports', 'sources'], declarations, nestedAt(stepAt, 'with'));
+        this.#expression(step.with, scopes.queryTransform, declarations, nestedAt(stepAt, 'with'));
       } else if (step.kind === 'Join') {
         fields(step, ['kind', 'right', 'mode', 'on']);
         if (!own(step, 'right') || !['left', 'right', 'inner'].includes(own(step, 'mode') ? step.mode : 'left') || !Array.isArray(step.on) || !step.on.length) invalid();
         for (const pair of step.on) { fields(pair, ['left', 'right']); if (typeof pair.left !== 'string' || typeof pair.right !== 'string') invalid(); }
-        this.#expression(step.right, ['ports', 'sources'], declarations, nestedAt(stepAt, 'right'));
+        this.#expression(step.right, scopes.queryTransform, declarations, nestedAt(stepAt, 'right'));
       } else invalid();
     }
   }
@@ -552,7 +554,7 @@ export class Registry {
     const target = (value, kind, targetAt) => {
       fields(value, ['@path']); if (!own(value, '@path')) invalid();
       const parts = pointerKeys(value['@path']);
-      if (parts.length !== 2 || parts[0] !== 'ports') invalid();
+      if (parts.length !== 2 || !scopes.portsOnly.includes(parts[0])) invalid();
       if (!own(ports, parts[1])) missingReference('port', parts[1], nestedAt(targetAt, '@path'));
       if (ports[parts[1]].kind !== kind) invalid();
     };
@@ -568,7 +570,7 @@ export class Registry {
           const reference = `${step.kind.toLowerCase()}Ref`;
           fields(step, ['id', 'kind', reference, 'spec', 'inputs']);
           const child = this.#pair(step, step.kind, reference, 'spec', context, stepAt);
-          this.#inputs(optional(step, 'inputs'), child, ['ports', 'steps'], declarations, nestedAt(stepAt, 'inputs'));
+          this.#inputs(optional(step, 'inputs'), child, scopes.action, declarations, nestedAt(stepAt, 'inputs'));
           for (const [input, value] of decodedEntries(optional(step, 'inputs'))) {
             const kind = child.ports?.[input]?.kind;
             if (kind === 'State' || kind === 'Query') target(value, kind, nestedAt(stepAt, 'inputs', input));
@@ -576,19 +578,19 @@ export class Registry {
           if (own(step, 'id') && (step.kind !== 'Action' || own(child, 'output'))) completed[step.id] = true;
         } else if (step.kind === 'If') {
           fields(step, ['id', 'kind', 'condition', 'then', 'else']); if (!own(step, 'condition')) invalid();
-          this.#expression(step.condition, ['ports', 'steps'], declarations, nestedAt(stepAt, 'condition'));
+          this.#expression(step.condition, scopes.action, declarations, nestedAt(stepAt, 'condition'));
           if (!hasExpression(step.condition) && typeof step.condition !== 'boolean') invalid();
           walk(step.then, nestedAt(stepAt, 'then'), completed);
           if (own(step, 'else')) walk(step.else, nestedAt(stepAt, 'else'), completed);
         } else if (step.kind === 'Assert') {
           fields(step, ['id', 'kind', 'condition', 'message']); if (!own(step, 'condition')) invalid();
-          this.#expression(step.condition, ['ports', 'steps'], declarations, nestedAt(stepAt, 'condition'));
+          this.#expression(step.condition, scopes.action, declarations, nestedAt(stepAt, 'condition'));
           if (!hasExpression(step.condition) && typeof step.condition !== 'boolean') invalid();
-          if (own(step, 'message')) this.#expression(step.message, ['ports', 'steps'], declarations, nestedAt(stepAt, 'message'));
+          if (own(step, 'message')) this.#expression(step.message, scopes.action, declarations, nestedAt(stepAt, 'message'));
         } else if (step.kind === 'SetState') {
           fields(step, ['id', 'kind', 'target', 'value']); if (!own(step, 'value')) invalid();
           target(step.target, 'State', nestedAt(stepAt, 'target'));
-          this.#expression(step.value, ['ports', 'steps'], declarations, nestedAt(stepAt, 'value'));
+          this.#expression(step.value, scopes.action, declarations, nestedAt(stepAt, 'value'));
         } else if (step.kind === 'RefreshQuery') {
           fields(step, ['id', 'kind', 'target']); target(step.target, 'Query', nestedAt(stepAt, 'target'));
         }
@@ -598,7 +600,7 @@ export class Registry {
     };
     const completed = code ? {} : walk(spec.steps, nestedAt(origin, 'steps'));
     if (spec.output && !code) {
-      this.#expression(spec.output.value, ['ports', 'steps'], { ports, steps: completed }, nestedAt(origin, 'output', 'value'));
+      this.#expression(spec.output.value, scopes.action, { ports, steps: completed }, nestedAt(origin, 'output', 'value'));
       if (!hasExpression(spec.output.value)) this.validator(spec.output).accept(literal(spec.output.value));
     }
   }
@@ -606,8 +608,8 @@ export class Registry {
     const ports = optional(spec, 'ports'), states = map(spec.states), queries = map(spec.queries), events = map(spec.events), slots = map(spec.slots);
     if (kind === 'View' && (own(spec, 'events') || own(spec, 'slots'))) invalid();
     const declarations = { ports, states, queries };
-    const roots = ['ports', 'states', 'queries', 'repeat', 'actions'];
-    const eventRoots = [...roots, 'event'];
+    const roots = scopes.render;
+    const eventRoots = scopes.event;
     const dependencies = new Map();
     for (const [state, declaration] of Object.entries(states)) {
       const declarationAt = nestedAt(origin, 'states', state);
@@ -615,13 +617,13 @@ export class Registry {
       if (declaration.kind === 'State') {
         this.#contract(declaration, ['kind', 'initial']);
         if (own(declaration, 'initial')) {
-          this.#expression(declaration.initial, ['ports', 'states'], { ports, states }, nestedAt(declarationAt, 'initial'));
+          this.#expression(declaration.initial, scopes.state, { ports, states }, nestedAt(declarationAt, 'initial'));
           if (!hasExpression(declaration.initial)) this.validator(declaration).accept(literal(declaration.initial));
         }
       } else if (declaration.kind === 'Derived') {
         this.#contract(declaration, ['kind', 'variableRef', 'variable', 'inputs']);
         const child = this.#pair(declaration, 'Variable', 'variableRef', 'variable', context, declarationAt);
-        this.#inputs(optional(declaration, 'inputs'), child, ['ports', 'states'], { ports, states }, nestedAt(declarationAt, 'inputs'));
+        this.#inputs(optional(declaration, 'inputs'), child, scopes.state, { ports, states }, nestedAt(declarationAt, 'inputs'));
       } else invalid();
       dependencies.set(`states:${state}`, paths(declaration.kind === 'Derived' ? declaration.inputs : declaration.initial).map(({ parts }) => parts)
         .filter(parts => parts[0] === 'states' || (parts[0] === 'ports' && ports[parts[1]]?.kind === 'State')).map(parts => `${parts[0]}:${parts[1]}`));
@@ -638,15 +640,15 @@ export class Registry {
       const useAt = nestedAt(origin, 'queries', queryName);
       fields(use, ['queryRef', 'query', 'inputs', 'refresh', 'intervalMs', 'executeWhen', 'autoRefreshWhen']); settings(use);
       const child = this.#pair(use, 'Query', 'queryRef', 'query', context, useAt);
-      this.#inputs(optional(use, 'inputs'), child, ['ports', 'states', 'queries'], declarations, nestedAt(useAt, 'inputs'));
+      this.#inputs(optional(use, 'inputs'), child, scopes.queryUse, declarations, nestedAt(useAt, 'inputs'));
       for (const gate of ['executeWhen', 'autoRefreshWhen']) if (own(use, gate)) {
-        this.#expression(use[gate], ['ports', 'states', 'queries'], declarations, nestedAt(useAt, gate));
+        this.#expression(use[gate], scopes.queryUse, declarations, nestedAt(useAt, gate));
         if (!hasExpression(use[gate]) && typeof use[gate] !== 'boolean') invalid();
       }
     }
     const stateTarget = (value, writable, targetAt) => {
       fields(value, ['@path']); if (!own(value, '@path')) invalid(); const parts = pointerKeys(value['@path']);
-      if (parts.length !== 2 || !['states', 'ports'].includes(parts[0])) invalid();
+      if (parts.length !== 2 || !scopes.state.includes(parts[0])) invalid();
       const declarations = parts[0] === 'states' ? states : ports;
       if (!own(declarations, parts[1])) missingReference(parts[0] === 'states' ? 'State' : 'port', parts[1], nestedAt(targetAt, '@path'));
       const contract = declarations[parts[1]];
@@ -700,7 +702,7 @@ export class Registry {
         if (Array.isArray(content)) content.forEach((item, index) => node(item, nestedAt(slotAt, index), nested));
         else {
           fields(content, ['@path']); if (!own(content, '@path')) invalid(); const parts = pointerKeys(content['@path']);
-          if (parts.length !== 2 || parts[0] !== 'slots') invalid();
+          if (parts.length !== 2 || !scopes.slot.includes(parts[0])) invalid();
           if (!own(slots, parts[1])) missingReference('slot', parts[1], nestedAt(slotAt, '@path'));
         }
       }

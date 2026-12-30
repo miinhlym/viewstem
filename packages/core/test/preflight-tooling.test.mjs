@@ -64,9 +64,10 @@ test('preflight build requires declarations, preserves prior output on failure, 
   const directory = await temporary(t), core = join(directory, 'packages/core');
   await mkdir(core, { recursive: true });
   await symlink(join(root, 'node_modules'), join(directory, 'node_modules'), 'dir');
-  for (const name of ['src', 'scripts', 'vendor']) {
+  for (const name of ['src', 'scripts', 'vendor', 'package.json']) {
     await cp(join(root, 'packages/core', name), join(core, name), { recursive: true });
   }
+  await cp(join(root, 'schemas'), join(directory, 'schemas'), { recursive: true });
   await mkdir(join(core, 'dist'));
   await writeFile(join(core, 'dist/obsolete.js'), 'previous build');
   const declaration = await readFile(join(core, 'src/http.d.ts'));

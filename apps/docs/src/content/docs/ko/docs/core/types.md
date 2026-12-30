@@ -21,6 +21,16 @@ type JsonValue = null | boolean | number | string
 
 | 공개 이름 | 상세 레퍼런스 |
 |---|---|
+| <a id="getauthoringrules"></a>`getAuthoringRules` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="getauthoringcontracts"></a>`getAuthoringContracts` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringrules"></a>`AuthoringRules` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringexpressionrule"></a>`AuthoringExpressionRule` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringcontractselection"></a>`AuthoringContractSelection` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringcontracts"></a>`AuthoringContracts` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringcomponent"></a>`AuthoringComponent` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringcomponentport"></a>`AuthoringComponentPort` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringbuiltincelfunction"></a>`AuthoringBuiltInCelFunction` | [Registry](/ko/docs/core/registry/#authoring) |
+| <a id="authoringhostcelfunction"></a>`AuthoringHostCelFunction` | [Registry](/ko/docs/core/registry/#authoring) |
 | <a id="resourceset"></a>`ResourceSet` | [registry](/ko/docs/core/registry/#resource-sets) |
 | <a id="defineresourceset"></a>`defineResourceSet` | [registry](/ko/docs/core/registry/#resource-sets) |
 | <a id="definecodeaction"></a>`defineCodeAction` | [registry](/ko/docs/core/registry/#code-actions) |

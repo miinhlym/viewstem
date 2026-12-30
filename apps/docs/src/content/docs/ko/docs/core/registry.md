@@ -16,6 +16,50 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 
 `createRegistry(options?) → Registry`는 `AnyResource[]` 또는 `{ resources?: AnyResource[], componentContracts?: ComponentContract[], functions?: CelFunction[] }`를 받습니다. 두 목록의 기본값은 빈 배열입니다. 리소스는 JSON 선언이며 사용자 CEL 함수는 신뢰하는 동기 함수로 별도 등록합니다. 리소스는 `(kind, id)` 쌍으로 식별하므로 종류가 다르면 같은 ID를 사용할 수 있습니다. ID는 비어 있지 않은 문자열이어야 합니다.
 
+<a id="authoring"></a>
+
+## 작성 규칙과 계약 조회
+
+편집기에서 규칙, 자동완성 후보, 계약 상세를 표시할 때 호스트와 같은 릴리스의 Core를 사용하세요.
+
+```ts
+import { getAuthoringRules, getAuthoringContracts } from '@viewstem/core';
+
+const { schema, expressionRules } = getAuthoringRules('Query');
+const contracts = getAuthoringContracts(runtime.registry, {
+  components: ['app.Button'],
+  celFunctions: ['formatLabel'],
+});
+```
+
+스키마를 탐색할 때 원래 필드 위치와 `$ref`를 따라 도달한 위치를 모두 기록하세요. 커서에서 거친 위치를 `schemaPointer`와 대조하고, 상위 위치는 가까운 곳부터 `contextPointer`와 대조합니다. Query에서 Datasource를 참조하는 HTTP 소스의 헤더 전체 규칙은 원래 필드에 있고, 개별 헤더 값의 규칙은 참조 대상 정의 안에 있습니다.
+
+```js title="authoring-schema-locations.mjs"
+import { getAuthoringRules } from '@viewstem/core';
+
+const { schema, expressionRules } = getAuthoringRules('Query');
+const field = '/$defs/HttpRequest/properties/headers';
+const definition = schema.$defs.HttpRequest.properties.headers.$ref.slice(1);
+const context = '/$defs/ReferencedHttpSource/properties/request';
+const ruleAt = schemaPointer => expressionRules.find(rule =>
+  rule.schemaPointer === schemaPointer && rule.contextPointer === context);
+
+console.log(ruleAt(field)?.pathRoots.join(', ')); // ports, auth
+console.log(ruleAt(definition)); // undefined
+console.log(ruleAt(definition + '/anyOf/1/additionalProperties')?.pathRoots.join(', ')); // ports, secrets, auth
+```
+
+- `getAuthoringRules(kind)`는 Registry 없이 호출합니다. `schema`는 [DSL 레퍼런스](../../dsl/)에서 다운로드하는 구조 JSON Schema입니다.
+- `syntax`는 템플릿, 직접 경로, CEL 표현식을 구분합니다. 예를 들어 `/$defs/Transform/properties/input`은 경로 루트로 `ports`와 `sources`를 제공합니다. 현재 선언의 이름과 조합해 경로를 제안하세요. 인라인 Query는 자신의 포트와 소스를 사용합니다.
+- HTTP 규칙은 기본 실행기를 따릅니다. Login 요청 전체에는 요청 객체를 가리키는 경로를 제안합니다. 헤더·파라미터 전체에는 각 필드에 맞는 객체 경로를 제안하고, 개별 값에는 해당 값의 타입에 맞는 경로와 표시된 내장 호출을 제안합니다. Secret 경로는 목적지 승인 뒤 평가하는 헤더·파라미터의 개별 값과 본문에서 쓸 수 있습니다. `auth`는 `conditionalRoots`가 허용한 위치에서 Datasource에 인증 정의가 있을 때 제안합니다. 공통 Datasource `baseUrl`은 Login이 토큰을 받기 전에 평가할 수 있으므로 포트 경로를 제안합니다.
+- Boolean 조건식에는 결과가 Boolean인 경로와 호출만 제안합니다. 호스트 함수의 반환 타입은 공개 계약에서 확인합니다. 호스트 함수의 인자 위치에서는 조건식에 연결된 인자 규칙과 함수의 입력 타입을 적용합니다. 예를 들어 Boolean을 반환하는 함수의 문자열 인자에는 `concat`이나 `formatString`을 제안할 수 있습니다.
+- 템플릿에서 `concat`과 `formatString`은 항상 문자열을 반환하는 내장 함수입니다. 호스트가 같은 이름의 CEL 함수 계약을 공개해도 템플릿 호출에는 내장 함수의 반환 타입을 사용합니다.
+- `Join.right`, `Concat.with`의 각 항목, `Repeat.items`에는 배열을 반환하는 경로와 호출을 제안합니다. `Join.right`의 각 행은 조인 키를 가진 객체여야 합니다. 행의 속성이나 `Concat`·`Repeat` 배열 안의 값에는 해당 위치에 맞는 문자열 표현식도 사용할 수 있습니다. `Repeat.key`는 문자열 또는 유한한 숫자를 받습니다.
+- [`inputs` 전체](../../dsl/values/#inputexpressions)에는 필수 입력을 모두 포함하고, 선언된 입력 이름만 사용하며, 각 값이 받는 쪽 포트의 스키마에 맞는 객체 표현식을 제안합니다. 개별 입력값은 편집 중인 대상 포트의 계약을 적용합니다. State·Query 핸들은 포트 이름별로 직접 경로를 연결하세요.
+- `getAuthoringContracts(registry, options?)`는 지정한 Component ID와 호스트 CEL 함수 이름의 계약 및 공개 내장 CEL 목록을 반환합니다. 호스트가 수신자별 공개 목록을 지정합니다. 지정했으나 등록되지 않은 항목은 `status: 'notRegistered'`입니다. 지정 범위 밖의 이름은 응답에 공개 계약 정보가 없습니다.
+- Component 항목에는 포트·슬롯·이벤트가 담깁니다. 타입 참조는 같은 Registry에서 해석합니다. `hasDefault`는 호스트가 포트에 기본값을 등록했는지 표시합니다. 포트 기본값 자체는 호스트가 보유합니다. `schema.default`, `schema.examples` 같은 스키마 주석은 응답에 포함되며 설명용 정보로 사용합니다. 내장 CEL 항목에는 수신자 타입과 매크로를 포함해 오버로드별 정보가 있고, 호스트 CEL 항목은 등록한 입력·반환 스키마를 제공합니다.
+- 두 응답 모두 `coreVersion`을 포함하는 읽기 전용 JSON 스냅샷이며 중첩 데이터도 읽기 전용입니다. Registry 변경을 보려면 다시 호출하세요. 잘못된 입력은 위치를 포함한 `INVALID_DEFINITION` 오류가 됩니다. 작성한 정의의 유효성은 기존 Registry에서 검증하세요.
+
 ## 등록 메서드
 
 | 메서드 | 인자와 반환값 | 동작 |
