@@ -56,8 +56,13 @@
   padding-block-start: 2.75rem;
 }
 
-/* Keep the touch layout's resting cue on hover-capable devices too. */
+/* Leave Starlight's full-opacity hover and keyboard focus states intact. */
 @media (hover: hover) {
+  .sl-markdown-content .sl-heading-wrapper:not(:hover) > .sl-anchor-link:not(:focus) {
+    opacity: .75;
+  }
+
+  /* Keep the touch layout's resting copy cue on hover-capable devices too. */
   .sl-markdown-content .expressive-code .copy button:where(:not(:hover, :focus-visible, :active)):not(:where([data-component-demo] *, [data-viewstem-ui] *)) {
     opacity: .75;
   }

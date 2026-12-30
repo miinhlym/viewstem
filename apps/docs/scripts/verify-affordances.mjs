@@ -34,6 +34,10 @@ async function checkCue(page, locator, cue, description, resting) {
       const css = getComputedStyle(el);
       if (!visible(el)) return false;
       if (cue === 'copy') return true;
+      if (cue === 'heading') {
+        const icon = el.querySelector('svg');
+        return icon && visible(icon) && painted(getComputedStyle(icon).fill);
+      }
       if (cue === 'focus') return el.matches(':focus-visible') && css.outline !== resting &&
         parseFloat(css.outlineWidth) > 0 && painted(css.outlineColor);
       if (cue === 'selection' || cue === 'tab') {
@@ -60,6 +64,7 @@ async function checkCue(page, locator, cue, description, resting) {
     const samples = links.filter(link => link.getClientRects().length &&
       (cue !== 'prose' || !link.closest('details:not([open]) > :not(summary)')));
     if (!samples.length && cue !== 'prose') failures.push('got 0');
+    if (cue === 'heading' && samples.length !== links.length) failures.push('hidden heading link');
     if (cue === 'copy' && samples.length !== links.length) failures.push('hidden copy button');
     for (const link of samples) {
       if (!marked(link)) failures.push(cue === 'copy' ? '.expressive-code .copy button #' + (links.indexOf(link) + 1)
@@ -280,6 +285,17 @@ async function checkCopySpace(page) {
   return result.end;
 }
 
+async function checkHeadingLinks(page) {
+  await page.mouse.move(1, 1);
+  const links = page.locator(prose + ' .sl-heading-wrapper > a.sl-anchor-link');
+  await checkCue(page, links, 'heading', 'invisible heading icon');
+  const first = links.first();
+  const id = await first.evaluate(link => link.previousElementSibling?.id);
+  assert(id, pathOf(page) + ' missing heading target');
+  await first.click();
+  await page.waitForURL(url => decodeURIComponent(url.hash.slice(1)) === id);
+}
+
 export async function checkSite(page, prefix) {
   await page.goto(origin + prefix + '/');
   await checkRequiredLinks(page, 'home', [
@@ -295,6 +311,7 @@ export async function checkSite(page, prefix) {
     await page.goto(origin + prefix + '/docs/' + slug + '/');
     await checkReading(page, slug);
     if (slug !== 'ui') await observe(page, slug);
+    if (slug === 'core/types') await checkHeadingLinks(page);
   }
   await checkDesktopHeader(page, prefix + '/docs/');
   await checkFocus(page);
@@ -506,6 +523,9 @@ async function regressionControls(page, prefix) {
 
   await page.goto(origin + prefix + '/docs/quickstart/');
   await checkRestingPage(page);
+  await rejectStyle('.sl-anchor-link { opacity: 0 !important; transition: none !important }',
+    () => checkHeadingLinks(page), /invisible heading icon/);
+  await checkHeadingLinks(page);
   await rejectStyle('.expressive-code .copy button { opacity: 0 !important; transition: none !important }',
     () => checkRestingPage(page), /invisible code copy button/);
   await page.locator(codeBlocks + ' .copy button').first().evaluate(button => button.remove());

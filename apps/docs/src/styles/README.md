@@ -51,6 +51,10 @@ arrow and a larger touch target. Keep the class on the action when columns move.
 Home, examples, Playground, search and navigation own their local cues. Keep
 these rules out of runtime mounts, detached product overlays and editors.
 
+Section links keep Starlight’s icon and hit area. Keep the icon visible before
+hover and at full opacity on heading hover or link focus. Check the icon
+separately from prose underlines and follow it to the adjacent heading ID.
+
 After building, run `node apps/docs/scripts/verify-docs-site.mjs` to inventory
 static controls and validate destinations. The inventory keeps inert templates
 separate. A static row alone carries no visual verdict.
