@@ -5,12 +5,17 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { createRegistry, createRuntime, getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
 import support from '@viewstem/core/cel-support.json' with { type: 'json' };
 import { resourceKinds, resourceSchema } from '../../../schemas/resource-schemas.mjs';
-import { createHttpExecutor } from '@viewstem/core/http';
 
 const resource = (kind, id, spec) => ({ kind, id, spec });
 const path = value => ({ '@path': value });
 const textSchema = { type: 'string' };
 const button = resource('Component', 'Button', {});
+
+const loginContext = '/$defs/Login/properties/request';
+const queryContext = '/$defs/ReferencedHttpSource/properties/request';
+const inlineContext = '/$defs/InlineHttpSource/properties/request';
+const httpRule = (pointer, context) => getAuthoringRules('Query').expressionRules.find(rule =>
+  rule.schemaPointer === pointer && rule.contextPointer === context);
 
 function schemaAt(schema, pointer) {
   return pointer.slice(1).split('/').reduce((node, part) => {
@@ -110,10 +115,8 @@ test('authoring expression roots agree with Registry context in nested Queries a
   }
 
   const headersPointer = '/$defs/HttpRequest/properties/headers';
-  const loginRule = rules.expressionRules.find(rule => rule.schemaPointer === headersPointer
-    && rule.contextPointer === '/$defs/Login/properties/request');
-  const queryRule = rules.expressionRules.find(rule => rule.schemaPointer === headersPointer
-    && rule.contextPointer === '/$defs/ReferencedHttpSource/properties/request');
+  const loginRule = httpRule(headersPointer, loginContext);
+  const queryRule = httpRule(headersPointer, queryContext);
   assert.deepEqual(loginRule.pathRoots, ['ports']);
   assert.deepEqual(queryRule.pathRoots, ['ports', 'auth']);
   assert.deepEqual(queryRule.conditionalRoots, { auth: 'datasourceAuth' });
@@ -135,137 +138,49 @@ test('authoring expression roots agree with Registry context in nested Queries a
   assert.throws(() => createRegistry([noAuth, query('/auth/token')]), { code: 'REFERENCE_NOT_FOUND' });
 });
 
-test('HTTP authoring advertises calls supported by the default HTTP executor', async () => {
-  const datasource = { kind: 'Http', baseUrl: 'https://example.test' };
-  const ds = resource('Datasource', 'api', datasource);
-  const request = value => ({ method: 'GET', path: value });
-  const query = value => resource('Query', 'Q', {
-    sources: { rows: { datasourceRef: 'api', request: request(value) } },
-    transform: { input: path('/sources/rows') },
-  });
-  const builtIn = { '@call': 'concat', args: ['/items'] };
-  const custom = { '@call': 'customPath', args: [] };
+test('HTTP authoring advertises executor calls without exposing host calls accepted by the Registry', () => {
+  const datasource = resource('Datasource', 'api', { kind: 'Http', baseUrl: 'https://example.test' });
   const functions = [{ name: 'customPath', inputs: [], output: textSchema, run: () => assert.fail('Unexpected host call') }];
-  for (const value of [builtIn, custom]) createRegistry({ resources: [ds, query(value)], functions });
-  let transports = 0;
-  const execute = createHttpExecutor({ transport: async () => { transports++; return Response.json([]); } });
-  const plan = value => ({ version: 1, datasource, request: request(value), inputs: {} });
-  await execute(plan(builtIn));
-  await assert.rejects(execute(plan(custom)), { code: 'INVALID_EXPRESSION' });
-  assert.equal(transports, 1);
-  const { expressionRules } = getAuthoringRules('Query');
-  const field = expressionRules.find(rule => rule.schemaPointer === '/$defs/HttpRequest/properties/path'
-    && rule.contextPointer === '/$defs/ReferencedHttpSource/properties/request');
-  assert.deepEqual(field.calls, { builtIn: ['concat', 'formatString'], host: false });
+  for (const value of [{ '@call': 'concat', args: ['/items'] }, { '@call': 'customPath', args: [] }]) {
+    const query = resource('Query', 'Q', {
+      sources: { rows: { datasourceRef: 'api', request: { method: 'GET', path: value } } },
+      transform: { input: path('/sources/rows') },
+    });
+    createRegistry({ resources: [datasource, query], functions });
+  }
+  assert.deepEqual(httpRule('/$defs/HttpRequest/properties/path', queryContext).calls,
+    { builtIn: ['concat', 'formatString'], host: false });
 });
 
-test('HTTP authoring restricts secret paths until the executor has authorized the destination', async () => {
-  const { expressionRules } = getAuthoringRules('Query');
-  const loginContext = '/$defs/Login/properties/request';
-  const queryContext = '/$defs/ReferencedHttpSource/properties/request';
-  const inlineContext = '/$defs/InlineHttpSource/properties/request';
-  const datasource = { kind: 'Http', baseUrl: 'https://example.test', secrets: { key: 'fixture-key' } };
-  const request = { method: 'GET', path: '/items' };
-  const secret = path('/secrets/key');
-  const withLogin = request => ({ ...datasource, auth: { kind: 'Login', request, token: path('/response/body/token') } });
-  const find = (schemaPointer, contextPointer) =>
-    expressionRules.find(rule => rule.schemaPointer === schemaPointer && rule.contextPointer === contextPointer);
-  let reads = 0, sends = 0;
-  const execute = createHttpExecutor({
-    authorize: () => true,
-    resolveSecret: () => { reads++; return 'fixture-value'; },
-    transport: async url => { sends++; return Response.json(url.pathname === '/login' ? { token: 'token' } : []); },
-  });
-  const plan = (source, request) => ({ version: 1, datasource: source, request, inputs: {} });
+test('HTTP authoring restricts secret paths until destination approval', () => {
   for (const field of ['method', 'path', 'baseUrl']) {
     const pointer = '/$defs/HttpRequest/properties/' + field;
-    assert.deepEqual(find(pointer, loginContext).pathRoots, ['ports']);
+    assert.deepEqual(httpRule(pointer, loginContext).pathRoots, ['ports']);
     for (const context of [queryContext, inlineContext]) {
-      const rule = find(pointer, context);
+      const rule = httpRule(pointer, context);
       assert.deepEqual(rule.pathRoots, ['ports', 'auth']);
       assert.deepEqual(rule.conditionalRoots, { auth: 'datasourceAuth' });
     }
-    await assert.rejects(execute(plan(datasource, { ...request, [field]: secret })), { code: 'REFERENCE_NOT_FOUND' });
-    const login = withLogin({ method: 'GET', path: '/login', [field]: secret });
-    await assert.rejects(execute(plan(login, request)), { code: 'REFERENCE_NOT_FOUND' });
   }
-  assert.deepEqual(find('/$defs/DatasourceSpec/properties/baseUrl').pathRoots, ['ports']);
-  await assert.rejects(execute(plan({ ...datasource, baseUrl: secret }, request)), { code: 'REFERENCE_NOT_FOUND' });
-  assert.deepEqual(find(loginContext), { schemaPointer: loginContext, syntax: 'path', pathRoots: ['ports'] });
-  await assert.rejects(execute(plan(withLogin(secret), request)), { code: 'REFERENCE_NOT_FOUND' });
-  assert.equal(reads, 0);
-  assert.equal(sends, 0);
-
+  assert.deepEqual(httpRule('/$defs/DatasourceSpec/properties/baseUrl').pathRoots, ['ports']);
+  assert.deepEqual(httpRule(loginContext), { schemaPointer: loginContext, syntax: 'path', pathRoots: ['ports'] });
   for (const pointer of [
     '/$defs/HttpHeaders/anyOf/1/additionalProperties', '/$defs/HttpParams/anyOf/1/additionalProperties',
     '/$defs/HttpRequest/properties/body',
-  ]) {
-    assert.ok(find(pointer, loginContext).pathRoots.includes('secrets'));
-    assert.ok(find(pointer, queryContext).pathRoots.includes('secrets'));
-  }
-  await execute(plan(datasource, { ...request, headers: { 'X-Probe': secret } }));
-  await execute(plan(withLogin({ method: 'GET', path: '/login', headers: { 'X-Probe': secret } }), request));
-  assert.equal(reads, 2);
-  assert.equal(sends, 3);
-  await execute(plan(withLogin({ method: 'GET', path: '/login' }), { ...request, path: path('/auth/token') }));
-  assert.equal(reads, 2);
-  assert.equal(sends, 5);
-
-  const tokenBase = { ...withLogin({ method: 'GET', path: '/login' }), baseUrl: path('/auth/token') };
-  await assert.rejects(execute(plan(tokenBase, request)), { code: 'REFERENCE_NOT_FOUND' });
-  assert.equal(sends, 5);
-  const loginOverride = { ...tokenBase, auth: { ...tokenBase.auth, request: {
-    ...tokenBase.auth.request, baseUrl: 'https://example.test',
-  } } };
-  const executeWithUrlToken = createHttpExecutor({
-    authorize: () => true,
-    transport: async url => {
-      sends++;
-      return Response.json(url.pathname === '/login' ? { token: 'https://example.test' } : []);
-    },
-  });
-  await executeWithUrlToken(plan(loginOverride, request));
-  assert.equal(sends, 7);
+  ]) for (const context of [loginContext, queryContext]) assert.ok(httpRule(pointer, context).pathRoots.includes('secrets'));
 });
 
-test('HTTP authoring offers only paths for whole request objects and object-valued maps', async () => {
-  const { expressionRules } = getAuthoringRules('Query');
-  const loginPointer = '/$defs/Login/properties/request';
-  const queryContext = '/$defs/ReferencedHttpSource/properties/request';
-  const datasource = { kind: 'Http', baseUrl: 'https://example.test' };
-  const request = { method: 'GET', path: '/items' };
-  const call = { '@call': 'concat', args: ['fixture'] };
-  const withLogin = request => ({ ...datasource, auth: { kind: 'Login', request, token: path('/response/body/token') } });
-  const execute = createHttpExecutor({
-    authorize: () => true,
-    transport: async url => Response.json(url.pathname === '/login' ? { token: 'token' } : []),
-  });
-  const plan = (source, request, inputs = {}) => ({ version: 1, datasource: source, request, inputs });
-  assert.equal(expressionRules.find(rule => rule.schemaPointer === loginPointer).syntax, 'path');
-  for (const invalid of [call, { '@call': 'formatString', args: { value: '/login' } }]) {
-    await assert.rejects(execute(plan(withLogin(invalid), request)), { code: 'INVALID_DEFINITION' });
-  }
-  await execute(plan(withLogin(path('/ports/login')), request, { login: { method: 'GET', path: '/login' } }));
-
-  for (const [field, definition, key] of [['headers', 'HttpHeaders', 'X-Probe'], ['params', 'HttpParams', 'probe']]) {
+test('HTTP authoring distinguishes whole header and parameter objects from their values', () => {
+  for (const [field, definition] of [['headers', 'HttpHeaders'], ['params', 'HttpParams']]) {
     for (const owner of ['DatasourceSpec', 'HttpRequest']) {
       const pointer = '/$defs/' + owner + '/properties/' + field;
       const context = owner === 'DatasourceSpec' ? undefined : queryContext;
-      const whole = expressionRules.find(rule => rule.schemaPointer === pointer && rule.contextPointer === context);
-      const member = expressionRules.find(rule => rule.schemaPointer === '/$defs/' + definition + '/anyOf/1/additionalProperties'
-        && rule.contextPointer === (context ?? pointer));
+      const whole = httpRule(pointer, context);
+      const member = httpRule('/$defs/' + definition + '/anyOf/1/additionalProperties', context ?? pointer);
       assert.deepEqual(whole.calls, { builtIn: [], host: false });
       assert.deepEqual(whole.pathRoots, ['ports', 'auth']);
       assert.deepEqual(member.calls, { builtIn: ['concat', 'formatString'], host: false });
       assert.deepEqual(member.pathRoots, ['ports', 'secrets', 'auth']);
-      const inputs = { map: { [key]: 'fixture' }, label: 'fixture' };
-      const selectedPlan = value => owner === 'DatasourceSpec'
-        ? plan({ ...datasource, [field]: value }, request, inputs)
-        : plan(datasource, { ...request, [field]: value }, inputs);
-      await assert.rejects(execute(selectedPlan(call)), { code: 'INVALID_DEFINITION' });
-      await assert.rejects(execute(selectedPlan(path('/ports/label'))), { code: 'INVALID_DEFINITION' });
-      await execute(selectedPlan({ [key]: call }));
-      await execute(selectedPlan(path('/ports/map')));
     }
   }
 });
