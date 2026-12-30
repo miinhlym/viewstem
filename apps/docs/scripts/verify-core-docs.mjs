@@ -9,6 +9,7 @@ const content = path.join(root, 'apps/docs/src/content/docs');
 const publicBindings = inventory();
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const expected = {
+  'authoring-schema-locations.mjs': ['ports, auth', 'undefined', 'ports, secrets, auth'],
   'room-executor.mjs': [''],
   'run-view.mjs': ['Hello','Updated'],
   'state-url.mjs': ['', 'archived', 'true'],
