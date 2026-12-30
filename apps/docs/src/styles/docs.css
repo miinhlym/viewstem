@@ -105,14 +105,21 @@
 .sl-markdown-content .doc-example-action {
   display: inline-flex;
   align-items: center;
-  gap: .35em;
+  position: relative;
+  padding-inline-end: 1.35em;
   min-block-size: 2rem;
   max-inline-size: 100%;
   font-weight: 500;
   line-height: 1.3;
   vertical-align: middle;
 
-  &::after { content: "→" / ""; }
+  /* Keep the arrow in the hit area but outside the text decoration. */
+  &::after {
+    content: "→" / "";
+    position: absolute;
+    inset-inline-end: 0;
+  }
+
   @media (pointer: coarse) { min-block-size: 2.75rem; }
 }
 

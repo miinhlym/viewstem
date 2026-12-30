@@ -47,7 +47,9 @@ six page kinds × two languages × three widths × two themes (72 cases).
 Markdown links get a resting underline from `docs.css`. Use ordinary Markdown for
 prose, including linked code and table cells. Use a native anchor with
 `class="doc-example-action"` only for a standalone example action that needs an
-arrow and a larger touch target. Keep the class on the action when columns move.
+arrow and a larger touch target. Underline only the label. Keep the arrow
+inside the same link and outside the underline, including on hover and focus.
+Keep the class on the action when columns move.
 Home, examples, Playground, search and navigation own their local cues. Keep
 these rules out of runtime mounts, detached product overlays and editors.
 

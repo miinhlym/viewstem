@@ -53,7 +53,9 @@ async function checkCue(page, locator, cue, description, resting) {
         const arrow = getComputedStyle(el, '::after');
         const height = parseFloat(getComputedStyle(document.documentElement).fontSize) *
           (matchMedia('(pointer: coarse)').matches ? 2.75 : 2);
-        return arrow.content.includes('→') && arrow.display !== 'none' && arrow.visibility === 'visible' &&
+        // An in-flow pseudo-element can paint the link's underline even when its own decoration is none.
+        return arrow.position === 'absolute' && arrow.textDecorationLine === 'none' &&
+          arrow.content.includes('→') && arrow.display !== 'none' && arrow.visibility === 'visible' &&
           Number(arrow.opacity) > 0 && painted(arrow.color) && el.getBoundingClientRect().height + .5 >= height;
       }
       if (cue === 'plain') return !css.textDecorationLine.includes('underline');
@@ -226,7 +228,7 @@ async function checkHeader(page, section) {
 
 async function checkActions(page, actions, single = false) {
   if (single) assert.equal(await actions.count(), 1, pathOf(page) + ' expected one action');
-  await checkCue(page, actions, 'action', 'missing arrow or short hit area');
+  await checkCue(page, actions, 'action', 'missing arrow, underlined arrow or short hit area');
 }
 
 async function checkSearch(page) {
@@ -602,6 +604,8 @@ async function regressionControls(page, prefix) {
     td.insertAdjacentHTML('beforeend', ' See <a id="inline-example" href="' + prefix + '/examples/first-view/">First view</a>.');
   }, prefix);
   await checkSchemaIndex(page, false);
+  await rejectStyle('.doc-example-action::after { position: static !important }',
+    () => checkSchemaIndex(page, false), /underlined arrow/);
   await rejectStyle('.doc-example-action::after { color: transparent !important }',
     () => checkSchemaIndex(page, false), /missing arrow/);
   await cell.evaluate(td => td.insertAdjacentHTML('beforeend',
