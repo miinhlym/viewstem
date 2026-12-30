@@ -78,6 +78,7 @@ await serviceApi.saveDefinition(view.exportDefinition());
 | 표면 | 계약 |
 |---|---|
 | createRegistry() | 등록 집합 생성. registerResources(resources)는 묶음 전체 구조·참조·순환 검증 후 원자 등록 |
+| registry.fork() | 호출 시점의 등록 구성으로 독립 Registry를 동기 생성. [후보 Registry 계약](12-resource-sets-browser.md#후보-registry) |
 | defineResourceSet(input) / registry.registerResourceSet(set) | 선언·코드 구현·의존 셋을 담아 검증 후 함께 게시 |
 | defineCodeAction(input).implement(handler) | 코드 Action 계약을 선언하고 셋 등록·교체용 엔트리를 생성 |
 | registry.replaceResource(entry) | 같은 등록 유형의 리소스를 명시적으로 교체. 코드 Action은 입출력과 필수 기능을 보존 |

@@ -31,6 +31,46 @@ import type { Registry, AnyResource, ComponentContract, CodeActionDefinition } f
 
 잘못된 필드·미지원 스키마·유효하지 않은 참조는 등록을 거절합니다. 오류는 `INVALID_DEFINITION`, `REFERENCE_NOT_FOUND`, `TYPE_CONTRACT_MISMATCH` 등의 공개 진단입니다. `message`를 파싱하지 말고 `code`를 확인하세요. 갱신 실패 시 기존 레지스트리를 유지합니다. 입력 정의는 복사하므로 등록 후 원본 객체를 변경해도 영향을 주지 않습니다.
 
+<a id="registry-fork"></a>
+
+## 별도 Registry에서 편집 미리보기
+
+`registry.fork(): Registry`는 호출 시점의 등록 구성을 별도 Registry로 동기 복사합니다. 셋 의존성, 코드 Component 바인딩, 코드 Action 핸들러와 필수 호스트 기능 선언, 사용자 CEL 함수도 이어받습니다. 두 Registry는 호스트 구현을 참조로 공유합니다. 등록과 교체는 호출한 Registry에만 반영됩니다.
+
+새 설정 화면은 `candidate.registerResourceSet(settingsDraftSet)`으로 추가합니다. 같은 셋 ID의 다른 객체는 충돌합니다. 이 예제는 루트에 저장 버튼이 있는 기존 `SettingsView`를 편집합니다. `saveSettings` Action이 `settingsStorage`를 요구하므로 미리보기 Runtime에 편집기 전용 `previewStorage`를 전달합니다. 저장 버튼의 `click` 이벤트에는 빈 객체를 전달합니다.
+
+```js title="settings-registry-preview.mjs"
+import { createRuntime } from '@viewstem/core';
+
+const editingBase = appRegistry.fork();
+const candidate = editingBase.fork();
+candidate.replaceResource({ action: previewSaveSettings });
+
+const previewRuntime = createRuntime({
+  registry: candidate,
+  hostCapabilities: { settingsStorage: previewStorage },
+});
+
+try {
+  const inputs = { account: selectedAccount };
+  const previewView = await previewRuntime.createView({ ref: 'SettingsView' }, { inputs });
+
+  // 다음 편집안을 적용하고 저장 버튼을 시험합니다.
+  candidate.replaceResource({ resource: revisedSettingsView });
+  await previewView.replace({ ref: 'SettingsView' }, { inputs });
+  const saveButton = previewView.getSnapshot().roots[0];
+  await previewView.emit(saveButton, 'click', {});
+} finally {
+  await previewRuntime.dispose();
+}
+```
+
+같은 등록 구성을 기준으로 다음 초안을 검증하려면 `editingBase`에서 다시 복사합니다. 미리보기는 자체 View State로 시작합니다. 이 예제는 운영 화면에서 선택한 계정을 필수 입력 `account`로 전달합니다. `createView()`와 `replace()`를 호출할 때마다 필수 입력을 전달합니다. `fork()`는 Action의 필수 호스트 기능 선언을 복사합니다. 기능 값은 미리보기 Runtime의 `hostCapabilities`로 제공하며, 권한 정책과 요청 실행기도 해당 Runtime에 설정합니다.
+
+`createView()`를 호출하기 전에 기존 Action 계약을 따르는 `previewSaveSettings`를 연결합니다. 이미 열린 미리보기에서 Action을 교체했다면 `previewView.replace({ ref: 'SettingsView' }, { inputs })`가 성공한 뒤 저장 버튼을 시험합니다. 열린 View는 새 구성이 적용될 때까지 이전 함수를 사용합니다.
+
+편집기가 동시 편집을 처리한다면 사용자가 적용할 때 시작 정의와 현재 운영 정의를 비교합니다. 확정한 변경만 운영 Registry의 기존 등록·교체 메서드로 적용합니다.
+
 ## 조회와 추출
 
 | 메서드 | 반환값 | 의미 |

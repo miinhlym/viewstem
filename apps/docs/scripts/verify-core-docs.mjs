@@ -11,6 +11,9 @@ const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.
 const expected = {
   'room-executor.mjs': [''],
   'run-view.mjs': ['Hello','Updated'],
+  'settings-registry-preview.mjs': [JSON.stringify({
+    previewCalls: 1, productionCalls: 0, saved: [{ account: 'demo-account', revision: 'revised' }],
+  })],
   'state-url.mjs': ['', 'archived', 'true'],
   'http-action.mjs': ['0','Project','Hello, Viewstem'],
   'query-plan-inputs.mjs': [
@@ -97,7 +100,12 @@ try {
           const source = path.join(root, 'apps/docs/src/examples', name);
           assert.equal(code, fs.readFileSync(source, 'utf8').trimEnd(), file);
         }
-        const target=path.join(temp,name);fs.writeFileSync(target,code);
+        const target = path.join(temp, name);
+        const fixture = new URL('./settings-registry-preview-fixture.mjs', import.meta.url).href;
+        fs.writeFileSync(target, name === 'settings-registry-preview.mjs' ? `
+import { appRegistry, selectedAccount, previewStorage, previewSaveSettings, revisedSettingsView, result } from ${JSON.stringify(fixture)};
+${code}
+console.log(JSON.stringify(result));` : code);
         const output=execFileSync(process.execPath,[target],{encoding:'utf8',timeout:15000});
         assert.deepEqual(output.trimEnd().split('\n'),expected[name],file);
         if (name === 'server-executor.mjs') verifyQueuedCaller(code, target, file);

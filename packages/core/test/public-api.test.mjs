@@ -46,7 +46,9 @@ test('actual handles expose only public methods and preserve chains and injected
   t.after(() => { runtime.dispose(); store.dispose(); });
   const view = await runtime.createView({ ...definition, queries: { rows: { query: { sources: {}, transform: { input: [] } } } } });
   await view.whenSettled(view.initial);
-  surface(r, ['registerResources', 'registerResourceSet', 'registerComponentContract', 'registerComponentContracts', 'registerAction', 'updateResource', 'replaceResource', 'get', 'list', 'exportResource', 'isCode']);
+  const registryMethods = ['fork', 'registerResources', 'registerResourceSet', 'registerComponentContract', 'registerComponentContracts', 'registerAction', 'updateResource', 'replaceResource', 'get', 'list', 'exportResource', 'isCode'];
+  surface(r, registryMethods);
+  surface(r.fork(), registryMethods);
   surface(store, ['createScope', 'transaction', 'subscribe', "writeBatch", "registerReaction", 'connectUrl', "getDiagnostics", 'dispose']);
   surface(runtime, ['registry', 'stateStore', 'createView', 'invokeAction', 'dispose']);
   surface(view, ['initial', 'setInputs', 'updateDefinition', 'applyResourceSets', 'replace', 'whenSettled', 'invokeAction', 'exportDefinition', 'getState', 'getQuery', 'getSnapshot', 'subscribe', 'emit', 'dispose']);

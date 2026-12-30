@@ -240,6 +240,7 @@ export type ReplaceResourceInput<D extends NativeActionResource = NativeActionRe
   | { readonly component: ComponentBinding; readonly resource?: never; readonly action?: never };
 export interface Registry {
   readonly [registryBrand]: true;
+  fork(): Registry;
   registerResources(resources: readonly AnyResource[]): this;
   registerResourceSet(set: ResourceSet): this;
   updateResource(definition: RegisteredResource): this;
