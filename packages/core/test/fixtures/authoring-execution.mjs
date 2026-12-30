@@ -10,10 +10,11 @@ const stringCalls = {
 };
 const text = { type: 'string' };
 const boolean = { type: 'boolean' };
-const row = { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] };
+const integer = { type: 'integer' };
+const row = { type: 'object', properties: { id: integer }, required: ['id'] };
 const rows = { type: 'array', items: row };
 const labels = { type: 'array', items: text };
-const bindings = { type: 'object', properties: { text }, required: ['text'] };
+const bindings = { type: 'object', properties: { text }, required: ['text'], additionalProperties: false };
 const port = schema => ({ kind: 'Value', required: true, schema });
 const component = (id, spec) => ({ kind: 'Component', id, spec });
 // Each expected pointer is independent of the encoder in the example.
@@ -32,6 +33,7 @@ const collectionPaths = new Map([
 ]);
 const emptyQuery = { sources: {}, transform: { input: [] } };
 const panel = { id: 'panel', componentRef: 'Panel' };
+const collectionTarget = { text: port(text), 'group/label~v': { kind: 'Value', schema: text } };
 const functions = [
   { name: 'formatLabel', inputs: [text], output: text, run: value => value },
   { name: 'isReady', inputs: [text], output: boolean, run: value => value === 'ready' },
@@ -47,6 +49,12 @@ async function withView(runtime, spec, inputs, read) {
   const view = await runtime.createView(spec, { inputs });
   try { return read(view, await view.whenSettled(view.initial)); }
   finally { await view.dispose(); }
+}
+
+function equal(actual, expected, site) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`Unexpected ${site} result ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
+  }
 }
 
 async function executeHttpSuggestions(paths) {
@@ -155,7 +163,7 @@ async function executeCollections(runtime, suggestions) {
   ] } });
   const nested = value => ({
     ports, sources: { child: {
-      inputs: value, query: { ...emptyQuery, ports: { text: port(text) }, transform: { input: path('/ports/text') } },
+      inputs: value, query: { ...emptyQuery, ports: collectionTarget, transform: { input: path('/ports/text') } },
     } }, transform: { input: path('/sources/child') },
   });
   const inspect = (spec, read) => withView(runtime, { ports, ...spec }, inputs, read);
@@ -190,11 +198,6 @@ async function executeCollections(runtime, suggestions) {
     ['queryInputs.whole', suggestions.queryInputs.whole, (expr, output) => [nested(expr), output.text]],
     ['queryInputs.value', suggestions.queryInputs.value, (expr, output) => [nested({ text: expr }), output]],
   ];
-  const equal = (actual, expected, site) => {
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      throw new Error(`Unexpected ${site} result ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
-    }
-  };
   async function verify(cases, read, expected = value => value) {
     let count = 0;
     for (const [site, candidates, place, expectedNames] of cases) {
@@ -233,14 +236,100 @@ async function executeCollections(runtime, suggestions) {
   return { query: queryCount, view: repeatCount + renderCount };
 }
 
+async function executeInputContracts(authoringExample) {
+  const withId = { ...bindings, properties: { text, id: integer }, required: ['text', 'id'] };
+  const labelRef = { kind: 'Value', required: true, typeRef: 'Label' };
+  const textOnly = { text: labelRef };
+  const requiredId = { ...textOnly, id: port(integer) };
+  const optionalId = { ...textOnly, id: { kind: 'Value', schema: integer } };
+  const sources = {
+    textOnly: [bindings, { text: 'plain' }],
+    withId: [withId, { text: 'with id', id: 7 }],
+    maybeId: [{ ...withId, required: ['text'] }, { text: 'optional id' }],
+    wrongId: [{ ...withId, properties: { text, id: text } }, { text: 'wrong id', id: '7' }],
+    open: [{ ...bindings, additionalProperties: true }, { text: 'extra', extra: 1 }],
+    other: [text, 'correct'],
+  };
+  const cases = [
+    { name: 'text only', target: textOnly, outerLabel: true, whole: ['textOnly'], values: ['other'],
+      rejected: [['withId', 'INVALID_DEFINITION'], ['open', 'INVALID_DEFINITION']] },
+    { name: 'required id', target: requiredId, whole: ['withId'], values: ['other'],
+      rejected: [['textOnly', 'INPUT_NOT_READY', 'INVALID_DEFINITION'], ['maybeId', 'INPUT_NOT_READY', 'INVALID_DEFINITION'],
+        ['wrongId', 'TYPE_MISMATCH']] },
+    { name: 'optional id', target: optionalId, whole: ['textOnly', 'withId', 'maybeId'], values: ['other'], rejected: [] },
+    { name: 'integer text', target: { text: port(integer) }, outerLabel: true, whole: [], values: ['label'], rejected: [] },
+  ];
+  let queryRuns = 0, viewRuns = 0;
+  const toPath = name => '/ports/' + name;
+  for (const { name, target, outerLabel, whole, values, rejected } of cases) {
+    const available = outerLabel ? { ...sources, label: [integer, 9] } : sources;
+    const ports = Object.fromEntries(Object.entries(available).map(([key, [schema]]) => [key, port(schema)]));
+    const inputs = Object.fromEntries(Object.entries(available).map(([key, [, value]]) => [key, value]));
+    const child = { ...emptyQuery, ports: target, transform: { input: path('/ports/text') } };
+    const query = nestedInputs => ({ ports, sources: { nested: { query: child, inputs: nestedInputs } },
+      transform: { input: path('/sources/nested') },
+    });
+    const registry = createRegistry({ resources: [{ kind: 'Type', id: 'Label', spec: { schema: text } }] });
+    bindTestComponents(registry, [component('Panel', {}), component('app.Button', { ports: target })]);
+    const runtime = createRuntime({ registry });
+    const runQuery = value => withView(runtime, { ports, render: panel, queries: { probe: {
+      query: query(value), inputs: Object.fromEntries(Object.keys(ports).map(key => [key, path(toPath(key))])),
+    } } }, inputs, (view, report) => {
+      queryRuns++;
+      return report.queryErrors.length
+        ? { error: report.queryErrors[0].error.code } : { data: view.getQuery('probe').getSnapshot().data };
+    });
+    const runView = value => withView(runtime, { ports, render: { id: 'button', componentRef: 'app.Button', inputs: value } },
+      inputs, view => {
+        viewRuns++;
+        const [root] = view.getSnapshot().roots;
+        return root.error ? { error: root.error.code } : { inputs: root.inputs };
+      });
+    try {
+      const selection = { components: ['app.Button'] };
+      const { collections: { queryInputs, renderInputs } } =
+        authoringExample(registry, query({ text: 0 }), ports, selection);
+      const builtIn = values.includes('other') ? Object.keys(stringCalls) : [];
+      const expected = { whole: { paths: whole.map(toPath), builtIn: [], host: [] },
+        value: { paths: values.map(toPath), builtIn, host: [] },
+      };
+      equal(queryInputs, expected, name + ' Query suggestions');
+      equal(renderInputs, expected, name + ' View suggestions');
+      for (const key of whole) {
+        const expression = path(toPath(key));
+        equal(await runQuery(expression), { data: inputs[key].text }, name + ' Query ' + key);
+        equal(await runView(expression), { inputs: inputs[key] }, name + ' View ' + key);
+      }
+      const verifyValue = async (expression, value) => {
+        const binding = { text: expression, ...(target.id?.required && { id: 7 }) };
+        equal(await runQuery(binding), { data: value }, name + ' Query individual value');
+        equal(await runView(binding), { inputs: { ...binding, text: value } }, name + ' View individual value');
+      };
+      for (const key of values) await verifyValue(path(toPath(key)), inputs[key]);
+      for (const fn of builtIn) await verifyValue(stringCalls[fn]('correct'), 'correct');
+      if (outerLabel && !values.includes('label')) {
+        const binding = { text: path('/ports/label') };
+        equal(await runQuery(binding), { error: 'TYPE_MISMATCH' }, name + ' Query rejects integer label');
+        equal(await runView(binding), { error: 'TYPE_MISMATCH' }, name + ' View rejects integer label');
+      }
+      for (const [key, queryError, viewError = queryError] of rejected) {
+        const expression = path(toPath(key));
+        equal(await runQuery(expression), { error: queryError }, name + ' Query rejects ' + key);
+        equal(await runView(expression), { error: viewError }, name + ' View rejects ' + key);
+      }
+    } finally { await runtime.dispose(); }
+  }
+  return { query: queryRuns, view: viewRuns };
+}
+
 const inlineQuery = {
   ports: { outerLabel: port(text), 'a~1b': port(text) }, transform: { input: path('/sources/nested') },
   sources: {
     outerItems: { query: emptyQuery },
     nested: {
-      query: { ports: { innerLabel: port(text), 'group/label~v': port(text) }, sources: { innerItems: { query: emptyQuery } },
+      query: { ports: collectionTarget, sources: { innerItems: { query: emptyQuery } },
         transform: { input: path('/sources/innerItems') } },
-      inputs: { innerLabel: path('/ports/outerLabel') },
+      inputs: { text: path('/ports/outerLabel') },
     },
   },
 };
@@ -299,6 +388,7 @@ export async function runAuthoringChecks(authoringExample) {
     const http = await executeHttpSuggestions(example.paths);
     const conditions = await executeConditions(runtime, example.conditions);
     const collections = await executeCollections(runtime, example.collections);
-    return { example, execution: { http, conditions, collections } };
+    const inputContracts = await executeInputContracts(authoringExample);
+    return { example, execution: { http, conditions, collections, inputContracts } };
   } finally { await runtime.dispose(); }
 }

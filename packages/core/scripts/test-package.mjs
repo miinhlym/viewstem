@@ -19,7 +19,7 @@ function verifyAuthoringRun({ example: result, execution }, version) {
   const withAuth = field => ({ ...field, whole: [...field.whole, '/auth'], values: [...field.values, '/auth/token'] });
   assert.deepEqual(result.paths, {
     topLevel: ['/ports/outerLabel', '/ports/a~01b', '/sources/outerItems', '/sources/nested'],
-    inline: ['/ports/innerLabel', '/ports/group~1label~0v', '/sources/innerItems'],
+    inline: ['/ports/text', '/ports/group~1label~0v', '/sources/innerItems'],
     login: { headers, params },
     queryWithAuth: { headers: withAuth(headers), params: withAuth(params) },
     queryWithoutAuth: { headers, params },
@@ -73,7 +73,9 @@ function verifyAuthoringRun({ example: result, execution }, version) {
   assert.ok(Object.values(result.calls).every(count => count === 0));
   assert.equal(result.before.coreVersion, version);
   assert.equal(result.frozen, true);
-  assert.deepEqual(execution, { http: 43, conditions: 6, collections: { query: 30, view: 27 } });
+  assert.deepEqual(execution, { http: 43, conditions: 6, collections: { query: 30, view: 27 },
+    inputContracts: { query: 21, view: 21 },
+  });
 }
 
 async function verifyBrowserAuthoringExample(version) {

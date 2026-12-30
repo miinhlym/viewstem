@@ -2,6 +2,7 @@ import { getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
 
 const templateOutputs = { concat: { type: 'string' }, formatString: { type: 'string' } };
 const jsonPointer = (...tokens) => '/' + tokens.map(token => token.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
+const schemaAnnotations = new Set('$schema title description default examples readOnly writeOnly deprecated $comment'.split(' '));
 
 // An editor supplies the schema nodes matched at the cursor and the names
 // available in the current declaration, such as ports declared in an inline Query.
@@ -89,7 +90,29 @@ function conditionSuggestions(functions) {
   };
 }
 
-function collectionSuggestions(functions, inputPort, ports) {
+// The example can establish compatibility for simple types and identical
+// schemas without local references. Leave other comparisons to the editor.
+function valueFits(source, target) {
+  if (source === undefined || source === false || target === undefined || target === false) return false;
+  if (target === true) return true;
+  if (typeof target.type === 'string' && Object.keys(target).every(key => key === 'type' || schemaAnnotations.has(key))) {
+    return source.type === target.type || (source.type === 'integer' && target.type === 'number');
+  }
+  const expected = JSON.stringify(target);
+  return !expected.includes('"$ref":') && JSON.stringify(source) === expected;
+}
+
+function inputObjectFits(schema, ports) {
+  // A whole object cannot supply unknown keys or bind State and Query handles.
+  if (!ports || schema.type !== 'object' || schema.additionalProperties !== false) return false;
+  const fields = schema.properties ?? {};
+  const required = schema.required ?? [];
+  return Object.entries(ports).every(([name, port]) => !port.required || (required.includes(name) && Object.hasOwn(fields, name)))
+    && Object.entries(fields).every(([name, source]) =>
+      Object.hasOwn(ports, name) && ports[name].kind === 'Value' && valueFits(source, ports[name].schema));
+}
+
+function collectionSuggestions(functions, queryPorts, renderPorts, ports) {
   const query = getAuthoringRules('Query');
   const view = getAuthoringRules('View');
   const paths = Object.entries(ports).filter(([, port]) => port.schema !== undefined)
@@ -104,11 +127,14 @@ function collectionSuggestions(functions, inputPort, ports) {
   const joinRow = joinRight + '/anyOf/0/items';
   const concatArray = '/$defs/Concat/properties/with/items';
   const repeatItems = '/$defs/Repeat/properties/items';
-  const inputs = (rules, owner, type) => {
+  const inputs = (rules, owner, targetPorts) => {
     const whole = '/$defs/' + owner + '/properties/inputs';
+    // The cursor is on inputs itself or on its text entry in both examples.
+    const target = targetPorts?.text;
     return {
-      whole: candidates(rules, whole, schema => type !== undefined && hasField(schema, 'text', type)),
-      value: candidates(rules, '/$defs/Inputs/anyOf/0/additionalProperties', schema => type !== undefined && schema.type === type, [whole]),
+      whole: candidates(rules, whole, schema => inputObjectFits(schema, targetPorts)),
+      value: candidates(rules, '/$defs/Inputs/anyOf/0/additionalProperties',
+        schema => target?.kind === 'Value' && valueFits(schema, target.schema), [whole]),
     };
   };
   // The example fills the label property in a Join row and a string item in each other array.
@@ -121,8 +147,8 @@ function collectionSuggestions(functions, inputPort, ports) {
     repeatItems: candidates(view, repeatItems, isArray),
     repeatValue: candidates(view, repeatItems + '/anyOf/0/items', isText),
     repeatKey: candidates(view, '/$defs/Repeat/properties/key', isText),
-    queryInputs: inputs(query, 'InlineQuerySource', ports.label?.schema?.type),
-    renderInputs: inputs(view, 'RenderRoot', inputPort?.type),
+    queryInputs: inputs(query, 'InlineQuerySource', queryPorts),
+    renderInputs: inputs(view, 'RenderRoot', renderPorts),
   };
 }
 
@@ -134,16 +160,20 @@ export function authoringExample(registry, query, collectionPorts, selection) {
   const contracts = getAuthoringContracts(registry, selection);
   const functions = contracts.celFunctions.host.filter(entry => entry.status === 'available');
   const button = contracts.components.find(entry => entry.id === 'app.Button' && entry.status === 'available');
-  const textPort = button?.ports.text;
+  const inline = query.sources.nested.query;
+  const queryPorts = Object.fromEntries(Object.entries(inline.ports ?? {}).map(([name, port]) => [name,
+    port.typeRef === undefined ? port
+      : { ...port, schema: registry.list({ kind: 'Type', id: port.typeRef })[0]?.spec.schema },
+  ]));
   return {
     paths: {
       topLevel: suggest(rules, queryInput(defs.Query.properties.spec.$ref), { paths: queryPaths(query) }).paths,
       inline: suggest(rules, queryInput(defs.InlineQuerySource.properties.query.$ref),
-        { paths: queryPaths(query.sources.nested.query) }).paths,
+        { paths: queryPaths(inline) }).paths,
       ...httpSuggestions(rules),
     },
     conditions: conditionSuggestions(functions),
-    collections: collectionSuggestions(functions, textPort?.kind === 'Value' ? textPort.schema : undefined, collectionPorts),
+    collections: collectionSuggestions(functions, queryPorts, button?.ports, collectionPorts),
     contracts,
   };
 }
