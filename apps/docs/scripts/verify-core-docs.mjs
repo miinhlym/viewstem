@@ -11,6 +11,9 @@ const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.
 const expected = {
   'room-executor.mjs': [''],
   'run-view.mjs': ['Hello','Updated'],
+  'settings-registry-preview.mjs': [JSON.stringify({
+    previewCalls: 1, productionCalls: 0, saved: [{ account: 'demo-account', revision: 'revised' }],
+  })],
   'state-url.mjs': ['', 'archived', 'true'],
   'http-action.mjs': ['0','Project','Hello, Viewstem'],
   'query-plan-inputs.mjs': [
@@ -37,6 +40,19 @@ const expected = {
   'cel-evaluation.mjs': ['3','5'],
   'grid-layout.mjs': ['{ rowSpan: 1, columnSpan: 6, row: 1, column: 7 }'],
 };
+function settingsRegistryPreviewExample(code) {
+  const fixture = new URL('./settings-registry-preview-fixture.mjs', import.meta.url).href;
+  return `
+import { createSettingsRegistryPreviewFixture } from ${JSON.stringify(fixture)};
+const {
+  appRegistry, selectedAccount, previewStorage, previewSaveSettings, result,
+  editedSettingsView, revisedSettingsView,
+} = createSettingsRegistryPreviewFixture();
+${code}
+console.log(JSON.stringify(result));
+`;
+}
+
 function verifyQueuedCaller(code, target, file) {
   // Reuse the published lookup and policies. Replace only the demo driver and
   // wrap the executor to hold the first request while the second waits.
@@ -97,7 +113,9 @@ try {
           const source = path.join(root, 'apps/docs/src/examples', name);
           assert.equal(code, fs.readFileSync(source, 'utf8').trimEnd(), file);
         }
-        const target=path.join(temp,name);fs.writeFileSync(target,code);
+        const target = path.join(temp, name);
+        const executable = name === 'settings-registry-preview.mjs' ? settingsRegistryPreviewExample(code) : code;
+        fs.writeFileSync(target, executable);
         const output=execFileSync(process.execPath,[target],{encoding:'utf8',timeout:15000});
         assert.deepEqual(output.trimEnd().split('\n'),expected[name],file);
         if (name === 'server-executor.mjs') verifyQueuedCaller(code, target, file);
