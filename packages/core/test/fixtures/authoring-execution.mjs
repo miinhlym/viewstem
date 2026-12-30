@@ -1,5 +1,6 @@
-import { createRegistry, createRuntime, defineResourceSet } from '@viewstem/core';
+import { createRegistry, createRuntime, defineResourceSet, getAuthoringContracts } from '@viewstem/core';
 import { createHttpExecutor } from '@viewstem/core/http';
+import { bindTestComponents } from './components.mjs';
 
 const path = value => ({ '@path': value });
 const call = (name, args) => ({ '@call': name, args });
@@ -7,6 +8,34 @@ const stringCalls = {
   concat: value => call('concat', [value.slice(0, 1), value.slice(1)]),
   formatString: value => call('formatString', { value }),
 };
+const text = { type: 'string' };
+const boolean = { type: 'boolean' };
+const row = { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] };
+const rows = { type: 'array', items: row };
+const labels = { type: 'array', items: text };
+const bindings = { type: 'object', properties: { text }, required: ['text'] };
+const port = schema => ({ kind: 'Value', required: true, schema });
+const component = (id, spec) => ({ kind: 'Component', id, spec });
+const collectionPorts = { rows: port(rows), labels: port(labels), row: port(row), bindings: port(bindings), label: port(text) };
+const collectionInputs = { rows: [{ id: 1 }], labels: ['label'], row: { id: 1 }, bindings: { text: 'label' }, label: 'label' };
+const emptyQuery = { sources: {}, transform: { input: [] } };
+const panel = { id: 'panel', componentRef: 'Panel' };
+const functions = [
+  { name: 'formatLabel', inputs: [text], output: text, run: value => value },
+  { name: 'isReady', inputs: [text], output: boolean, run: value => value === 'ready' },
+  { name: 'isEnabled', inputs: [], output: boolean, run: () => true },
+  // A host can publish these CEL names, but they must not be offered as Boolean template calls.
+  ...Object.keys(stringCalls).map(name => ({ name, inputs: [text], output: boolean, run: () => true })),
+  { name: 'makeRows', inputs: [], output: rows, run: () => collectionInputs.rows },
+  { name: 'makeLabels', inputs: [], output: labels, run: () => collectionInputs.labels },
+  { name: 'makeInputs', inputs: [text], output: bindings, run: value => ({ text: value }) },
+];
+
+async function withView(runtime, spec, inputs, read) {
+  const view = await runtime.createView(spec, { inputs });
+  try { return read(view, await view.whenSettled(view.initial)); }
+  finally { await view.dispose(); }
+}
 
 async function executeHttpSuggestions(paths) {
   const inputs = { headerMap: { probe: 'headers' }, paramMap: { probe: 7 }, label: '/port-value', limit: 11 };
@@ -75,75 +104,37 @@ async function executeHttpSuggestions(paths) {
   return count;
 }
 
-async function executeConditions(suggestions, functions) {
-  const registry = createRegistry({ functions });
-  registry.registerResourceSet(defineResourceSet({
-    id: 'test-components', version: '1',
-    components: [{
-      contract: { kind: 'Component', id: 'Leaf', spec: { slots: { default: {} } } },
-      connectorId: 'test', implementation: {},
-    }],
-  }));
+async function executeConditions(runtime, suggestions) {
   const selected = [
     ...suggestions.topLevel.paths.map(path),
     ...suggestions.topLevel.host.map(name => call(name, name === 'isReady' ? ['ready'] : [])),
     ...suggestions.stringArgument.builtIn.map(name => call('isReady', [stringCalls[name]('ready')])),
     ...suggestions.stringArgument.host.map(name => call('isReady', [call(name, ['ready'])])),
   ];
-  const ports = { ready: { kind: 'Value', schema: { type: 'boolean' }, required: true } };
+  const ports = { ready: port(boolean) };
   const inputs = { ready: true };
-  const query = { sources: {}, transform: { input: [] } };
-  const runtime = createRuntime({ registry });
-  try {
-    for (const condition of selected) {
-      const assertion = { kind: 'Assert', condition };
-      try {
-        await runtime.invokeAction({ inputs, action: { ports, steps: [
-          { kind: 'If', condition, then: [], else: [{ kind: 'Assert', condition: false }] },
-          assertion,
-        ] } });
-      } catch (error) {
-        throw new Error(`Action failed for ${JSON.stringify(condition)}: ${error.code ?? error.message}`, { cause: error });
+  for (const condition of selected) {
+    await runtime.invokeAction({ inputs, action: { ports, steps: [
+      { kind: 'If', condition, then: [], else: [{ kind: 'Assert', condition: false }] }, { kind: 'Assert', condition },
+    ] } });
+    await withView(runtime, {
+      ports, queries: { auto: { query: emptyQuery, autoRefreshWhen: condition }, gate: { query: emptyQuery, executeWhen: condition } },
+      render: { ...panel, when: condition, slots: { default: [{ ...panel, id: 'child', when: condition }] } },
+    }, inputs, (view, report) => {
+      const [root] = view.getSnapshot().roots;
+      if (report.queryErrors.length || view.getQuery('auto').getSnapshot().status !== 'success'
+        || view.getQuery('gate').getSnapshot().status !== 'success'
+        || root?.status !== 'ready' || root.slots.default[0]?.status !== 'ready') {
+        throw new Error(`Condition did not run at every View and Query site: ${JSON.stringify(condition)}`);
       }
-      const view = await runtime.createView({
-        ports, queries: { auto: { query, autoRefreshWhen: condition }, gate: { query, executeWhen: condition } },
-        render: { id: 'root', componentRef: 'Leaf', when: condition, slots: { default: [
-          { id: 'child', componentRef: 'Leaf', when: condition },
-        ] } },
-      }, { inputs });
-      try {
-        const report = await view.whenSettled(view.initial);
-        const [root] = view.getSnapshot().roots;
-        if (report.queryErrors.length || view.getQuery('auto').getSnapshot().status !== 'success'
-          || view.getQuery('gate').getSnapshot().status !== 'success'
-          || root?.status !== 'ready' || root.slots.default[0]?.status !== 'ready') {
-          throw new Error(`Condition did not run at every site: ${JSON.stringify(condition)}`);
-        }
-      } finally {
-        await view.dispose();
-      }
-    }
-  } finally {
-    await runtime.dispose();
+    });
   }
   return selected.length;
 }
 
-async function executeCollections(suggestions, functions) {
-  const registry = createRegistry({ functions });
-  const ports = Object.fromEntries(Object.entries({
-    rows: { type: 'array', items: { type: 'object' } }, labels: { type: 'array', items: { type: 'string' } },
-    row: { type: 'object' }, bindings: { type: 'object' }, label: { type: 'string' },
-  }).map(([name, schema]) => [name, { kind: 'Value', required: true, schema }]));
-  const inputs = { rows: [{ id: 1 }], labels: ['label'], row: { id: 1 }, bindings: { text: 'label' }, label: 'label' };
-  const textPort = { kind: 'Value', required: true, schema: { type: 'string' } };
-  registry.registerResourceSet(defineResourceSet({ id: 'collection-components', version: '1', components: [
-    ['Panel', { slots: { default: {} } }],
-    ['Item', { ports: { value: { kind: 'Value', required: true, schema: true } } }],
-    ['Text', { ports: { text: textPort } }],
-  ].map(([id, spec]) => ({ contract: { kind: 'Component', id, spec }, connectorId: 'test', implementation: {} })) }));
-  const runtime = createRuntime({ registry });
-  const panel = { id: 'panel', componentRef: 'Panel' };
+async function executeCollections(runtime, suggestions) {
+  const ports = collectionPorts;
+  const inputs = collectionInputs;
   const query = (input, step) => ({ ports, sources: {}, transform: { input, ...(step && { steps: [step] }) } });
   const join = right => query([{ id: 1 }], { kind: 'Join', right, on: [{ left: 'id', right: 'id' }] });
   const concat = entry => query([], { kind: 'Concat', with: [entry] });
@@ -152,14 +143,10 @@ async function executeCollections(suggestions, functions) {
   ] } });
   const nested = value => ({
     ports, sources: { child: {
-      inputs: value, query: { ports: { text: textPort }, sources: {}, transform: { input: path('/ports/text') } },
+      inputs: value, query: { ...emptyQuery, ports: { text: port(text) }, transform: { input: path('/ports/text') } },
     } }, transform: { input: path('/sources/child') },
   });
-  async function inspect(spec, read) {
-    const view = await runtime.createView({ ports, ...spec }, { inputs });
-    try { return read(view, await view.whenSettled(view.initial)); }
-    finally { await view.dispose(); }
-  }
+  const inspect = (spec, read) => withView(runtime, { ports, ...spec }, inputs, read);
   const queryResult = spec => inspect({ render: panel, queries: { probe: {
     query: spec, inputs: Object.fromEntries(Object.keys(ports).map(name => [name, path('/ports/' + name)])),
   } } }, (view, report) => report.queryErrors.length
@@ -178,7 +165,7 @@ async function executeCollections(suggestions, functions) {
       ...host.map(name => [call(name, ['formatLabel', 'makeInputs'].includes(name) ? ['label'] : []), returned[name]]),
     ];
   }
-  const checks = [
+  const queryCases = [
     ['joinRight', suggestions.joinRight, (expr, output) => [join(expr), output]],
     ['joinRow', suggestions.joinRow, (expr, output) => [join([expr]), [output]]],
     ['joinValue', suggestions.joinValue, (expr, output) => [join([{ id: 1, text: expr }]), [{ id: 1, text: output }]]],
@@ -192,56 +179,88 @@ async function executeCollections(suggestions, functions) {
       throw new Error(`Unexpected ${site} result ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
     }
   };
-  let queryCases = 0, viewCases = 0;
-  try {
-    for (const [site, candidates, place] of checks) {
-      for (const [expr, expected] of examples(candidates)) {
-        const [spec, data] = place(expr, expected);
-        equal(await queryResult(spec), { data }, site);
-        queryCases++;
+  async function verify(cases, read, expected = value => value) {
+    let count = 0;
+    for (const [site, candidates, place] of cases) {
+      for (const [expr, output] of examples(candidates)) {
+        const [spec, value] = place(expr, output);
+        equal(await read(spec), expected(value), site);
+        count++;
       }
     }
-    const renderChecks = [
-      ['repeatItems', suggestions.repeatItems, (expr, data) => [repeat(expr), data]],
-      ['repeatValue', suggestions.repeatValue, (expr, data) => [repeat([expr]), [data]]],
-      ['repeatKey', suggestions.repeatKey, expr => [repeat(inputs.rows, expr), inputs.rows]],
-    ];
-    for (const [site, candidates, place] of renderChecks) {
-      for (const [expr, expected] of examples(candidates)) {
-        const [render, data] = place(expr, expected);
-        equal(await item(render), data, site);
-        viewCases++;
-      }
-    }
-    for (const [expr, expected] of examples(suggestions.renderInputs.whole)) {
-      equal((await renderRoot(textNode(expr))).inputs.text, expected.text, 'renderInputs.whole');
-      viewCases++;
-    }
-    for (const [expr, expected] of examples(suggestions.renderInputs.value)) {
-      equal((await renderRoot(textNode({ text: expr }))).inputs.text, expected, 'renderInputs.value');
-      viewCases++;
-    }
-
-    for (const makeString of Object.values(stringCalls)) {
-      const expr = makeString('label');
-      equal(await queryResult(join(expr)), { error: 'TYPE_MISMATCH' }, 'Join with string');
-      equal(await queryResult(concat(expr)), { error: 'TYPE_MISMATCH' }, 'Concat with string');
-      equal(await queryResult(nested(expr)), { error: 'INVALID_DEFINITION' }, 'Query inputs as string');
-      let repeatError;
-      try { await renderRoot(repeat(expr)); } catch (error) { repeatError = error.code; }
-      equal(repeatError, 'TYPE_MISMATCH', 'Repeat with string');
-      equal((await renderRoot(textNode(expr))).error?.code, 'INVALID_DEFINITION', 'Rendered inputs as string');
-    }
-    equal(await queryResult(join(['label'])), { error: 'TYPE_MISMATCH' }, 'Join with non-record rows');
-  } finally {
-    await runtime.dispose();
+    return count;
   }
-  return { query: queryCases, view: viewCases };
+  const queryCount = await verify(queryCases, queryResult, data => ({ data }));
+  const repeatCount = await verify([
+    ['repeatItems', suggestions.repeatItems, (expr, data) => [repeat(expr), data]],
+    ['repeatValue', suggestions.repeatValue, (expr, data) => [repeat([expr]), [data]]],
+    ['repeatKey', suggestions.repeatKey, expr => [repeat(inputs.rows, expr), inputs.rows]],
+  ], item);
+  const renderCount = await verify([
+    ['renderInputs.whole', suggestions.renderInputs.whole, (expr, data) => [textNode(expr), data.text]],
+    ['renderInputs.value', suggestions.renderInputs.value, (expr, data) => [textNode({ text: expr }), data]],
+  ], async node => (await renderRoot(node)).inputs.text);
+
+  for (const makeString of Object.values(stringCalls)) {
+    const expr = makeString('label');
+    equal(await queryResult(join(expr)), { error: 'TYPE_MISMATCH' }, 'Join with string');
+    equal(await queryResult(concat(expr)), { error: 'TYPE_MISMATCH' }, 'Concat with string');
+    equal(await queryResult(nested(expr)), { error: 'INVALID_DEFINITION' }, 'Query inputs as string');
+    let repeatError;
+    try { await renderRoot(repeat(expr)); } catch (error) { repeatError = error.code; }
+    equal(repeatError, 'TYPE_MISMATCH', 'Repeat with string');
+    equal((await renderRoot(textNode(expr))).error?.code, 'INVALID_DEFINITION', 'Rendered inputs as string');
+  }
+  equal(await queryResult(join(['label'])), { error: 'TYPE_MISMATCH' }, 'Join with non-record rows');
+  return { query: queryCount, view: repeatCount + renderCount };
 }
 
-export async function verifySuggestionExecution(example, functions) {
-  const http = await executeHttpSuggestions(example.paths);
-  const conditions = await executeConditions(example.conditions, functions);
-  const collections = await executeCollections(example.collections, functions);
-  return { http, conditions, collections };
+const inlineQuery = {
+  ports: { outerLabel: port(text) }, transform: { input: path('/sources/nested') },
+  sources: {
+    outerItems: { query: emptyQuery },
+    nested: {
+      query: { ports: { innerLabel: port(text) }, sources: { innerItems: { query: emptyQuery } },
+        transform: { input: path('/sources/innerItems') } },
+      inputs: { innerLabel: path('/ports/outerLabel') },
+    },
+  },
+};
+
+export async function runAuthoringChecks(authoringExample) {
+  const calls = { cel: 0, renderer: 0, resolveResource: 0, authorize: 0, secret: 0, transport: 0 };
+  const unexpected = name => () => { calls[name]++; throw new Error(`A contract lookup called ${name}`); };
+  const button = (id, schema) => component(id, {
+    ports: { text: port(schema) }, slots: { icon: {} }, events: { click: { schema } },
+  });
+  const registry = createRegistry({ functions: functions.map(fn => ({ ...fn, run: (...args) => {
+    calls.cel++;
+    return fn.run(...args);
+  } })) });
+  bindTestComponents(registry, [button('app.Button', text), button('app.Internal', text),
+    component('Panel', { slots: { default: {} } }), component('Item', { ports: { value: port(true) } }),
+    component('Text', { ports: { text: port(text) } })], set => defineResourceSet({
+    ...set, components: set.components.map(binding => binding.contract.id.startsWith('app.')
+      ? { ...binding, implementation: unexpected('renderer') } : binding),
+  }));
+  const runtime = createRuntime({ registry, resourceResolver: unexpected('resolveResource'),
+    http: { authorize: unexpected('authorize'), resolveSecret: unexpected('secret'), transport: unexpected('transport') },
+  });
+  try {
+    const selection = { components: ['app.Button', 'app.Chart'], celFunctions: functions.map(fn => fn.name) };
+    const { contracts: before, ...suggestions } = authoringExample(runtime.registry, inlineQuery, collectionPorts, selection);
+    const number = { type: 'number' };
+    const other = createRegistry({ componentContracts: [button('app.Button', number)],
+      functions: [{ ...functions[0], inputs: [number], run: unexpected('cel') }],
+    });
+    const otherHost = getAuthoringContracts(other, selection);
+    registry.registerComponentContract(button('app.Chart', text));
+    const example = { ...suggestions, before, otherHost, after: getAuthoringContracts(registry, selection), calls: { ...calls },
+      frozen: Object.isFrozen(before.components[0].ports.text.schema),
+    };
+    const http = await executeHttpSuggestions(example.paths);
+    const conditions = await executeConditions(runtime, example.conditions);
+    const collections = await executeCollections(runtime, example.collections);
+    return { example, execution: { http, conditions, collections } };
+  } finally { await runtime.dispose(); }
 }

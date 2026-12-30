@@ -8,7 +8,7 @@ const root=fileURLToPath(new URL('../../../',import.meta.url)),pkg=fileURLToPath
 const directory=await mkdtemp(join(tmpdir(),'viewstem-package-consumer-'));
 const execute=(command,args,cwd=directory)=>execFileSync(command,args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});
 
-function verifyAuthoringExample(result) {
+function verifyAuthoringRun({ example: result, execution }, version) {
   const valueCalls = ['concat', 'formatString'];
   const headers = {
     whole: ['/ports/headerMap'], values: ['/ports/label', '/secrets/key'], valueCalls,
@@ -51,16 +51,21 @@ function verifyAuthoringExample(result) {
   assert.equal(result.before.components[1].status, 'notRegistered');
   assert.equal(result.after.components[1].status, 'available');
   assert.ok(Object.values(result.calls).every(count => count === 0));
+  assert.equal(result.before.coreVersion, version);
+  assert.equal(result.frozen, true);
+  assert.deepEqual(execution, { http: 43, conditions: 6, collections: { query: 21, view: 18 } });
 }
 
-const expectedExecution = { http: 43, conditions: 6, collections: { query: 21, view: 18 } };
-
-async function verifyBrowserAuthoringExample() {
+async function verifyBrowserAuthoringExample(version) {
   const { build } = await import('esbuild');
   const { chromium } = await import('playwright');
   const bundle = await build({
     absWorkingDir: directory, bundle: true,
-    stdin: { contents: 'export * from "./authoring.mjs"; export * from "./authoring-execution.mjs";', resolveDir: directory },
+    stdin: { contents: `
+      import { authoringExample } from './authoring.mjs';
+      import { runAuthoringChecks } from './fixtures/authoring-execution.mjs';
+      export const run = () => runAuthoringChecks(authoringExample);
+    `, resolveDir: directory },
     platform: 'browser', format: 'iife', globalName: 'InstalledAuthoring', write: false,
   });
   const browser = await chromium.launch({ headless: true });
@@ -69,14 +74,7 @@ async function verifyBrowserAuthoringExample() {
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
-    const { result, frozen, execution } = await page.evaluate(async () => {
-      const result = InstalledAuthoring.authoringExample();
-      const execution = await InstalledAuthoring.verifySuggestionExecution(result, InstalledAuthoring.exampleFunctions);
-      return { result, execution, frozen: Object.isFrozen(result.before.components[0].ports.text.schema) };
-    });
-    verifyAuthoringExample(result);
-    assert.deepEqual(execution, expectedExecution);
-    assert.equal(frozen, true);
+    verifyAuthoringRun(await page.evaluate(() => InstalledAuthoring.run()), version);
     assert.deepEqual(pageErrors, []);
     return browser.version();
   } finally {
@@ -116,23 +114,20 @@ const store=createStateStore(),scope=store.createScope(),cell=scope.registerStat
 assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.dispose();runtime.dispose();console.log('isolated package runtime passed');
 `);
  execute(process.execPath,['consumer.mjs']);
- const example = join(directory, 'authoring.mjs');
- await writeFile(example, await readFile(join(pkg, 'examples/authoring.mjs')));
- const probe = join(directory, 'authoring-execution.mjs');
- await writeFile(probe, await readFile(join(pkg, 'test/fixtures/authoring-execution.mjs')));
- const { authoringExample, exampleFunctions } = await import(pathToFileURL(example).href);
- const { verifySuggestionExecution } = await import(pathToFileURL(probe).href);
- const authoring = authoringExample();
- verifyAuthoringExample(authoring);
- assert.equal(authoring.before.coreVersion, packed.version);
- assert.ok(Object.isFrozen(authoring.before.components[0].ports.text.schema));
- const authoringExecution = await verifySuggestionExecution(authoring, exampleFunctions);
- assert.deepEqual(authoringExecution, expectedExecution);
- const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample() : null;
- // Run the package-boundary suite from the isolated installation as well: it
- // must resolve only shipped exports, never workspace source or an alias.
  await mkdir(join(directory,'fixtures'));
  await writeFile(join(directory,'fixtures/components.mjs'),await readFile(join(pkg,'test/fixtures/components.mjs')));
+ const example = join(directory, 'authoring.mjs');
+ await writeFile(example, await readFile(join(pkg, 'examples/authoring.mjs')));
+ const probe = join(directory, 'fixtures/authoring-execution.mjs');
+ await writeFile(probe, await readFile(join(pkg, 'test/fixtures/authoring-execution.mjs')));
+ const { authoringExample } = await import(pathToFileURL(example).href);
+ const { runAuthoringChecks } = await import(pathToFileURL(probe).href);
+ const authoring = await runAuthoringChecks(authoringExample);
+ verifyAuthoringRun(authoring, packed.version);
+ const authoringExecution = authoring.execution;
+ const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample(packed.version) : null;
+ // Run the package-boundary suite from the isolated installation as well: it
+ // must resolve only shipped exports, never workspace source or an alias.
  await writeFile(join(directory,'public-api.test.mjs'),await readFile(join(pkg,'test/public-api.test.mjs')));
  await writeFile(join(directory,'owned-lifetime.test.mjs'),await readFile(join(pkg,'test/owned-lifetime.test.mjs')));
  await writeFile(join(directory,'renderer-diagnostics.test.mjs'),await readFile(join(pkg,'test/renderer-diagnostics.test.mjs')));

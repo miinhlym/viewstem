@@ -1,6 +1,4 @@
-import {
-  createRegistry, createRuntime, defineResourceSet, getAuthoringContracts, getAuthoringRules,
-} from '@viewstem/core';
+import { getAuthoringContracts, getAuthoringRules } from '@viewstem/core';
 
 const templateOutputs = { concat: { type: 'string' }, formatString: { type: 'string' } };
 
@@ -90,19 +88,10 @@ function conditionSuggestions(functions) {
   };
 }
 
-const text = { type: 'string' };
-const row = { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] };
-const rowArray = { type: 'array', items: row };
-const textArray = { type: 'array', items: text };
-const inputObject = { type: 'object', properties: { text }, required: ['text'] };
-
-function collectionSuggestions(functions, inputPort) {
+function collectionSuggestions(functions, inputPort, ports) {
   const query = getAuthoringRules('Query');
   const view = getAuthoringRules('View');
-  const paths = [
-    ['/ports/rows', rowArray], ['/ports/labels', textArray], ['/ports/row', row],
-    ['/ports/bindings', inputObject], ['/ports/label', text],
-  ];
+  const paths = Object.entries(ports).map(([name, port]) => ['/ports/' + name, port.schema]);
   const isArray = schema => schema.type === 'array';
   const hasField = (schema, name, type) => schema.type === 'object'
     && schema.required?.includes(name) && schema.properties?.[name]?.type === type;
@@ -130,102 +119,28 @@ function collectionSuggestions(functions, inputPort) {
     repeatItems: candidates(view, repeatItems, isArray),
     repeatValue: candidates(view, repeatItems + '/anyOf/0/items', isText),
     repeatKey: candidates(view, '/$defs/Repeat/properties/key', isText),
-    queryInputs: inputs(query, 'InlineQuerySource', text),
+    queryInputs: inputs(query, 'InlineQuerySource', ports.label.schema),
     renderInputs: inputs(view, 'RenderRoot', inputPort),
   };
 }
 
-export const exampleFunctions = [
-  { name: 'formatLabel', inputs: [text], output: text, run: value => value },
-  { name: 'isReady', inputs: [{ type: 'string' }], output: { type: 'boolean' }, run: value => value === 'ready' },
-  { name: 'isEnabled', inputs: [], output: { type: 'boolean' }, run: () => true },
-  // These CEL names overlap the template built-ins and must not be offered as Boolean @call candidates.
-  ...Object.keys(templateOutputs).map(name => ({ name, inputs: [text], output: { type: 'boolean' }, run: () => true })),
-  { name: 'makeRows', inputs: [], output: rowArray, run: () => [{ id: 1 }] },
-  { name: 'makeLabels', inputs: [], output: textArray, run: () => ['label'] },
-  { name: 'makeInputs', inputs: [text], output: inputObject, run: value => ({ text: value }) },
-];
-
-const component = (id, type) => ({
-  kind: 'Component', id,
-  spec: {
-    ports: { text: { kind: 'Value', required: true, schema: { type } } },
-    slots: { icon: {} },
-    events: { click: { schema: { type } } },
-  },
-});
-
-export function authoringExample() {
-  const calls = { cel: 0, renderer: 0, resolveResource: 0, authorize: 0, secret: 0, transport: 0 };
-  const unexpected = name => () => {
-    calls[name]++;
-    throw Error('A contract lookup called ' + name);
+// The host supplies the Registry, the current declarations, and its publication list.
+export function authoringExample(registry, query, collectionPorts, selection) {
+  const rules = getAuthoringRules('Query');
+  const defs = rules.schema.$defs;
+  const queryInput = ref => defs[ref.split('/').at(-1)].properties.transform.$ref.slice(1) + '/properties/input';
+  const contracts = getAuthoringContracts(registry, selection);
+  const functions = contracts.celFunctions.host.filter(entry => entry.status === 'available');
+  const button = contracts.components.find(entry => entry.id === 'app.Button' && entry.status === 'available');
+  return {
+    paths: {
+      topLevel: suggest(rules, queryInput(defs.Query.properties.spec.$ref), { paths: queryPaths(query) }).paths,
+      inline: suggest(rules, queryInput(defs.InlineQuerySource.properties.query.$ref),
+        { paths: queryPaths(query.sources.nested.query) }).paths,
+      ...httpSuggestions(rules),
+    },
+    conditions: conditionSuggestions(functions),
+    collections: collectionSuggestions(functions, button.ports.text.schema, collectionPorts),
+    contracts,
   };
-  const host = type => {
-    const registry = createRegistry({
-      functions: exampleFunctions.map(fn => ({ ...fn, run: unexpected('cel'),
-        ...(fn.name === 'formatLabel' && { inputs: [{ type }] }),
-      })),
-    });
-    registry.registerResourceSet(defineResourceSet({
-      id: 'editor-components', version: '1',
-      components: ['app.Button', 'app.Internal'].map(id => ({
-        contract: component(id, type), connectorId: 'example', implementation: unexpected('renderer'),
-      })),
-    }));
-    return createRuntime({
-      registry, resourceResolver: unexpected('resolveResource'),
-      http: { authorize: unexpected('authorize'), resolveSecret: unexpected('secret'), transport: unexpected('transport') },
-    });
-  };
-
-  const first = host('string');
-  const second = host('number');
-  try {
-    const rules = getAuthoringRules('Query');
-    const queryInput = queryRef => {
-      const querySchema = rules.schema.$defs[queryRef.split('/').at(-1)];
-      return querySchema.properties.transform.$ref.slice(1) + '/properties/input';
-    };
-    const topQuery = rules.schema.$defs.Query.properties.spec.$ref;
-    const inlineQuery = rules.schema.$defs.InlineQuerySource.properties.query.$ref;
-    const port = { kind: 'Value', schema: { type: 'string' } };
-    const emptyQuery = { sources: {}, transform: { input: [] } };
-    const declaration = {
-      ports: { outerLabel: port },
-      sources: {
-        outerItems: { query: emptyQuery },
-        nested: {
-          query: {
-            ports: { innerLabel: port },
-            sources: { innerItems: { query: emptyQuery } },
-            transform: { input: { '@path': '/sources/innerItems' } },
-          },
-          inputs: { innerLabel: { '@path': '/ports/outerLabel' } },
-        },
-      },
-      transform: { input: { '@path': '/sources/nested' } },
-    };
-    const selection = { components: ['app.Button', 'app.Chart'], celFunctions: ['formatLabel'] };
-    const before = getAuthoringContracts(first.registry, selection);
-    const otherHost = getAuthoringContracts(second.registry, selection);
-    first.registry.registerComponentContract(component('app.Chart', 'string'));
-    const after = getAuthoringContracts(first.registry, selection);
-    const functions = getAuthoringContracts(first.registry, { celFunctions: exampleFunctions.map(fn => fn.name) })
-      .celFunctions.host.filter(entry => entry.status === 'available');
-
-    return {
-      paths: {
-        topLevel: suggest(rules, queryInput(topQuery), { paths: queryPaths(declaration) }).paths,
-        inline: suggest(rules, queryInput(inlineQuery), { paths: queryPaths(declaration.sources.nested.query) }).paths,
-        ...httpSuggestions(rules),
-      },
-      conditions: conditionSuggestions(functions),
-      collections: collectionSuggestions(functions, before.components[0].ports.text.schema),
-      before, otherHost, after, calls,
-    };
-  } finally {
-    first.dispose();
-    second.dispose();
-  }
 }
