@@ -267,6 +267,12 @@ async function checkCopySpace(page) {
   const result = await block.evaluate(el => {
     const viewport = el.querySelector('[data-slot="scroll-area-viewport"]');
     const button = el.querySelector('.copy button').getBoundingClientRect();
+    const header = el.querySelector('.frame > .header').getBoundingClientRect();
+    if (header.height) {
+      const code = getComputedStyle(el.querySelector('pre > code'));
+      if (button.top < header.top || button.bottom > header.bottom || button.left < header.left + header.width / 2 ||
+          button.right > header.right || code.paddingBlockStart !== code.paddingBlockEnd) return { misplaced: true };
+    }
     const end = viewport.scrollWidth - viewport.clientWidth;
     const range = document.createRange();
     range.selectNodeContents(el.querySelector('.ec-line .code'));
@@ -279,6 +285,7 @@ async function checkCopySpace(page) {
     } finally { viewport.scrollLeft = 0; }
     return { end };
   });
+  assert(!result.misplaced, pathOf(page) + ' expected copy button in header and balanced code padding');
   assert(result.overlap === undefined, pathOf(page) + ' copy button overlaps first line at scrollLeft ' + result.overlap);
   return result.end;
 }
@@ -319,7 +326,7 @@ export async function checkSite(page, prefix) {
   try {
     await page.setViewportSize({ width: 1280, height: 850 });
     let maxScroll = 0;
-    for (const slug of ['react/types', 'core/guides/http-and-actions']) {
+    for (const slug of ['react/types', 'core/guides/http-and-actions', 'installation']) {
       await page.goto(origin + prefix + '/docs/' + slug + '/');
       maxScroll = Math.max(maxScroll, await checkCopySpace(page));
     }
@@ -495,9 +502,16 @@ async function regressionControls(page, prefix) {
     finally { await style.evaluate(el => el.remove()); }
   }
   await page.mouse.move(1, 1);
-  await page.goto(origin + prefix + '/docs/core/guides/http-and-actions/');
+  await page.goto(origin + prefix + '/docs/installation/');
   await checkCopySpace(page);
-  await rejectStyle('.expressive-code pre > code { padding-block-start: 0.75rem !important }',
+  await rejectStyle('.expressive-code .copy { transform: translateY(100%) !important }',
+    () => checkCopySpace(page), /expected copy button in header/);
+  await checkCopySpace(page);
+  await page.goto(origin + prefix + '/docs/react/types/');
+  await checkCopySpace(page);
+  // Force horizontal scrolling even when the first line fits the desktop viewport.
+  await rejectStyle(`.expressive-code { max-width: 20rem !important }
+    .expressive-code pre > code { padding-block-start: 0.75rem !important }`,
     () => checkCopySpace(page), /copy button overlaps first line/);
   await checkCopySpace(page);
 

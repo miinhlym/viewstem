@@ -63,13 +63,14 @@ Run `node apps/docs/scripts/verify-site-previews.mjs` with `DOCS_ORIGIN`
 serving that build. The desktop sweep discovers built English and Korean
 Markdown pages, loads their HTML and styles, and checks resting prose links
 and one visible copy button per Expressive Code block. Keep copy buttons
-visible before hover and reserve space above the first line so horizontal
-scrolling cannot put text under the button. Check both ends of the scroll
-area after hydration. Underline enabled example jumps to the editor and
-leave plain descriptions beside Reference links unmarked. Keep closed
-disclosure content out of the resting link count. The sweep skips external
-scripts, images and fonts. Separate hydrated
-checks cover representative controls, keyboard and touch, including a single
+visible before hover. Place them at the right of terminal and file headers
+and keep the default vertical padding around the code. Only blocks without
+a header reserve space above the first line to prevent overlap when scrolling.
+Check both ends of the scroll area after hydration. Underline enabled
+example jumps to the editor and leave plain descriptions beside Reference
+links unmarked. Keep closed disclosure content out of the resting link count.
+The sweep skips external scripts, images and fonts. Separate hydrated checks
+cover representative controls, keyboard and touch, including a single
 tap after the mobile docs menu initializes.
 
 Use the commands in [the app guide](../../README.md) for the
@@ -81,9 +82,9 @@ served build before running the inventory, preview suite and
 `node apps/docs/scripts/verify-affordances.mjs`. The last command captures both
 themes and widths in each language and exercises temporary failures in isolated
 browser pages. These controls remove underlines on the Core page, hide and
-remove Quickstart copy buttons, collapse copy spacing, underline plain table
-cells, remove the editor jump underline and delay the mobile menu script by
-1.1 seconds.
+remove Quickstart copy buttons, move a copy button out of its header, collapse
+spacing in a headerless block, underline plain table cells, remove the editor
+jump underline and delay the mobile menu script by 1.1 seconds.
 Compare screenshots and the per-locale observation logs with the
 baseline. Match by route, owner, region, role, label and destination. Ordinals
 distinguish repeated occurrences within that group. Leave ambiguous remounts

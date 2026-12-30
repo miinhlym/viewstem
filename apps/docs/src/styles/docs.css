@@ -50,10 +50,30 @@
 .sl-markdown-content th { white-space: nowrap; color: var(--viewstem-foreground); }
 .sl-markdown-content td code { overflow-wrap: anywhere; }
 
-/* The copy button stays fixed while the code scrolls horizontally. */
-.sl-markdown-content .expressive-code:not(:where([data-component-demo] *, [data-viewstem-ui] *))
-  .frame:has(.copy) pre > code {
-  padding-block-start: 2.75rem;
+/* Keep the copy control outside the horizontally scrolling code. */
+.sl-markdown-content .expressive-code:not(:where([data-component-demo] *, [data-viewstem-ui] *)) {
+  & .frame:is(.is-terminal, .has-title):has(> .copy) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+
+    & > .header {
+      grid-area: 1 / 1;
+      padding-inline-end: 3.5rem;
+      overflow-wrap: anywhere;
+    }
+
+    & > .copy {
+      grid-area: 1 / 1;
+      position: static;
+      place-self: center end;
+      margin: .25rem .5rem;
+      z-index: 2;
+    }
+  }
+
+  & .frame:not(.is-terminal, .has-title):has(> .copy) pre > code {
+    padding-block-start: 2.75rem;
+  }
 }
 
 /* Leave Starlight's full-opacity hover and keyboard focus states intact. */
