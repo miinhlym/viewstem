@@ -103,6 +103,11 @@ test('settings preview replacement and disposal leave the open production View a
   const formatCalls = format.mock.callCount();
 
   const candidate = productionRuntime.registry.fork();
+  const siblingRuntime = createRuntime({
+    registry: productionRuntime.registry.fork(),
+    hostCapabilities: { settingsStorage: 'sibling' },
+  });
+  t.after(() => siblingRuntime.dispose());
   assert.equal(candidate.isCode('Component', 'Button'), true);
   assert.equal(candidate.isCode('Action', 'saveSettings'), true);
   assert.throws(() => candidate.replaceResource({ action: {
@@ -139,5 +144,7 @@ test('settings preview replacement and disposal leave the open production View a
   assert.deepEqual(production.getSnapshot(), productionBefore);
   assert.equal(production.getState('notifications').read(), false);
   assert.equal(await production.invokeAction({ actionRef: 'saveSettings' }), 'production');
+  assert.equal(await productionRuntime.invokeAction({ actionRef: 'saveSettings' }), 'production');
+  assert.equal(await siblingRuntime.invokeAction({ actionRef: 'saveSettings' }), 'sibling');
   assert.equal(previewSave.mock.callCount(), 1);
 });
