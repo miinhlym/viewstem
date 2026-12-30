@@ -1,12 +1,61 @@
 import { mkdir,mkdtemp,readFile,writeFile,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../../../',import.meta.url)),pkg=fileURLToPath(new URL('../',import.meta.url));
 const directory=await mkdtemp(join(tmpdir(),'viewstem-package-consumer-'));
 const execute=(command,args,cwd=directory)=>execFileSync(command,args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+
+function verifyAuthoringExample(result) {
+  assert.deepEqual(result.paths, {
+    topLevel: ['/ports/outerLabel', '/sources/outerItems', '/sources/nested'],
+    inline: ['/ports/innerLabel', '/sources/innerItems'],
+    login: ['/ports/label', '/secrets/key'],
+    queryWithAuth: ['/ports/label', '/secrets/key', '/auth/token'],
+    queryWithoutAuth: ['/ports/label', '/secrets/key'],
+    loginAddress: ['/ports/label'],
+    queryAddress: ['/ports/label', '/auth/token'],
+  });
+  assert.deepEqual(result.before.components.map(({id}) => id), ['app.Button', 'app.Chart']);
+  assert.equal(result.before.components[0].ports.text.schema.type, 'string');
+  assert.equal(result.before.components[0].events.click.schema.type, 'string');
+  assert.equal(result.before.celFunctions.host[0].inputs[0].type, 'string');
+  assert.equal(result.otherHost.components[0].ports.text.schema.type, 'number');
+  assert.equal(result.otherHost.components[0].events.click.schema.type, 'number');
+  assert.equal(result.otherHost.celFunctions.host[0].inputs[0].type, 'number');
+  assert.equal(result.before.components[1].status, 'notRegistered');
+  assert.equal(result.after.components[1].status, 'available');
+  assert.ok(Object.values(result.calls).every(count => count === 0));
+}
+
+async function verifyBrowserAuthoringExample(example) {
+  const { build } = await import('esbuild');
+  const { chromium } = await import('playwright');
+  const bundle = await build({
+    absWorkingDir: directory, entryPoints: [example], bundle: true,
+    platform: 'browser', format: 'iife', globalName: 'InstalledAuthoring', write: false,
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const { result, frozen } = await page.evaluate(() => {
+      const result = InstalledAuthoring.authoringExample();
+      return { result, frozen: Object.isFrozen(result.before.components[0].ports.text.schema) };
+    });
+    verifyAuthoringExample(result);
+    assert.equal(frozen, true);
+    assert.deepEqual(pageErrors, []);
+    return browser.version();
+  } finally {
+    await browser.close();
+  }
+}
+
 try {
  const [packed]=JSON.parse(execute('npm',['pack',pkg,'--pack-destination',directory,'--ignore-scripts','--json'],root));
  const paths=packed.files.map(file=>file.path),chunks=paths.filter(path=>path.startsWith('dist/chunks/'));
@@ -39,6 +88,14 @@ const store=createStateStore(),scope=store.createScope(),cell=scope.registerStat
 assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.dispose();runtime.dispose();console.log('isolated package runtime passed');
 `);
  execute(process.execPath,['consumer.mjs']);
+ const example = join(directory, 'authoring.mjs');
+ await writeFile(example, await readFile(join(pkg, 'examples/authoring.mjs')));
+ const { authoringExample } = await import(pathToFileURL(example).href);
+ const authoring = authoringExample();
+ verifyAuthoringExample(authoring);
+ assert.equal(authoring.before.coreVersion, packed.version);
+ assert.ok(Object.isFrozen(authoring.before.components[0].ports.text.schema));
+ const authoringChromium = process.argv.includes('--browser') ? await verifyBrowserAuthoringExample(example) : null;
  // Run the package-boundary suite from the isolated installation as well: it
  // must resolve only shipped exports, never workspace source or an alias.
  await mkdir(join(directory,'fixtures'));
@@ -55,7 +112,7 @@ assert.equal(typeof createHttpExecutor(),'function');assert.ok(support);store.di
  await writeFile(join(directory,'code-action-authoring.ts'),await readFile(join(pkg,'test/types/code-action-authoring.ts')));
  await writeFile(join(directory,'code-action-ports.ts'),await readFile(join(pkg,'test/types/code-action-ports.ts')));
  await writeFile(join(directory,'server-http.ts'),await readFile(join(pkg,'test/types/server-http.ts')));
- await writeFile(join(directory,'consumer.ts'),`import {createRegistry,createRuntime,createStateStore,type View} from '@viewstem/core';
+ await writeFile(join(directory,'consumer.ts'),`import {createRegistry,createRuntime,createStateStore,getAuthoringRules,getAuthoringContracts,type View} from '@viewstem/core';
 import {createHttpExecutor} from '@viewstem/core/http';
 import {compileCel} from '@viewstem/core/cel';
 const registry=createRegistry();const store=createStateStore();
@@ -65,8 +122,23 @@ declare const view:View;const node=view.getSnapshot().roots[0];if(node)await vie
 // @ts-expect-error schema-inferred integer rejects strings
 cell.write('wrong');
 const runtime=createRuntime({registry,stateStore:store,requestExecutor:createHttpExecutor()});runtime.dispose();
+const rules = getAuthoringRules('Query');
+// @ts-expect-error the resource kind is checked
+getAuthoringRules('Widget');
+// @ts-expect-error static rules are readonly
+rules.expressionRules.push({ syntax: 'cel', schemaPointer: '/example' });
+const contracts = getAuthoringContracts(registry, { components: ['Button'], celFunctions: ['formatLabel'] });
+// @ts-expect-error the host selection requires names
+getAuthoringContracts(registry, { celFunctions: [7] });
+for (const entry of contracts.components) {
+  if (entry.status !== 'available') continue;
+  const port = entry.ports.text;
+  if (port?.kind !== 'Value' || typeof port.schema !== 'object') continue;
+  // @ts-expect-error nested schema fields are readonly
+  port.schema.type = 'number';
+}
 `);
- const compiler = [join(root,'node_modules/typescript/bin/tsc'),'--strict','--noUncheckedIndexedAccess','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM'];
+ const compiler = [join(root,'node_modules/typescript/bin/tsc'),'--strict','--noUncheckedIndexedAccess','--target','ES2022','--module','NodeNext','--moduleResolution','NodeNext','--lib','ES2022,DOM','--typeRoots',join(directory,'node_modules/@types')];
  const typecheck = [...compiler,'--noEmit','consumer.ts','public-api.ts','code-action-ports.ts','server-http.ts'];
  execute(process.execPath,[...typecheck,'--exactOptionalPropertyTypes']);
  execute(process.execPath,typecheck);
@@ -74,5 +146,5 @@ const runtime=createRuntime({registry,stateStore:store,requestExecutor:createHtt
  execute(process.execPath,[...compiler,'--exactOptionalPropertyTypes','--declaration','--emitDeclarationOnly','--outDir','action-exports','code-action-authoring.ts']);
  await writeFile(join(directory,'action-exports/public-api.ts'),await readFile(join(directory,'public-api.ts')));
  execute(process.execPath,[...compiler,'--exactOptionalPropertyTypes','--noEmit','action-exports/public-api.ts']);
- console.log(JSON.stringify({nodeVersion:process.version,package:packed.name,version:packed.version,files:packed.files.map(file=>file.path),integrity:packed.integrity,bytes:packed.size,unpackedBytes:packed.unpackedSize,license:'MIT; installed text and vendored CEL notice verified',runtime:'passed',publicBoundaryTests,types:'passed',actionDeclarations:'emitted and consumed'},null,2));
+ console.log(JSON.stringify({nodeVersion:process.version,package:packed.name,version:packed.version,files:packed.files.map(file=>file.path),integrity:packed.integrity,bytes:packed.size,unpackedBytes:packed.unpackedSize,license:'MIT; installed text and vendored CEL notice verified',runtime:'passed',publicBoundaryTests,types:'passed',actionDeclarations:'emitted and consumed',authoringExample:'passed',authoringChromium},null,2));
 }finally{await rm(directory,{recursive:true,force:true});}

@@ -56,6 +56,8 @@ import { compileCel, evaluateCel, defaultCelLimits } from '@viewstem/core/cel';
 
 For exact types and fields, see `dist/index.d.ts`, `dist/http.d.ts`, and `dist/cel.d.ts` in the package. Use the Registry, Store, View, State, and Query handles issued by the library directly. Serializing them as JSON or recreating them as plain objects is unsupported. The runtime isolates Value inputs from their originals and delivers them as read-only values. Sets and maps retain native identity and equality semantics. Conversion to arrays or entry pairs happens only in HTTP plan inputs.
 
+Use `getAuthoringRules(kind)` for a resource schema and expression hints, and `getAuthoringContracts(registry, options)` for the Component and CEL contracts explicitly published by a host. See the [authoring API](https://viewstem.miinhlym.workers.dev/docs/core/registry/#authoring).
+
 ## Host integration
 
 Use the [React adapter](https://viewstem.miinhlym.workers.dev/docs/react/) to attach a View or create one in JSX with React 19. Connector authors can compare ready inputs with `equalComponentInputs(contract, a, b)` from `@viewstem/core/renderer`. It uses Core value equality for Value ports and compares the targets of State and Query ports.

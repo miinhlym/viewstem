@@ -6,6 +6,7 @@ import { isWrappedStateHandle, isQueryHandle } from './ports.mjs';
 import { protect, trustedCopies } from './immutable.mjs';
 import { normalize } from './values.mjs';
 import { fail, safeError } from './errors.mjs';
+import { registryAuthoringContracts } from './authoring-contracts.mjs';
 
 // These handles delegate to the existing engine. They contain no execution state
 // and never expose an implementation object, including through callbacks/chaining.
@@ -147,6 +148,10 @@ function actionRequest(request) {
 }
 
 export const createRegistry = options => registryHandle(new Registry(options));
+export function getAuthoringContracts(registry, options) {
+  const implementation = registries.get(registry) ?? fail('INVALID_DEFINITION', { location: '/registry' });
+  return registryAuthoringContracts(implementation, options);
+}
 export const createStateStore = () => storeHandle(new StateStore());
 function copyInputs(inputs = {}) {
   if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) fail('INVALID_DEFINITION');

@@ -1,6 +1,6 @@
 # 호스트 등록 · 렌더러 연결
 
-Core JS/TS 루트는 `createRegistry`, `createStateStore`, `createRuntime`, `defineResourceSet`, `defineCodeAction`과 URL·Grid 유틸리티를 공개한다. HTTP·CEL 직접 실행기는 하위 경로에서 제공한다. Registry·Store·Runtime·View는 타입과 공개 핸들로 사용한다. `authorize`의 update owner는 공개 View, invoke owner는 메서드 없는 수명 식별 객체다. 코드 Action의 구현 함수는 권한 콜백에 노출하지 않는다.
+Core JS/TS 루트는 `createRegistry`, `createStateStore`, `createRuntime`, `defineResourceSet`, `defineCodeAction`, 작성 규칙과 계약 조회 API, URL·Grid 유틸리티를 공개한다. HTTP·CEL 직접 실행기는 하위 경로에서 제공한다. Registry·Store·Runtime·View는 타입과 공개 핸들로 사용한다. `authorize`의 update owner는 공개 View, invoke owner는 메서드 없는 수명 식별 객체다. 코드 Action의 구현 함수는 권한 콜백에 노출하지 않는다.
 
 U37 구현: 실제 JS/TS API는 [core README](../../packages/core/README.md)와 [공개 타입](../../packages/core/src/index.d.ts)에 구체화했다. `NodeSnapshot`은 이름별 `slots`와 평탄한 `children`을 함께 제공한다. 기존 화면은 주입한 정의를 유지하고 `replace`/새 createView에서 새 Registry 정의를 주입한다. 아래 예제·SDK 표와 공개 선언은 같은 이름을 사용하며 최소 계약·권한·초기 완료 의미는 그대로 따른다.
 
@@ -42,6 +42,15 @@ DOM과 Svelte의 명령형 연결은 종료 호출 즉시 해당 연결에서 �
 화면 갱신 중 자동 정리가 실패하면 실패한 노드 ID를 `dispose` 진단에 담고, 해당 노드의 DOM을 제거한 뒤 나머지 렌더를 계속한다. 표시할 노드가 정상적으로 반영되면 렌더 완료 대기는 성공한다.
 
 명령형 화면과 `ViewstemView`는 공통 표시 연결에서 렌더 호출, 완료 대기, 이벤트 시작과 진단에 실제 View와 연결의 수명을 적용한다. 렌더러 관찰자가 View, Runtime 또는 화면을 닫으면 그 연결의 화면 관찰자에게 같은 갱신 진단을 전달하지 않는다. 대여 표시가 살아 있고 렌더러만 폐기됐다면 화면 관찰자는 계속 진단을 받는다. 프레임워크가 화면을 제거할 때 발생한 연결 자체의 정리 실패는 일반 갱신과 별도로 한 번 보고한다.
+
+## 작성 규칙과 계약 조회
+
+- `getAuthoringRules(kind)`는 Registry 없이 7종 리소스의 기존 JSON Schema와 위치별 표현식 규칙을 돌려준다. 규칙은 스키마의 JSON Pointer를 사용하고 같은 위치의 규칙이 문맥에 따라 달라질 때만 문맥의 포인터를 제공한다. HTTP 후보는 기본 실행기를 따른다. Secret 경로는 목적지 승인 이후 평가되는 위치에서 제안한다. Login 요청 전체와 헤더·파라미터 전체의 표현식 후보는 객체를 참조하는 경로다. 헤더·파라미터의 개별 값에는 내장 호출도 허용된다. 정의 검증과 실행에는 기존 Core 규칙을 적용한다.
+- `getAuthoringContracts(registry, { components, celFunctions })`는 호스트가 조회할 때 지정한 Component ID와 CEL 이름의 계약을 반환한다. 형식이 올바른 미등록 이름은 그 항목에 `notRegistered`로 표시한다. 지정 범위 밖의 이름에 관한 등록 정보는 응답에 포함되지 않는다.
+- Component는 ID·이름, 포트·슬롯·이벤트의 사용 계약을 제공한다. 포트의 등록 기본값은 `hasDefault`로 표시한다. `typeRef`는 같은 Registry에서 해석해 주석을 보존한 `schema`로 반환한다. CEL 계약은 `builtIn`과 `host`로 나눈다. 내장 오버로드는 인자·반환 타입과 수신자·매크로를 표시하고, 호스트 계약은 등록된 입력·반환 스키마를 제공한다.
+- 두 응답은 `coreVersion`과 중첩 데이터까지 읽기 전용인 JSON을 반환한다. Registry 변경은 다음 조회에 반영된다. 구현 함수, 렌더 트리와 런타임 값은 호스트에 속한다. 조회 중 호스트 실행과 외부 요청·Secret 조회가 없어야 한다. 잘못된 인자는 위치를 포함한 `INVALID_DEFINITION`으로 실패한다.
+
+호출 예제는 [패키지 소비 예제](../../packages/core/examples/authoring.mjs)를 참조한다.
 
 ## 10.8 서비스 연결과 에이전트의 같은 경로
 
